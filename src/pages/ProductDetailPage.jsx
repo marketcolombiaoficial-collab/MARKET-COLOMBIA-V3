@@ -1,0 +1,661 @@
+import React, { useState, useEffect } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import {
+  Star,
+  Truck,
+  Globe,
+  Store,
+  ShieldCheck,
+  CheckCircle2,
+  ArrowLeft,
+  CreditCard,
+  Banknote,
+  MapPin,
+  PackageCheck,
+  PackageX,
+  User,
+} from 'lucide-react';
+import { supabase } from '../lib/supabaseClient';
+import { formatCOP, generateOrderCode } from '../utils/formatCOP';
+
+export default function ProductDetailPage({ products, categories, user }) {
+  const { slug } = useParams();
+  const product = products.find((p) => p.slug === slug);
+
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
+  const [selectedVariant, setSelectedVariant] = useState('');
+  const [reviews, setReviews] = useState([]);
+  const [loadingReviews, setLoadingReviews] = useState(true);
+
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [quantity, setQuantity] = useState(1);
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('Pago en casa');
+  const [cardReference, setCardReference] = useState('');
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [orderError, setOrderError] = useState('');
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
+
+  useEffect(() => {
+    setSelectedImageIdx(0);
+    setConfirmedOrder(null);
+    setCheckoutOpen(false);
+    setQuantity(1);
+    if (product?.variants && product.variants.length > 0) {
+      setSelectedVariant(product.variants[0]);
+    } else {
+      setSelectedVariant('');
+    }
+  }, [product]);
+
+  useEffect(() => {
+    async function fetchReviews() {
+      if (!product?.id) return;
+      setLoadingReviews(true);
+      const { data } = await supabase
+        .from('product_reviews')
+        .select('*')
+        .eq('product_id', product.id)
+        .order('review_date', { ascending: false });
+      setReviews(data || []);
+      setLoadingReviews(false);
+    }
+    fetchReviews();
+  }, [product?.id]);
+
+  if (!product) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-16 text-center">
+        <h2 className="text-2xl font-extrabold text-slate-900">Producto no encontrado</h2>
+        <p className="text-slate-500 mt-2">
+          El enlace puede haber cambiado o el producto ya no está disponible.
+        </p>
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 mt-6 bg-[#123B5D] text-white font-bold px-5 py-2.5 rounded-xl"
+        >
+          <ArrowLeft className="w-4 h-4" /> Volver al catálogo
+        </Link>
+      </div>
+    );
+  }
+
+  const images =
+    product.images && product.images.length > 0
+      ? product.images
+      : ['https://placehold.co/800x800/e2e8f0/123B5D?text=Market+Colombia'];
+
+  const category = categories.find((c) => c.id === product.category_id);
+  const isInStock = product.is_available && Number(product.stock_quantity) > 0;
+  const ratingValue = Number(product.rating_override || 5).toFixed(1);
+  const isCol = product.shipping_type === 'Envío Col';
+
+  const handleGoogleLogin = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.href,
+      },
+    });
+  };
+
+  const handleStartBuy = () => {
+    if (!isInStock) return;
+    setOrderError('');
+    setCheckoutOpen(true);
+  };
+
+  const handleConfirmPurchase = async (e) => {
+    e.preventDefault();
+    setOrderError('');
+
+    if (!user) {
+      setOrderError('Debes iniciar sesión con tu cuenta de Google para confirmar el pedido.');
+      return;
+    }
+    if (!deliveryAddress.trim()) {
+      setOrderError('La dirección de entrega es obligatoria.');
+      return;
+    }
+    if (paymentMethod === 'Tarjeta' && !cardReference.trim()) {
+      setOrderError('Ingresa el número o referencia de tarjeta de prueba.');
+      return;
+    }
+
+    setSubmittingOrder(true);
+    const orderCode = generateOrderCode();
+    const totalPrice = Number(product.price) * Number(quantity);
+
+    const payload = {
+      order_code: orderCode,
+      product_id: product.id,
+      product_name: product.title,
+      product_price: totalPrice,
+      selected_variant: selectedVariant || null,
+      quantity: Number(quantity),
+      seller_name: product.seller_name || 'Market Colombia Oficial',
+      shipping_type: product.shipping_type,
+      buyer_name:
+        user.user_metadata?.full_name ||
+        user.user_metadata?.name ||
+        user.email?.split('@')[0] ||
+        'Comprador Google',
+      buyer_email: user.email,
+      delivery_address: deliveryAddress.trim(),
+      delivery_notes: deliveryNotes.trim() || null,
+      payment_method: paymentMethod,
+      card_reference: paymentMethod === 'Tarjeta' ? cardReference.trim() : null,
+      status: 'Nuevo',
+    };
+
+    const { error } = await supabase.from('orders').insert([payload]);
+
+    setSubmittingOrder(false);
+
+    if (error) {
+      setOrderError('No se pudo registrar el pedido: ' + error.message);
+      return;
+    }
+
+    setConfirmedOrder(payload);
+    setCheckoutOpen(false);
+    setDeliveryAddress('');
+    setDeliveryNotes('');
+    setCardReference('');
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 pt-6 pb-12">
+      <div className="mb-5 flex items-center justify-between">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#123B5D] hover:underline"
+        >
+          <ArrowLeft className="w-4 h-4" /> Volver al catálogo
+        </Link>
+        {category && (
+          <span className="text-xs font-semibold bg-slate-200/80 text-slate-700 px-3 py-1 rounded-full">
+            Categoría: {category.name}
+          </span>
+        )}
+      </div>
+
+      {confirmedOrder && (
+        <div className="mb-8 bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-6 shadow-md">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-8 h-8 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                Pedido confirmado exitosamente
+              </span>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
+                Tu pedido con ID <span className="text-[#123B5D]">{confirmedOrder.order_code}</span>{' '}
+                se ha confirmado
+              </h2>
+              <p className="text-sm text-slate-700 mt-1">
+                Hemos enviado los detalles completos de tu orden al Centro de Novedades de Market
+                Colombia.
+              </p>
+
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-4 rounded-xl border border-emerald-200 text-xs sm:text-sm">
+                <p>
+                  <strong>Producto:</strong> {confirmedOrder.product_name}{' '}
+                  {confirmedOrder.selected_variant ? `(${confirmedOrder.selected_variant})` : ''}
+                </p>
+                <p>
+                  <strong>Cantidad y total:</strong> {confirmedOrder.quantity} ud. ·{' '}
+                  {formatCOP(confirmedOrder.product_price)}
+                </p>
+                <p>
+                  <strong>Modalidad de envío:</strong> {confirmedOrder.shipping_type} (Gratis)
+                </p>
+                <p>
+                  <strong>Forma de pago:</strong> {confirmedOrder.payment_method}
+                  {confirmedOrder.card_reference ? ` (${confirmedOrder.card_reference})` : ''}
+                </p>
+                <p className="sm:col-span-2">
+                  <strong>Dirección de entrega:</strong> {confirmedOrder.delivery_address}
+                </p>
+                {confirmedOrder.delivery_notes && (
+                  <p className="sm:col-span-2">
+                    <strong>Notas adicionales:</strong> {confirmedOrder.delivery_notes}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-7 flex flex-col gap-4">
+          <div className="aspect-square w-full max-h-[520px] bg-slate-100 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center">
+            <img
+              src={images[selectedImageIdx] || images[0]}
+              alt={product.title}
+              className="w-full h-full object-contain"
+            />
+          </div>
+
+          {images.length > 1 && (
+            <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+              {images.map((imgUrl, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => setSelectedImageIdx(index)}
+                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 shrink-0 transition ${
+                    selectedImageIdx === index
+                      ? 'border-[#123B5D] ring-2 ring-[#F2C14E]'
+                      : 'border-slate-200 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <img
+                    src={imgUrl}
+                    alt={`Vista ${index + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 flex flex-col justify-between space-y-6">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-800 font-semibold px-3 py-1 rounded-full">
+                <Store className="w-3.5 h-3.5 text-[#123B5D]" />
+                Vendido por: {product.seller_name || 'Market Colombia Oficial'}
+              </span>
+
+              {isInStock ? (
+                <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                  <PackageCheck className="w-4 h-4" />
+                  Disponible ({product.stock_quantity} unidades)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[#D94F4F] font-bold">
+                  <PackageX className="w-4 h-4" />
+                  Agotado
+                </span>
+              )}
+            </div>
+
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-snug">
+              {product.title}
+            </h1>
+
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Star
+                    key={star}
+                    className={`w-4 h-4 ${
+                      star <= Math.round(Number(ratingValue))
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-slate-300'
+                    }`}
+                  />
+                ))}
+                <span className="font-bold text-slate-800 ml-1">{ratingValue}</span>
+              </div>
+
+              {product.show_public_stats && Number(product.monthly_sales_count) > 0 && (
+                <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-semibold">
+                  {product.monthly_sales_label || 'Ventas este mes'}: +
+                  {product.monthly_sales_count}
+                </span>
+              )}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-xs font-semibold text-slate-500 block">
+                Precio fijo en pesos colombianos
+              </span>
+              <p className="text-3xl sm:text-4xl font-black text-[#123B5D] mt-0.5">
+                {formatCOP(product.price)}
+              </p>
+              <div className="mt-2.5 flex items-center gap-2 text-xs font-bold">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${
+                    isCol
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-sky-100 text-sky-900'
+                  }`}
+                >
+                  {isCol ? <Truck className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+                  {product.shipping_type} — GRATIS
+                </span>
+              </div>
+            </div>
+
+            {product.variants && product.variants.length > 0 && (
+              <div className="pt-1">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
+                  Selecciona modelo / talla / color:{' '}
+                  <span className="text-[#123B5D]">{selectedVariant}</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {product.variants.map((variant) => (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => setSelectedVariant(variant)}
+                      className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border-2 transition ${
+                        selectedVariant === variant
+                          ? 'border-[#123B5D] bg-[#123B5D] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+                      }`}
+                    >
+                      {variant}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {product.short_description && (
+              <p className="text-sm text-slate-600 leading-relaxed">{product.short_description}</p>
+            )}
+          </div>
+
+          <div className="pt-2 space-y-3">
+            {!checkoutOpen ? (
+              <button
+                type="button"
+                disabled={!isInStock}
+                onClick={handleStartBuy}
+                className={`w-full py-3.5 px-6 rounded-2xl font-extrabold text-base shadow-md transition ${
+                  isInStock
+                    ? 'bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D]'
+                    : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {isInStock ? 'Comprar ahora' : 'Producto agotado'}
+              </button>
+            ) : (
+              <div className="p-4 sm:p-5 rounded-2xl border-2 border-[#123B5D] bg-slate-50 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-[#123B5D] text-base">
+                    Completar tu pedido
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutOpen(false)}
+                    className="text-xs text-slate-500 hover:underline"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+
+                {!user ? (
+                  <div className="bg-white p-4 rounded-xl border border-slate-200 text-center space-y-3">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Para continuar con tu compra, inicia sesión con tu cuenta de Google
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Así vinculamos tu pedido de forma segura y te confirmamos al instante.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleGoogleLogin}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-bold text-sm flex items-center justify-center gap-2 shadow"
+                    >
+                      <span>Continuar con Google</span>
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleConfirmPurchase} className="space-y-3">
+                    <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs flex items-center justify-between">
+                      <span className="text-slate-500">Comprador Google:</span>
+                      <strong className="text-slate-900 truncate max-w-[200px]">
+                        {user.email}
+                      </strong>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Cantidad
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max={product.stock_quantity || 1}
+                          value={quantity}
+                          onChange={(e) => setQuantity(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Total a pagar
+                        </label>
+                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-extrabold text-[#123B5D]">
+                          {formatCOP(Number(product.price) * Number(quantity))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        <MapPin className="w-3.5 h-3.5 inline mr-1 text-[#D94F4F]" />
+                        Dirección de entrega (Obligatoria) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ej: Calle 10 # 5-20, Barrio Centro, Ciudad / Departamento"
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Notas o instrucciones opcionales
+                      </label>
+                      <textarea
+                        rows="2"
+                        placeholder="Ej: Entregar entre 2:00 pm y 5:00 pm, apartamento piso 3, portería..."
+                        value={deliveryNotes}
+                        onChange={(e) => setDeliveryNotes(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Forma de pago *
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('Pago en casa')}
+                          className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 ${
+                            paymentMethod === 'Pago en casa'
+                              ? 'border-[#123B5D] bg-[#123B5D] text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          <Banknote className="w-4 h-4" />
+                          Pago en casa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('Tarjeta')}
+                          className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 ${
+                            paymentMethod === 'Tarjeta'
+                              ? 'border-[#123B5D] bg-[#123B5D] text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          Tarjeta
+                        </button>
+                      </div>
+                    </div>
+
+                    {paymentMethod === 'Tarjeta' && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Número / referencia de tarjeta de prueba *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ej: 12345 o referencia de prueba del proyecto"
+                          value={cardReference}
+                          onChange={(e) => setCardReference(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                        />
+                      </div>
+                    )}
+
+                    {orderError && (
+                      <p className="text-xs font-semibold text-[#D94F4F] bg-red-50 p-2.5 rounded-xl border border-red-200">
+                        {orderError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submittingOrder}
+                      className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow transition"
+                    >
+                      {submittingOrder ? 'Confirmando pedido...' : 'Confirmar pedido ahora'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Compra transparente en Market Colombia · Sin cargos ocultos.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section className="mt-8 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-200">
+          <div>
+            <h2 className="text-xl font-extrabold text-slate-900">Reseñas de compradores</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Opiniones verificadas sobre este producto en Market Colombia
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200">
+            <span className="text-2xl font-black text-[#123B5D]">{ratingValue}</span>
+            <div>
+              <div className="flex items-center gap-0.5">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <Star
+                    key={s}
+                    className={`w-4 h-4 ${
+                      s <= Math.round(Number(ratingValue))
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-slate-300'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="text-[11px] text-slate-500">
+                {reviews.length} {reviews.length === 1 ? 'reseña' : 'reseñas'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {loadingReviews ? (
+          <p className="text-sm text-slate-500 py-6">Cargando reseñas...</p>
+        ) : reviews.length === 0 ? (
+          <p className="text-sm text-slate-500 py-6">
+            Este producto aún no tiene reseñas escritas.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 mt-2">
+            {reviews.map((rev) => (
+              <div key={rev.id} className="py-4 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-full bg-[#123B5D] text-white flex items-center justify-center text-xs font-bold">
+                      <User className="w-3.5 h-3.5" />
+                    </div>
+                    <span className="font-bold text-sm text-slate-900">{rev.author_name}</span>
+                  </div>
+                  <span className="text-xs text-slate-400">{rev.review_date}</span>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star
+                      key={s}
+                      className={`w-3.5 h-3.5 ${
+                        s <= rev.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <p className="text-sm text-slate-700 leading-relaxed">{rev.comment}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-8 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-6">
+        <h2 className="text-xl font-extrabold text-slate-900 border-b border-slate-200 pb-4">
+          Ficha técnica y descripción del producto
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+            <span className="text-xs font-bold uppercase text-slate-400 block">Marca</span>
+            <p className="text-sm font-bold text-slate-900 mt-1">
+              {product.brand || 'Genérica / Verificada'}
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+            <span className="text-xs font-bold uppercase text-slate-400 block">Medidas</span>
+            <p className="text-sm font-bold text-slate-900 mt-1">
+              {product.dimensions || 'Estándar según fabricante'}
+            </p>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+            <span className="text-xs font-bold uppercase text-slate-400 block">
+              Modalidad de envío
+            </span>
+            <p className="text-sm font-bold text-slate-900 mt-1">{product.shipping_type}</p>
+          </div>
+        </div>
+
+        {product.specifications && (
+          <div>
+            <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#123B5D] mb-2">
+              Especificaciones técnicas
+            </h3>
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+              {product.specifications}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#123B5D] mb-2">
+            Descripción general
+          </h3>
+          <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+            {product.description || product.short_description || 'Sin descripción adicional.'}
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

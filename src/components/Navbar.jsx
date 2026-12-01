@@ -1,0 +1,136 @@
+import React from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Search, ShoppingBag, Truck, Globe, UserCheck, LogOut } from 'lucide-react';
+
+export default function Navbar({
+  searchQuery,
+  setSearchQuery,
+  user,
+  onSignOut,
+  storeSettings,
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (location.pathname !== '/') {
+      navigate('/');
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-40 shadow-md">
+      <div className="h-1.5 w-full flex">
+        <div className="w-1/2 bg-[#F2C14E]" />
+        <div className="w-1/4 bg-[#123B5D]" />
+        <div className="w-1/4 bg-[#D94F4F]" />
+      </div>
+
+      <div className="bg-[#123B5D] text-white">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col md:flex-row md:items-center gap-3">
+          <div className="flex items-center justify-between">
+            <Link to="/" className="flex items-center gap-2.5 group">
+              <div className="w-10 h-10 rounded-xl bg-[#F2C14E] text-[#123B5D] flex items-center justify-center font-black text-xl shadow">
+                <ShoppingBag className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="text-xl font-extrabold tracking-tight block leading-none">
+                  {storeSettings?.store_name || 'Market Colombia'}
+                </span>
+                <span className="text-[11px] text-[#F2C14E] font-medium">
+                  {storeSettings?.slogan || 'De Colombia para todo el mundo.'}
+                </span>
+              </div>
+            </Link>
+
+            {user && (
+              <div className="flex md:hidden items-center gap-2 text-xs bg-white/10 px-2.5 py-1.5 rounded-lg">
+                <UserCheck className="w-4 h-4 text-[#F2C14E]" />
+                <span className="truncate max-w-[110px]">{user.email}</span>
+                <button
+                  onClick={onSignOut}
+                  title="Cerrar sesión"
+                  className="text-red-300 hover:text-white ml-1"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex-1 flex items-center bg-white rounded-xl overflow-hidden shadow-inner border-2 border-transparent focus-within:border-[#F2C14E]"
+          >
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar productos, marcas, vendedores o categorías..."
+              className="w-full px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="px-2 text-xs text-slate-400 hover:text-slate-700"
+              >
+                Limpiar
+              </button>
+            )}
+            <button
+              type="submit"
+              className="bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-bold px-4 py-2.5 flex items-center gap-1.5 text-sm transition"
+            >
+              <Search className="w-4 h-4" />
+              <span className="hidden sm:inline">Buscar</span>
+            </button>
+          </form>
+
+          <div className="hidden md:flex items-center gap-3">
+            {user ? (
+              <div className="flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-xl text-xs">
+                <UserCheck className="w-4 h-4 text-[#F2C14E]" />
+                <div className="text-left">
+                  <p className="text-[10px] text-slate-300">Cuenta activa</p>
+                  <p className="font-semibold truncate max-w-[160px]">{user.email}</p>
+                </div>
+                <button
+                  onClick={onSignOut}
+                  className="ml-2 p-1.5 rounded-lg hover:bg-white/10 text-slate-200 hover:text-white"
+                  title="Cerrar sesión"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs text-slate-200 bg-white/10 px-3 py-2 rounded-xl">
+                Precios fijos reales en COP
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-[#0C2942] border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200">
+            <div className="flex items-center gap-4">
+              <Link to="/" className="hover:text-[#F2C14E] font-medium transition">
+                Inicio y Catálogo
+              </Link>
+              <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                <Truck className="w-3.5 h-3.5" /> Envío Col Gratis
+              </span>
+              <span className="inline-flex items-center gap-1 text-sky-300 font-medium">
+                <Globe className="w-3.5 h-3.5" /> Envío International Gratis
+              </span>
+            </div>
+            <span className="text-[#F2C14E] font-semibold hidden sm:inline">
+              {storeSettings?.sub_slogan || 'Buenos precios, productos reales.'}
+            </span>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
