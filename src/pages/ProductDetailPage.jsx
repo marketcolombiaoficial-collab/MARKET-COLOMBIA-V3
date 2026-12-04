@@ -188,7 +188,7 @@ export default function ProductDetailPage({ products, categories, user }) {
 
   const handleToggleFavorite = async () => {
     if (!user?.email) {
-      alert('Inicia sesión con Google para guardar este producto en tus favoritos.');
+      alert('Inicia sesión para guardar este producto en tus favoritos.');
       return;
     }
     if (togglingFav) return;
@@ -235,7 +235,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     setOrderError('');
 
     if (!user) {
-      setOrderError('Debes iniciar sesión con tu cuenta de Google para confirmar el pedido.');
+      setOrderError('Debes iniciar sesión para confirmar el pedido.');
       return;
     }
     if (!deliveryAddress.trim()) {
@@ -243,7 +243,7 @@ export default function ProductDetailPage({ products, categories, user }) {
       return;
     }
     if (paymentMethod === 'Tarjeta' && !cardReference.trim()) {
-      setOrderError('Ingresa el número o referencia de tarjeta de prueba.');
+      setOrderError('Ingresa el número o referencia de la tarjeta.');
       return;
     }
 
@@ -264,7 +264,7 @@ export default function ProductDetailPage({ products, categories, user }) {
         user.user_metadata?.full_name ||
         user.user_metadata?.name ||
         user.email?.split('@')[0] ||
-        'Comprador Google',
+        'Comprador Market Colombia',
       buyer_email: user.email,
       delivery_address: deliveryAddress.trim(),
       delivery_notes: deliveryNotes.trim() || null,
@@ -534,7 +534,7 @@ export default function ProductDetailPage({ products, categories, user }) {
                 {!user ? (
                   <div className="bg-white p-4 rounded-xl border border-slate-200 text-center space-y-3">
                     <p className="text-sm font-semibold text-slate-800">
-                      Para continuar con tu compra, inicia sesión con tu cuenta de Google
+                      Para continuar con tu compra, inicia sesión en tu cuenta
                     </p>
                     <p className="text-xs text-slate-500">
                       Así vinculamos tu pedido, tus direcciones guardadas y tus notificaciones.
@@ -544,13 +544,13 @@ export default function ProductDetailPage({ products, categories, user }) {
                       onClick={handleGoogleLogin}
                       className="w-full py-2.5 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-bold text-sm flex items-center justify-center gap-2 shadow"
                     >
-                      <span>Continuar con Google</span>
+                      <span>Iniciar sesión</span>
                     </button>
                   </div>
                 ) : (
                   <form onSubmit={handleConfirmPurchase} className="space-y-3">
                     <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs flex items-center justify-between">
-                      <span className="text-slate-500">Comprador Google:</span>
+                      <span className="text-slate-500">Comprador:</span>
                       <strong className="text-slate-900 truncate max-w-[200px]">
                         {user.email}
                       </strong>
@@ -670,12 +670,12 @@ export default function ProductDetailPage({ products, categories, user }) {
                     {paymentMethod === 'Tarjeta' && (
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Número / referencia de tarjeta de prueba *
+                          Número o referencia de tarjeta *
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="Ej: 12345 o referencia de prueba del proyecto"
+                          placeholder="Ej: Terminada en 4821 o referencia de pago"
                           value={cardReference}
                           onChange={(e) => setCardReference(e.target.value)}
                           className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
