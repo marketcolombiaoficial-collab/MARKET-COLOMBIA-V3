@@ -178,12 +178,19 @@ export default function ProductDetailPage({ products, categories, user }) {
   const isCol = product.shipping_type === 'Envío Col';
 
   const handleGoogleLogin = async () => {
-    await supabase.auth.signInWithOAuth({
+    setOrderError('');
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: window.location.href,
+        queryParams: {
+          prompt: 'select_account',
+        },
       },
     });
+    if (error) {
+      setOrderError('No se pudo conectar con Google: ' + error.message);
+    }
   };
 
   const handleToggleFavorite = async () => {
@@ -539,12 +546,17 @@ export default function ProductDetailPage({ products, categories, user }) {
                     <p className="text-xs text-slate-500">
                       Así vinculamos tu pedido, tus direcciones guardadas y tus notificaciones.
                     </p>
+                    {orderError && (
+                      <p className="text-xs font-semibold text-[#D94F4F] bg-red-50 p-2 rounded-lg">
+                        {orderError}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={handleGoogleLogin}
                       className="w-full py-2.5 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-bold text-sm flex items-center justify-center gap-2 shadow"
                     >
-                      <span>Iniciar sesión</span>
+                      <span>Continuar con Google</span>
                     </button>
                   </div>
                 ) : (
