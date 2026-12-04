@@ -38,13 +38,11 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const [errorMsg, setErrorMsg] = useState('');
   const [connectingGoogle, setConnectingGoogle] = useState(false);
 
-  // Formulario de devolución / reembolso
   const [returnOrderId, setReturnOrderId] = useState('');
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
   const [returnNotes, setReturnNotes] = useState('');
   const [submittingReturn, setSubmittingReturn] = useState(false);
 
-  // Formulario de nueva dirección
   const [addrLabel, setAddrLabel] = useState('Casa');
   const [addrFullName, setAddrFullName] = useState('');
   const [addrPhone, setAddrPhone] = useState('');
@@ -53,7 +51,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const [addrNotes, setAddrNotes] = useState('');
   const [addrDefault, setAddrDefault] = useState(true);
 
-  // Formulario de forma de pago
   const [payType, setPayType] = useState('Pago en casa');
   const [payAlias, setPayAlias] = useState('');
   const [payHint, setPayHint] = useState('');
@@ -142,14 +139,11 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/perfil`,
-        queryParams: {
-          prompt: 'select_account',
-        },
       },
     });
     if (error) {
       setConnectingGoogle(false);
-      setErrorMsg('No se pudo iniciar la vinculación con Google: ' + error.message);
+      setErrorMsg('No se pudo iniciar sesión con Google: ' + error.message);
     }
   };
 
@@ -304,8 +298,8 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             Perfil del Comprador · Market Colombia
           </h1>
           <p className="text-sm text-slate-600">
-            Inicia sesión con tu cuenta de Google para consultar tus pedidos, seguimiento,
-            notificaciones, devoluciones, direcciones guardadas, favoritos y formas de pago.
+            Inicia sesión para consultar tus pedidos, seguimiento, notificaciones, devoluciones,
+            direcciones guardadas, favoritos y formas de pago.
           </p>
 
           {errorMsg && (
@@ -320,7 +314,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             onClick={handleGoogleLogin}
             className="w-full py-3 px-5 rounded-2xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm shadow transition disabled:opacity-60"
           >
-            {connectingGoogle ? 'Redirigiendo a Google...' : 'Continuar con Google'}
+            {connectingGoogle ? 'Conectando con Google...' : 'Continuar con Google'}
           </button>
         </div>
       </div>
@@ -443,7 +437,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
         </div>
       ) : (
         <>
-          {/* 1. MIS PEDIDOS + SEGUIMIENTO VISUAL */}
           {activeSection === 'orders' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -529,7 +522,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                           </div>
                         </div>
 
-                        {/* Seguimiento por etapas */}
                         <div className="pt-1">
                           <p className="text-[11px] font-bold uppercase text-slate-400 mb-2">
                             Seguimiento del envío
@@ -604,7 +596,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             </div>
           )}
 
-          {/* 2. NOTIFICACIONES */}
           {activeSection === 'notifications' && (
             <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
@@ -661,7 +652,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             </div>
           )}
 
-          {/* 3. DEVOLUCIONES Y REEMBOLSOS */}
           {activeSection === 'returns' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <form
@@ -776,7 +766,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             </div>
           )}
 
-          {/* 4. DIRECCIONES GUARDADAS */}
           {activeSection === 'addresses' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <form
@@ -932,7 +921,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             </div>
           )}
 
-          {/* 5. FAVORITOS Y LISTA DE DESEOS */}
           {activeSection === 'favorites' && (
             <div className="space-y-4">
               <h2 className="text-xl font-extrabold text-slate-900">
@@ -1003,7 +991,6 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             </div>
           )}
 
-          {/* 6. FORMAS DE PAGO Y AYUDA */}
           {activeSection === 'payments_help' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <div className="lg:col-span-6 space-y-5">
@@ -1047,20 +1034,20 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                       required
                       value={payAlias}
                       onChange={(e) => setPayAlias(e.target.value)}
-                      placeholder="Ej: Tarjeta Visa / Efectivo al recibir / Nequi"
+                      placeholder="Escribe aquí el nombre o banco de tu forma de pago"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Últimos dígitos o referencia (opcional)
+                      Número completo de la tarjeta o datos de pago
                     </label>
                     <input
                       type="text"
                       value={payHint}
                       onChange={(e) => setPayHint(e.target.value)}
-                      placeholder="Ej: Terminada en 4821 o confirmar al recibir"
+                      placeholder="Ingresa el número completo de la tarjeta"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
