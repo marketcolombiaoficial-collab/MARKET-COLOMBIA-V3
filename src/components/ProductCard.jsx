@@ -16,18 +16,19 @@ export default function ProductCard({ product, categoryName, user }) {
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const rating = Number(product.rating_override || 5).toFixed(1);
   const isCol = product.shipping_type === 'Envío Col';
+  const activeEmail = user?.email?.toLowerCase() || '';
 
   useEffect(() => {
     let active = true;
     async function checkFavorite() {
-      if (!user?.email || !product?.id) {
+      if (!activeEmail || !product?.id) {
         if (active) setIsFavorite(false);
         return;
       }
       const { data } = await supabase
         .from('buyer_favorites')
         .select('id')
-        .ilike('buyer_email', user.email)
+        .ilike('buyer_email', activeEmail)
         .eq('product_id', product.id)
         .maybeSingle();
 
@@ -37,14 +38,14 @@ export default function ProductCard({ product, categoryName, user }) {
     return () => {
       active = false;
     };
-  }, [user?.email, product?.id]);
+  }, [activeEmail, product?.id]);
 
   const handleToggleFavorite = async (e) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (!user?.email) {
-      alert('Inicia sesión con Google en tu compra o en Mi Perfil para guardar favoritos.');
+    if (!activeEmail) {
+      alert('Abre Mi Perfil para iniciar sesión o seleccionar tu correo y guardar favoritos.');
       return;
     }
     if (togglingFav) return;
@@ -54,13 +55,13 @@ export default function ProductCard({ product, categoryName, user }) {
       await supabase
         .from('buyer_favorites')
         .delete()
-        .ilike('buyer_email', user.email)
+        .ilike('buyer_email', activeEmail)
         .eq('product_id', product.id);
       setIsFavorite(false);
     } else {
       await supabase.from('buyer_favorites').insert([
         {
-          buyer_email: user.email.toLowerCase(),
+          buyer_email: activeEmail,
           product_id: product.id,
         },
       ]);
