@@ -1,9 +1,13 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, Truck, Globe, Store, PackageCheck, PackageX } from 'lucide-react';
+import { Star, Truck, Globe, Store, PackageCheck, PackageX, Heart } from 'lucide-react';
 import { formatCOP } from '../utils/formatCOP';
+import { supabase } from '../lib/supabaseClient';
 
-export default function ProductCard({ product, categoryName }) {
+export default function ProductCard({ product, categoryName, user }) {
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [togglingFav, setTogglingFav] = useState(false);
+
   const mainImage =
     product.images && product.images.length > 0
       ? product.images[0]
@@ -12,6 +16,58 @@ export default function ProductCard({ product, categoryName }) {
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const rating = Number(product.rating_override || 5).toFixed(1);
   const isCol = product.shipping_type === 'Envío Col';
+
+  useEffect(() => {
+    let active = true;
+    async function checkFavorite() {
+      if (!user?.email || !product?.id) {
+        if (active) setIsFavorite(false);
+        return;
+      }
+      const { data } = await supabase
+        .from('buyer_favorites')
+        .select('id')
+        .ilike('buyer_email', user.email)
+        .eq('product_id', product.id)
+        .maybeSingle();
+
+      if (active) setIsFavorite(Boolean(data));
+    }
+    checkFavorite();
+    return () => {
+      active = false;
+    };
+  }, [user?.email, product?.id]);
+
+  const handleToggleFavorite = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!user?.email) {
+      alert('Inicia sesión con Google en tu compra o en Mi Perfil para guardar favoritos.');
+      return;
+    }
+    if (togglingFav) return;
+
+    setTogglingFav(true);
+    if (isFavorite) {
+      await supabase
+        .from('buyer_favorites')
+        .delete()
+        .ilike('buyer_email', user.email)
+        .eq('product_id', product.id);
+      setIsFavorite(false);
+    } else {
+      await supabase.from('buyer_favorites').insert([
+        {
+          buyer_email: user.email.toLowerCase(),
+          product_id: product.id,
+        },
+      ]);
+      setIsFavorite(true);
+    }
+    setTogglingFav(false);
+  };
 
   return (
     <Link
@@ -38,8 +94,21 @@ export default function ProductCard({ product, categoryName }) {
             {product.shipping_type} · Gratis
           </span>
 
+          <button
+            type="button"
+            onClick={handleToggleFavorite}
+            title={isFavorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+            className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center shadow transition ${
+              isFavorite
+                ? 'bg-[#D94F4F] text-white'
+                : 'bg-white/90 text-slate-700 hover:bg-white hover:text-[#D94F4F]'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
+          </button>
+
           {!isInStock && (
-            <span className="absolute top-2.5 right-2.5 bg-[#D94F4F] text-white text-[11px] font-bold px-2.5 py-1 rounded-full shadow">
+            <span className="absolute bottom-2.5 right-2.5 bg-[#D94F4F] text-white text-[11px] font-bold px-2.5 py-1 rounded-full shadow">
               Agotado
             </span>
           )}
