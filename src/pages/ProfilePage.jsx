@@ -144,6 +144,8 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     setStatusMsg('');
 
     const cleanEmail = authEmail.trim().toLowerCase();
+    const cleanName = authName.trim() || cleanEmail.split('@')[0];
+
     if (!cleanEmail || !authPassword) {
       setErrorMsg('Ingresa tu correo y contraseña.');
       return;
@@ -161,7 +163,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
         password: authPassword,
         options: {
           data: {
-            full_name: authName.trim() || cleanEmail.split('@')[0],
+            full_name: cleanName,
           },
         },
       });
@@ -170,6 +172,19 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
       if (error) {
         setErrorMsg('No se pudo crear la cuenta: ' + error.message);
         return;
+      }
+
+      if (data?.user?.id) {
+        await supabase.from('profiles').upsert(
+          [
+            {
+              id: data.user.id,
+              email: cleanEmail,
+              full_name: cleanName,
+            },
+          ],
+          { onConflict: 'email' }
+        );
       }
 
       if (!data?.session) {
@@ -1235,45 +1250,3 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                   <HelpCircle className="w-5 h-5 text-[#123B5D]" />
                   <h2 className="text-lg font-extrabold text-[#123B5D]">
                     Ayuda y soporte · {storeSettings?.store_name || 'Market Colombia'}
-                  </h2>
-                </div>
-
-                <div className="space-y-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                    <p className="font-extrabold text-slate-900">1. Envíos y seguimiento</p>
-                    <p className="mt-1">
-                      Los productos publicados cuentan con envío indicado en su ficha (Envío Col o
-                      Envío International) y puedes revisar su avance en la sección{' '}
-                      <strong>Mis pedidos</strong> y <strong>Notificaciones</strong>.
-                    </p>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                    <p className="font-extrabold text-slate-900">
-                      2. Devoluciones y reembolsos
-                    </p>
-                    <p className="mt-1">
-                      Si presentas algún inconveniente con tu compra, abre la pestaña{' '}
-                      <strong>Devoluciones y reembolsos</strong>, selecciona el pedido y el motivo
-                      para recibir seguimiento.
-                    </p>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                    <p className="font-extrabold text-slate-900">3. Canal de contacto</p>
-                    <p className="mt-1">
-                      Correo oficial de soporte:{' '}
-                      <strong className="text-[#123B5D]">
-                        {storeSettings?.contact_email || 'marketcolombia.oficial@gmail.com'}
-                      </strong>
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
