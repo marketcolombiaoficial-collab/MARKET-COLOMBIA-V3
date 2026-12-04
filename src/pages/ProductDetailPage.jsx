@@ -30,16 +30,13 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [reviews, setReviews] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
 
-  // Favoritos
   const [isFavorite, setIsFavorite] = useState(false);
   const [togglingFav, setTogglingFav] = useState(false);
 
-  // Datos guardados del comprador (direcciones y preferencias de pago)
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [savedPayments, setSavedPayments] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
 
-  // Checkout
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -77,7 +74,6 @@ export default function ProductDetailPage({ products, categories, user }) {
     fetchReviews();
   }, [product?.id]);
 
-  // Cargar favorito + direcciones y preferencias de pago del comprador
   useEffect(() => {
     let active = true;
     async function loadBuyerPrefs() {
@@ -183,9 +179,6 @@ export default function ProductDetailPage({ products, categories, user }) {
       provider: 'google',
       options: {
         redirectTo: window.location.href,
-        queryParams: {
-          prompt: 'select_account',
-        },
       },
     });
     if (error) {
@@ -250,7 +243,7 @@ export default function ProductDetailPage({ products, categories, user }) {
       return;
     }
     if (paymentMethod === 'Tarjeta' && !cardReference.trim()) {
-      setOrderError('Ingresa el número o referencia de la tarjeta.');
+      setOrderError('Ingresa los números completos de la tarjeta.');
       return;
     }
 
@@ -682,12 +675,12 @@ export default function ProductDetailPage({ products, categories, user }) {
                     {paymentMethod === 'Tarjeta' && (
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Número o referencia de tarjeta *
+                          Número completo de tarjeta *
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="Ej: Terminada en 4821 o referencia de pago"
+                          placeholder="Ingresa los números completos de la tarjeta"
                           value={cardReference}
                           onChange={(e) => setCardReference(e.target.value)}
                           className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
@@ -713,7 +706,6 @@ export default function ProductDetailPage({ products, categories, user }) {
               </div>
             )}
 
-            {/* Bloque de confianza estilo MercadoLibre / Amazon */}
             <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs text-slate-600">
               <div className="flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
