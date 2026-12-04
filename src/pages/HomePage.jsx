@@ -2,88 +2,21 @@ import React, { useState, useMemo } from 'react';
 import { SlidersHorizontal, ArrowUpDown, Truck, Globe, ShieldCheck, X } from 'lucide-react';
 import ProductCard from '../components/ProductCard';
 
-export default function HomePage({
-  products,
+function FiltersContent({
+  selectedCategory,
+  setSelectedCategory,
+  selectedShipping,
+  setSelectedShipping,
+  onlyAvailable,
+  setOnlyAvailable,
+  minPrice,
+  setMinPrice,
+  maxPrice,
+  setMaxPrice,
   categories,
-  loading,
-  searchQuery,
-  setSearchQuery,
-  storeSettings,
+  onClearFilters,
 }) {
-  const [selectedCategory, setSelectedCategory] = useState('all');
-  const [selectedShipping, setSelectedShipping] = useState('all');
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [sortBy, setSortBy] = useState('newest');
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-
-  const categoryMap = useMemo(() => {
-    const map = {};
-    categories.forEach((c) => {
-      map[c.id] = c.name;
-    });
-    return map;
-  }, [categories]);
-
-  const filteredProducts = useMemo(() => {
-    return products
-      .filter((p) => p.status === 'published')
-      .filter((p) => {
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          const inTitle = (p.title || '').toLowerCase().includes(q);
-          const inSeller = (p.seller_name || '').toLowerCase().includes(q);
-          const inBrand = (p.brand || '').toLowerCase().includes(q);
-          const inDesc = (p.short_description || '').toLowerCase().includes(q);
-          const inCat = (categoryMap[p.category_id] || '').toLowerCase().includes(q);
-          if (!inTitle && !inSeller && !inBrand && !inDesc && !inCat) return false;
-        }
-        if (selectedCategory !== 'all' && p.category_id !== selectedCategory) {
-          return false;
-        }
-        if (selectedShipping !== 'all' && p.shipping_type !== selectedShipping) {
-          return false;
-        }
-        if (onlyAvailable && (!p.is_available || Number(p.stock_quantity) <= 0)) {
-          return false;
-        }
-        if (minPrice !== '' && Number(p.price) < Number(minPrice)) {
-          return false;
-        }
-        if (maxPrice !== '' && Number(p.price) > Number(maxPrice)) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'price_asc') return Number(a.price) - Number(b.price);
-        if (sortBy === 'price_desc') return Number(b.price) - Number(a.price);
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-  }, [
-    products,
-    searchQuery,
-    selectedCategory,
-    selectedShipping,
-    onlyAvailable,
-    minPrice,
-    maxPrice,
-    sortBy,
-    categoryMap,
-  ]);
-
-  const clearFilters = () => {
-    setSelectedCategory('all');
-    setSelectedShipping('all');
-    setOnlyAvailable(false);
-    setMinPrice('');
-    setMaxPrice('');
-    setSearchQuery('');
-    setSortBy('newest');
-  };
-
-  const FiltersContent = () => (
+  return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="font-extrabold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
@@ -92,7 +25,7 @@ export default function HomePage({
         </h2>
         <button
           type="button"
-          onClick={clearFilters}
+          onClick={onClearFilters}
           className="text-xs font-semibold text-[#D94F4F] hover:underline"
         >
           Limpiar todo
@@ -180,6 +113,104 @@ export default function HomePage({
       </div>
     </div>
   );
+}
+
+export default function HomePage({
+  products,
+  categories,
+  loading,
+  searchQuery,
+  setSearchQuery,
+  storeSettings,
+  user,
+}) {
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedShipping, setSelectedShipping] = useState('all');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const categoryMap = useMemo(() => {
+    const map = {};
+    categories.forEach((c) => {
+      map[c.id] = c.name;
+    });
+    return map;
+  }, [categories]);
+
+  const filteredProducts = useMemo(() => {
+    return products
+      .filter((p) => p.status === 'published')
+      .filter((p) => {
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const inTitle = (p.title || '').toLowerCase().includes(q);
+          const inSeller = (p.seller_name || '').toLowerCase().includes(q);
+          const inBrand = (p.brand || '').toLowerCase().includes(q);
+          const inDesc = (p.short_description || '').toLowerCase().includes(q);
+          const inCat = (categoryMap[p.category_id] || '').toLowerCase().includes(q);
+          if (!inTitle && !inSeller && !inBrand && !inDesc && !inCat) return false;
+        }
+        if (selectedCategory !== 'all' && p.category_id !== selectedCategory) {
+          return false;
+        }
+        if (selectedShipping !== 'all' && p.shipping_type !== selectedShipping) {
+          return false;
+        }
+        if (onlyAvailable && (!p.is_available || Number(p.stock_quantity) <= 0)) {
+          return false;
+        }
+        if (minPrice !== '' && Number(p.price) < Number(minPrice)) {
+          return false;
+        }
+        if (maxPrice !== '' && Number(p.price) > Number(maxPrice)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'price_asc') return Number(a.price) - Number(b.price);
+        if (sortBy === 'price_desc') return Number(b.price) - Number(a.price);
+        return new Date(b.created_at) - new Date(a.created_at);
+      });
+  }, [
+    products,
+    searchQuery,
+    selectedCategory,
+    selectedShipping,
+    onlyAvailable,
+    minPrice,
+    maxPrice,
+    sortBy,
+    categoryMap,
+  ]);
+
+  const clearFilters = () => {
+    setSelectedCategory('all');
+    setSelectedShipping('all');
+    setOnlyAvailable(false);
+    setMinPrice('');
+    setMaxPrice('');
+    setSearchQuery('');
+    setSortBy('newest');
+  };
+
+  const sharedFilterProps = {
+    selectedCategory,
+    setSelectedCategory,
+    selectedShipping,
+    setSelectedShipping,
+    onlyAvailable,
+    setOnlyAvailable,
+    minPrice,
+    setMinPrice,
+    maxPrice,
+    setMaxPrice,
+    categories,
+    onClearFilters: clearFilters,
+  };
 
   return (
     <div>
@@ -259,7 +290,7 @@ export default function HomePage({
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           <aside className="hidden lg:block bg-white p-5 rounded-2xl border border-slate-200 shadow-sm h-fit sticky top-32">
-            <FiltersContent />
+            <FiltersContent {...sharedFilterProps} />
           </aside>
 
           {mobileFiltersOpen && (
@@ -268,13 +299,14 @@ export default function HomePage({
                 <div className="flex items-center justify-between pb-3 mb-4 border-b">
                   <span className="font-extrabold text-[#123B5D]">Filtrar catálogo</span>
                   <button
+                    type="button"
                     onClick={() => setMobileFiltersOpen(false)}
                     className="p-1.5 rounded-lg hover:bg-slate-100"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                <FiltersContent />
+                <FiltersContent {...sharedFilterProps} />
                 <button
                   type="button"
                   onClick={() => setMobileFiltersOpen(false)}
@@ -319,6 +351,7 @@ export default function HomePage({
                     key={product.id}
                     product={product}
                     categoryName={categoryMap[product.category_id]}
+                    user={user}
                   />
                 ))}
               </div>
