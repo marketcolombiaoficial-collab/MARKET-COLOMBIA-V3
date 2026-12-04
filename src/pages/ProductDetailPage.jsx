@@ -14,6 +14,9 @@ import {
   PackageCheck,
   PackageX,
   User,
+  Heart,
+  RotateCcw,
+  HelpCircle,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
@@ -27,6 +30,16 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [reviews, setReviews] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
 
+  // Favoritos
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [togglingFav, setTogglingFav] = useState(false);
+
+  // Datos guardados del comprador (direcciones y preferencias de pago)
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [savedPayments, setSavedPayments] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState('');
+
+  // Checkout
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -64,6 +77,79 @@ export default function ProductDetailPage({ products, categories, user }) {
     fetchReviews();
   }, [product?.id]);
 
+  // Cargar favorito + direcciones y preferencias de pago del comprador
+  useEffect(() => {
+    let active = true;
+    async function loadBuyerPrefs() {
+      if (!user?.email) {
+        if (active) {
+          setIsFavorite(false);
+          setSavedAddresses([]);
+          setSavedPayments([]);
+        }
+        return;
+      }
+
+      const [favRes, addrRes, payRes] = await Promise.all([
+        product?.id
+          ? supabase
+              .from('buyer_favorites')
+              .select('id')
+              .ilike('buyer_email', user.email)
+              .eq('product_id', product.id)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+        supabase
+          .from('buyer_addresses')
+          .select('*')
+          .ilike('buyer_email', user.email)
+          .order('is_default', { ascending: false })
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('buyer_payment_methods')
+          .select('*')
+          .ilike('buyer_email', user.email)
+          .order('is_default', { ascending: false })
+          .order('created_at', { ascending: false }),
+      ]);
+
+      if (!active) return;
+
+      setIsFavorite(Boolean(favRes.data));
+      const addrs = addrRes.data || [];
+      const pays = payRes.data || [];
+      setSavedAddresses(addrs);
+      setSavedPayments(pays);
+
+      if (addrs.length > 0) {
+        const defaultAddr = addrs.find((a) => a.is_default) || addrs[0];
+        setSelectedAddressId(defaultAddr.id);
+        const fullAddr = defaultAddr.city_department
+          ? `${defaultAddr.address_line} (${defaultAddr.city_department})`
+          : defaultAddr.address_line;
+        setDeliveryAddress(fullAddr);
+        if (defaultAddr.notes) {
+          setDeliveryNotes(defaultAddr.notes);
+        }
+      }
+
+      if (pays.length > 0) {
+        const defaultPay = pays.find((p) => p.is_default) || pays[0];
+        if (defaultPay.method_type === 'Tarjeta') {
+          setPaymentMethod('Tarjeta');
+          setCardReference(defaultPay.reference_hint || defaultPay.alias || '');
+        } else {
+          setPaymentMethod('Pago en casa');
+        }
+      }
+    }
+
+    loadBuyerPrefs();
+    return () => {
+      active = false;
+    };
+  }, [user?.email, product?.id]);
+
   if (!product) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center">
@@ -98,6 +184,44 @@ export default function ProductDetailPage({ products, categories, user }) {
         redirectTo: window.location.href,
       },
     });
+  };
+
+  const handleToggleFavorite = async () => {
+    if (!user?.email) {
+      alert('Inicia sesión con Google para guardar este producto en tus favoritos.');
+      return;
+    }
+    if (togglingFav) return;
+
+    setTogglingFav(true);
+    if (isFavorite) {
+      await supabase
+        .from('buyer_favorites')
+        .delete()
+        .ilike('buyer_email', user.email)
+        .eq('product_id', product.id);
+      setIsFavorite(false);
+    } else {
+      await supabase.from('buyer_favorites').insert([
+        {
+          buyer_email: user.email.toLowerCase(),
+          product_id: product.id,
+        },
+      ]);
+      setIsFavorite(true);
+    }
+    setTogglingFav(false);
+  };
+
+  const handleSelectSavedAddress = (addrId) => {
+    setSelectedAddressId(addrId);
+    const chosen = savedAddresses.find((a) => a.id === addrId);
+    if (!chosen) return;
+    const fullAddr = chosen.city_department
+      ? `${chosen.address_line} (${chosen.city_department})`
+      : chosen.address_line;
+    setDeliveryAddress(fullAddr);
+    setDeliveryNotes(chosen.notes || '');
   };
 
   const handleStartBuy = () => {
@@ -147,6 +271,7 @@ export default function ProductDetailPage({ products, categories, user }) {
       payment_method: paymentMethod,
       card_reference: paymentMethod === 'Tarjeta' ? cardReference.trim() : null,
       status: 'Nuevo',
+      last_status_seen_by_buyer: false,
     };
 
     const { error } = await supabase.from('orders').insert([payload]);
@@ -160,25 +285,38 @@ export default function ProductDetailPage({ products, categories, user }) {
 
     setConfirmedOrder(payload);
     setCheckoutOpen(false);
-    setDeliveryAddress('');
-    setDeliveryNotes('');
     setCardReference('');
   };
 
   return (
     <div className="max-w-6xl mx-auto px-4 pt-6 pb-12">
-      <div className="mb-5 flex items-center justify-between">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#123B5D] hover:underline"
         >
           <ArrowLeft className="w-4 h-4" /> Volver al catálogo
         </Link>
-        {category && (
-          <span className="text-xs font-semibold bg-slate-200/80 text-slate-700 px-3 py-1 rounded-full">
-            Categoría: {category.name}
-          </span>
-        )}
+
+        <div className="flex items-center gap-2">
+          {category && (
+            <span className="text-xs font-semibold bg-slate-200/80 text-slate-700 px-3 py-1 rounded-full">
+              Categoría: {category.name}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleFavorite}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+              isFavorite
+                ? 'bg-red-50 border-[#D94F4F] text-[#D94F4F]'
+                : 'bg-white border-slate-300 text-slate-700 hover:border-[#D94F4F] hover:text-[#D94F4F]'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
+            <span>{isFavorite ? 'Guardado en favoritos' : 'Guardar en favoritos'}</span>
+          </button>
+        </div>
       </div>
 
       {confirmedOrder && (
@@ -194,8 +332,11 @@ export default function ProductDetailPage({ products, categories, user }) {
                 se ha confirmado
               </h2>
               <p className="text-sm text-slate-700 mt-1">
-                Hemos enviado los detalles completos de tu orden al Centro de Novedades de Market
-                Colombia.
+                Puedes hacer seguimiento en tiempo real desde{' '}
+                <Link to="/perfil" className="font-bold text-[#123B5D] underline">
+                  Mi Perfil → Mis pedidos
+                </Link>
+                .
               </p>
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-4 rounded-xl border border-emerald-200 text-xs sm:text-sm">
@@ -396,7 +537,7 @@ export default function ProductDetailPage({ products, categories, user }) {
                       Para continuar con tu compra, inicia sesión con tu cuenta de Google
                     </p>
                     <p className="text-xs text-slate-500">
-                      Así vinculamos tu pedido de forma segura y te confirmamos al instante.
+                      Así vinculamos tu pedido, tus direcciones guardadas y tus notificaciones.
                     </p>
                     <button
                       type="button"
@@ -439,6 +580,26 @@ export default function ProductDetailPage({ products, categories, user }) {
                       </div>
                     </div>
 
+                    {savedAddresses.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-bold text-[#123B5D] mb-1">
+                          Usar dirección guardada en tu perfil
+                        </label>
+                        <select
+                          value={selectedAddressId}
+                          onChange={(e) => handleSelectSavedAddress(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white font-semibold"
+                        >
+                          {savedAddresses.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label}: {a.address_line}
+                              {a.city_department ? ` (${a.city_department})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         <MapPin className="w-3.5 h-3.5 inline mr-1 text-[#D94F4F]" />
@@ -468,9 +629,16 @@ export default function ProductDetailPage({ products, categories, user }) {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Forma de pago *
-                      </label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Forma de pago *
+                        </label>
+                        {savedPayments.length > 0 && (
+                          <span className="text-[11px] text-emerald-700 font-semibold">
+                            Preferencia cargada
+                          </span>
+                        )}
+                      </div>
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -533,9 +701,36 @@ export default function ProductDetailPage({ products, categories, user }) {
               </div>
             )}
 
-            <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Compra transparente en Market Colombia · Sin cargos ocultos.</span>
+            {/* Bloque de confianza estilo MercadoLibre / Amazon */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs text-slate-600">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Compra protegida en Market Colombia:</strong> precio fijo real en COP y
+                  seguimiento de estado desde tu perfil.
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <RotateCcw className="w-4 h-4 text-[#123B5D] shrink-0 mt-0.5" />
+                <span>
+                  <strong>Devoluciones y reembolsos:</strong> si algo no llega como esperabas,
+                  puedes abrir una solicitud directa en{' '}
+                  <Link to="/perfil" className="font-bold text-[#123B5D] hover:underline">
+                    Mi Perfil
+                  </Link>
+                  .
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <HelpCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  ¿Dudas antes o después de comprar? Revisa la sección{' '}
+                  <Link to="/perfil" className="font-bold text-[#123B5D] hover:underline">
+                    Pagos y Ayuda
+                  </Link>
+                  .
+                </span>
+              </div>
             </div>
           </div>
         </div>
