@@ -37,6 +37,11 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [savedPayments, setSavedPayments] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
 
+  // Login rápido dentro del checkout si no hay sesión
+  const [quickEmail, setQuickEmail] = useState('');
+  const [quickPassword, setQuickPassword] = useState('');
+  const [quickAuthLoading, setQuickAuthLoading] = useState(false);
+
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -173,16 +178,22 @@ export default function ProductDetailPage({ products, categories, user }) {
   const ratingValue = Number(product.rating_override || 5).toFixed(1);
   const isCol = product.shipping_type === 'Envío Col';
 
-  const handleGoogleLogin = async () => {
+  const handleQuickLogin = async (e) => {
+    e.preventDefault();
     setOrderError('');
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.href,
-      },
+    const cleanEmail = quickEmail.trim().toLowerCase();
+    if (!cleanEmail || !quickPassword) {
+      setOrderError('Ingresa tu correo y contraseña.');
+      return;
+    }
+    setQuickAuthLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: quickPassword,
     });
+    setQuickAuthLoading(false);
     if (error) {
-      setOrderError('No se pudo conectar con Google: ' + error.message);
+      setOrderError('No se pudo iniciar sesión: ' + error.message);
     }
   };
 
@@ -532,26 +543,39 @@ export default function ProductDetailPage({ products, categories, user }) {
                 </div>
 
                 {!user ? (
-                  <div className="bg-white p-4 rounded-xl border border-slate-200 text-center space-y-3">
+                  <form onSubmit={handleQuickLogin} className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
                     <p className="text-sm font-semibold text-slate-800">
-                      Para continuar con tu compra, inicia sesión en tu cuenta
+                      Inicia sesión con tu correo y contraseña para continuar
                     </p>
-                    <p className="text-xs text-slate-500">
-                      Así vinculamos tu pedido, tus direcciones guardadas y tus notificaciones.
-                    </p>
+                    <input
+                      type="email"
+                      required
+                      placeholder="Correo electrónico"
+                      value={quickEmail}
+                      onChange={(e) => setQuickEmail(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="password"
+                      required
+                      placeholder="Contraseña"
+                      value={quickPassword}
+                      onChange={(e) => setQuickPassword(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
                     {orderError && (
                       <p className="text-xs font-semibold text-[#D94F4F] bg-red-50 p-2 rounded-lg">
                         {orderError}
                       </p>
                     )}
                     <button
-                      type="button"
-                      onClick={handleGoogleLogin}
-                      className="w-full py-2.5 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-bold text-sm flex items-center justify-center gap-2 shadow"
+                      type="submit"
+                      disabled={quickAuthLoading}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-bold text-sm shadow transition"
                     >
-                      <span>Continuar con Google</span>
+                      {quickAuthLoading ? 'Iniciando sesión...' : 'Iniciar sesión'}
                     </button>
-                  </div>
+                  </form>
                 ) : (
                   <form onSubmit={handleConfirmPurchase} className="space-y-3">
                     <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs flex items-center justify-between">
