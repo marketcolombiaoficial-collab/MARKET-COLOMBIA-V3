@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabaseClient';
 export default function ProductCard({ product, categoryName, user }) {
   const [isFavorite, setIsFavorite] = useState(false);
   const [togglingFav, setTogglingFav] = useState(false);
+  const [resolvedEmail, setResolvedEmail] = useState(user?.email?.toLowerCase() || '');
 
   const mainImage =
     product.images && product.images.length > 0
@@ -16,19 +17,35 @@ export default function ProductCard({ product, categoryName, user }) {
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const rating = Number(product.rating_override || 5).toFixed(1);
   const isCol = product.shipping_type === 'Envío Col';
-  const activeEmail = user?.email?.toLowerCase() || '';
+
+  useEffect(() => {
+    let active = true;
+    async function syncEmail() {
+      if (user?.email) {
+        if (active) setResolvedEmail(user.email.toLowerCase());
+        return;
+      }
+      const { data } = await supabase.auth.getSession();
+      const sessionEmail = data?.session?.user?.email?.toLowerCase() || '';
+      if (active) setResolvedEmail(sessionEmail);
+    }
+    syncEmail();
+    return () => {
+      active = false;
+    };
+  }, [user?.email]);
 
   useEffect(() => {
     let active = true;
     async function checkFavorite() {
-      if (!activeEmail || !product?.id) {
+      if (!resolvedEmail || !product?.id) {
         if (active) setIsFavorite(false);
         return;
       }
       const { data } = await supabase
         .from('buyer_favorites')
         .select('id')
-        .ilike('buyer_email', activeEmail)
+        .ilike('buyer_email', resolvedEmail)
         .eq('product_id', product.id)
         .maybeSingle();
 
@@ -38,35 +55,44 @@ export default function ProductCard({ product, categoryName, user }) {
     return () => {
       active = false;
     };
-  }, [activeEmail, product?.id]);
+  }, [resolvedEmail, product?.id]);
 
   const handleToggleFavorite = async (e) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (!activeEmail) {
-      alert('Abre Mi Perfil para iniciar sesión o seleccionar tu correo y guardar favoritos.');
+    let emailToUse = resolvedEmail;
+    if (!emailToUse) {
+      const { data } = await supabase.auth.getSession();
+      emailToUse = data?.session?.user?.email?.toLowerCase() || '';
+      if (emailToUse) setResolvedEmail(emailToUse);
+    }
+
+    if (!emailToUse) {
+      alert('Inicia sesión en Mi Perfil para guardar productos en favoritos.');
       return;
     }
-    if (togglingFav) return;
 
+    if (togglingFav) return;
     setTogglingFav(true);
+
     if (isFavorite) {
       await supabase
         .from('buyer_favorites')
         .delete()
-        .ilike('buyer_email', activeEmail)
+        .ilike('buyer_email', emailToUse)
         .eq('product_id', product.id);
       setIsFavorite(false);
     } else {
       await supabase.from('buyer_favorites').insert([
         {
-          buyer_email: activeEmail,
+          buyer_email: emailToUse,
           product_id: product.id,
         },
       ]);
       setIsFavorite(true);
     }
+
     setTogglingFav(false);
   };
 
