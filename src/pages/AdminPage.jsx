@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Bell,
   Package,
@@ -13,10 +13,17 @@ import {
   LogOut,
   Copy,
   Store,
+  Users,
+  RotateCcw,
+  MapPin,
+  Heart,
+  CreditCard,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
+
+const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
 
 export default function AdminPage({
   products,
@@ -33,6 +40,15 @@ export default function AdminPage({
   const [activeTab, setActiveTab] = useState('orders');
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+
+  // Datos centralizados para inspección de perfiles / compradores
+  const [buyerAddresses, setBuyerAddresses] = useState([]);
+  const [buyerPayments, setBuyerPayments] = useState([]);
+  const [buyerFavorites, setBuyerFavorites] = useState([]);
+  const [selectedBuyerEmail, setSelectedBuyerEmail] = useState('');
+
+  // Drafts de respuesta y estado de devolución/reembolso por orden
+  const [returnDrafts, setReturnDrafts] = useState({});
 
   const emptyProduct = {
     id: null,
@@ -103,21 +119,37 @@ export default function AdminPage({
     }
   }, [storeSettings]);
 
-  const fetchOrders = async () => {
+  const fetchOrdersAndProfiles = useCallback(async () => {
     setLoadingOrders(true);
-    const { data } = await supabase
-      .from('orders')
-      .select('*')
-      .order('created_at', { ascending: false });
-    setOrders(data || []);
+    const [ordRes, addrRes, payRes, favRes] = await Promise.all([
+      supabase.from('orders').select('*').order('created_at', { ascending: false }),
+      supabase.from('buyer_addresses').select('*').order('created_at', { ascending: false }),
+      supabase.from('buyer_payment_methods').select('*').order('created_at', { ascending: false }),
+      supabase.from('buyer_favorites').select('*').order('created_at', { ascending: false }),
+    ]);
+
+    const loadedOrders = ordRes.data || [];
+    setOrders(loadedOrders);
+    setBuyerAddresses(addrRes.data || []);
+    setBuyerPayments(payRes.data || []);
+    setBuyerFavorites(favRes.data || []);
+
+    const initialDrafts = {};
+    loadedOrders.forEach((o) => {
+      initialDrafts[o.id] = {
+        return_status: o.return_status || 'Solicitada',
+        return_admin_note: o.return_admin_note || '',
+      };
+    });
+    setReturnDrafts(initialDrafts);
     setLoadingOrders(false);
-  };
+  }, []);
 
   useEffect(() => {
     if (session) {
-      fetchOrders();
+      fetchOrdersAndProfiles();
     }
-  }, [session]);
+  }, [session, fetchOrdersAndProfiles]);
 
   useEffect(() => {
     if (products.length > 0 && !reviewProductId) {
@@ -352,10 +384,49 @@ export default function AdminPage({
   };
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
-    await supabase.from('orders').update({ status: newStatus }).eq('id', orderId);
+    await supabase
+      .from('orders')
+      .update({ status: newStatus, last_status_seen_by_buyer: false })
+      .eq('id', orderId);
     setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+      prev.map((o) =>
+        o.id === orderId ? { ...o, status: newStatus, last_status_seen_by_buyer: false } : o
+      )
     );
+    setFeedbackMsg(`Estado del pedido actualizado a "${newStatus}" y notificado al comprador.`);
+  };
+
+  const handleSaveReturnDecision = async (orderId) => {
+    const draft = returnDrafts[orderId];
+    if (!draft) return;
+    const nowIso = new Date().toISOString();
+
+    const { error } = await supabase
+      .from('orders')
+      .update({
+        return_status: draft.return_status,
+        return_admin_note: draft.return_admin_note.trim() || null,
+        return_updated_at: nowIso,
+        last_status_seen_by_buyer: false,
+      })
+      .eq('id', orderId);
+
+    if (!error) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                return_status: draft.return_status,
+                return_admin_note: draft.return_admin_note.trim() || null,
+                return_updated_at: nowIso,
+                last_status_seen_by_buyer: false,
+              }
+            : o
+        )
+      );
+      setFeedbackMsg('Respuesta de devolución / reembolso guardada y enviada al comprador.');
+    }
   };
 
   const handleSaveSettings = async (e) => {
@@ -426,6 +497,39 @@ export default function AdminPage({
     );
   }
 
+  // Lista única de correos de compradores con actividad
+  const uniqueEmails = Array.from(
+    new Set(
+      [
+        ...orders.map((o) => o.buyer_email),
+        ...buyerAddresses.map((a) => a.buyer_email),
+        ...buyerPayments.map((p) => p.buyer_email),
+        ...buyerFavorites.map((f) => f.buyer_email),
+      ]
+        .filter(Boolean)
+        .map((e) => e.toLowerCase())
+    )
+  );
+
+  const activeBuyerFilter = selectedBuyerEmail || uniqueEmails[0] || '';
+  const buyerFilteredOrders = orders.filter(
+    (o) => (o.buyer_email || '').toLowerCase() === activeBuyerFilter
+  );
+  const buyerFilteredAddresses = buyerAddresses.filter(
+    (a) => (a.buyer_email || '').toLowerCase() === activeBuyerFilter
+  );
+  const buyerFilteredPayments = buyerPayments.filter(
+    (p) => (p.buyer_email || '').toLowerCase() === activeBuyerFilter
+  );
+  const buyerFilteredFavorites = buyerFavorites
+    .filter((f) => (f.buyer_email || '').toLowerCase() === activeBuyerFilter)
+    .map((f) => ({
+      ...f,
+      product: products.find((prod) => prod.id === f.product_id),
+    }));
+
+  const returnRequestsCount = orders.filter((o) => Boolean(o.return_status)).length;
+
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <div className="bg-[#123B5D] text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 shadow">
@@ -447,7 +551,17 @@ export default function AdminPage({
 
       <div className="flex flex-wrap gap-2 mt-6 mb-6">
         {[
-          { id: 'orders', label: `Centro de Novedades (${orders.length})`, icon: Bell },
+          { id: 'orders', label: `Novedades y Pedidos (${orders.length})`, icon: Bell },
+          {
+            id: 'returns',
+            label: `Devoluciones / Reembolsos (${returnRequestsCount})`,
+            icon: RotateCcw,
+          },
+          {
+            id: 'buyers',
+            label: `Compradores y Perfiles (${uniqueEmails.length})`,
+            icon: Users,
+          },
           { id: 'products', label: `Productos (${products.length})`, icon: Package },
           { id: 'reviews', label: 'Reseñas', icon: MessageSquarePlus },
           { id: 'categories', label: 'Categorías', icon: FolderTree },
@@ -481,6 +595,7 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* PESTAÑA 1: NOVEDADES Y PEDIDOS */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -488,7 +603,7 @@ export default function AdminPage({
               Centro de Novedades — Pedidos recibidos
             </h2>
             <button
-              onClick={fetchOrders}
+              onClick={fetchOrdersAndProfiles}
               className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
             >
               Actualizar lista
@@ -589,6 +704,274 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* PESTAÑA 2: DEVOLUCIONES Y REEMBOLSOS */}
+      {activeTab === 'returns' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-extrabold text-slate-900">
+              Solicitudes de Devoluciones y Reembolsos
+            </h2>
+            <button
+              onClick={fetchOrdersAndProfiles}
+              className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
+            >
+              Actualizar solicitudes
+            </button>
+          </div>
+
+          {orders.filter((o) => o.return_status).length === 0 ? (
+            <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+              No hay solicitudes de devolución o reembolso registradas por los compradores.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {orders
+                .filter((o) => o.return_status)
+                .map((ord) => {
+                  const draft = returnDrafts[ord.id] || {
+                    return_status: ord.return_status,
+                    return_admin_note: ord.return_admin_note || '',
+                  };
+                  return (
+                    <div
+                      key={ord.id}
+                      className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                          <span className="bg-[#123B5D] text-[#F2C14E] text-xs font-black px-3 py-1 rounded-full">
+                            {ord.order_code}
+                          </span>
+                          <span className="ml-2 font-bold text-sm text-slate-900">
+                            {ord.product_name} ({formatCOP(ord.product_price)})
+                          </span>
+                        </div>
+                        <span className="text-xs text-slate-500">
+                          Comprador: <strong>{ord.buyer_email}</strong>
+                        </span>
+                      </div>
+
+                      <div className="text-xs sm:text-sm space-y-1 bg-slate-50 p-4 rounded-2xl">
+                        <p>
+                          <strong>Motivo del comprador:</strong> {ord.return_reason || 'No indicado'}
+                        </p>
+                        {ord.return_notes && (
+                          <p>
+                            <strong>Detalle adicional:</strong> {ord.return_notes}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Estado de la solicitud
+                          </label>
+                          <select
+                            value={draft.return_status}
+                            onChange={(e) =>
+                              setReturnDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, return_status: e.target.value },
+                              }))
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold bg-white"
+                          >
+                            {RETURN_STATUS_OPTIONS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Nota / respuesta para el comprador
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.return_admin_note}
+                            onChange={(e) =>
+                              setReturnDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, return_admin_note: e.target.value },
+                              }))
+                            }
+                            placeholder="Ej: Aprobada, revisaremos entrega..."
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSaveReturnDecision(ord.id)}
+                          className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs"
+                        >
+                          Guardar resolución y notificar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PESTAÑA 3: COMPRADORES Y PERFILES */}
+      {activeTab === 'buyers' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3 h-fit">
+            <h2 className="text-base font-extrabold text-[#123B5D]">
+              Compradores registrados ({uniqueEmails.length})
+            </h2>
+            {uniqueEmails.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Aún no hay actividad de compradores en pedidos, direcciones o favoritos.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {uniqueEmails.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => setSelectedBuyerEmail(em)}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition truncate ${
+                      activeBuyerFilter === em
+                        ? 'bg-[#123B5D] text-white'
+                        : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-8 space-y-5">
+            {!activeBuyerFilter ? (
+              <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                Selecciona un comprador para ver toda su información.
+              </div>
+            ) : (
+              <>
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm">
+                  <span className="text-[11px] font-bold uppercase text-slate-400">
+                    Perfil inspeccionado
+                  </span>
+                  <h3 className="text-lg font-extrabold text-[#123B5D] break-all">
+                    {activeBuyerFilter}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
+                    direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
+                    {buyerFilteredFavorites.length} favoritos
+                  </p>
+                </div>
+
+                {/* Direcciones del comprador */}
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-[#123B5D]" /> Direcciones guardadas
+                  </h4>
+                  {buyerFilteredAddresses.length === 0 ? (
+                    <p className="text-xs text-slate-500">Sin direcciones guardadas.</p>
+                  ) : (
+                    buyerFilteredAddresses.map((a) => (
+                      <div key={a.id} className="bg-slate-50 p-3 rounded-2xl text-xs">
+                        <p className="font-bold text-slate-900">
+                          {a.label} {a.is_default ? '(Predeterminada)' : ''} — {a.address_line}
+                        </p>
+                        {a.city_department && (
+                          <p className="text-slate-600">{a.city_department}</p>
+                        )}
+                        {a.phone && <p className="text-slate-500">Tel: {a.phone}</p>}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Preferencias de pago del comprador */}
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                    <CreditCard className="w-4 h-4 text-[#123B5D]" /> Preferencias de pago
+                  </h4>
+                  {buyerFilteredPayments.length === 0 ? (
+                    <p className="text-xs text-slate-500">Sin preferencias de pago guardadas.</p>
+                  ) : (
+                    buyerFilteredPayments.map((pm) => (
+                      <div key={pm.id} className="bg-slate-50 p-3 rounded-2xl text-xs">
+                        <p className="font-bold text-slate-900">
+                          {pm.method_type} · {pm.alias}
+                        </p>
+                        {pm.reference_hint && (
+                          <p className="text-slate-600">{pm.reference_hint}</p>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Favoritos del comprador */}
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                    <Heart className="w-4 h-4 text-[#D94F4F]" /> Favoritos guardados
+                  </h4>
+                  {buyerFilteredFavorites.length === 0 ? (
+                    <p className="text-xs text-slate-500">Sin productos favoritos.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {buyerFilteredFavorites.map((f) => (
+                        <span
+                          key={f.id}
+                          className="text-xs font-bold bg-red-50 text-slate-800 border border-red-200 px-3 py-1.5 rounded-xl"
+                        >
+                          {f.product?.title || f.product_id}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Pedidos del comprador */}
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                    <Package className="w-4 h-4 text-[#123B5D]" /> Historial de pedidos
+                  </h4>
+                  {buyerFilteredOrders.length === 0 ? (
+                    <p className="text-xs text-slate-500">Sin pedidos registrados.</p>
+                  ) : (
+                    buyerFilteredOrders.map((o) => (
+                      <div
+                        key={o.id}
+                        className="bg-slate-50 p-3.5 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="font-extrabold text-slate-900">
+                            {o.order_code} · {o.product_name} ({formatCOP(o.product_price)})
+                          </p>
+                          <p className="text-slate-600">
+                            Estado: <strong>{o.status}</strong> · Entrega: {o.delivery_address}
+                          </p>
+                          {o.return_status && (
+                            <p className="text-amber-800 font-semibold mt-0.5">
+                              Devolución/Reembolso: {o.return_status}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 4: PRODUCTOS */}
       {activeTab === 'products' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <form
@@ -954,6 +1337,7 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* PESTAÑA 5: RESEÑAS */}
       {activeTab === 'reviews' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <form
@@ -1068,6 +1452,7 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* PESTAÑA 6: CATEGORÍAS */}
       {activeTab === 'categories' && (
         <div className="max-w-xl bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
           <h2 className="text-lg font-extrabold text-[#123B5D]">Gestionar categorías</h2>
@@ -1104,6 +1489,7 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* PESTAÑA 7: TIENDA Y CONTACTO */}
       {activeTab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
