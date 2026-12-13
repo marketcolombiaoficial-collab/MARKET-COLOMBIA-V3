@@ -1250,3 +1250,10 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                   <HelpCircle className="w-5 h-5 text-[#123B5D]" />
                   <h2 className="text-lg font-extrabold text-[#123B5D]">
                     Ayuda y soporte · {storeSettings?.store_name || 'Market Colombia'}
+</h2>
+      <p className="text-sm text-slate-600">
+        Si necesitas ayuda con tu pedido o cuenta, escríbenos desde soporte.
+      </p>
+    </div>
+  );
+}
