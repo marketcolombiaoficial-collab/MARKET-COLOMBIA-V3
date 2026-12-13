@@ -20,6 +20,9 @@ import {
   CreditCard,
   KeyRound,
   ShieldCheck,
+  Video,
+  Link as LinkIcon,
+  Layers,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -74,6 +77,23 @@ function loadTwoFactorPin() {
   } catch {
     return DEFAULT_ADMIN_PIN;
   }
+}
+
+function parseUrlLines(rawText) {
+  return (rawText || '')
+    .split(/[\n,]+/)
+    .map((u) => u.trim())
+    .filter(Boolean);
+}
+
+function sanitizeCustomSpecs(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((item) => ({
+      label: (item?.label || '').trim(),
+      value: (item?.value || '').trim(),
+    }))
+    .filter((item) => item.label || item.value);
 }
 
 function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
@@ -222,18 +242,24 @@ export default function AdminPage({
     seller_name: 'Market Colombia Oficial',
     shipping_type: 'Envío Col',
     rating_override: 5.0,
+    imageMode: 'upload', // 'upload' | 'url'
     images: [],
+    imageUrlsText: '',
+    video_url: '',
     variantsText: '',
     short_description: '',
     description: '',
     brand: '',
     specifications: '',
     dimensions: '',
+    customSpecs: [],
     monthly_sales_label: 'Ventas este mes',
     monthly_sales_count: 0,
     show_public_stats: true,
   };
+
   const [productForm, setProductForm] = useState(emptyProduct);
+  const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState('');
@@ -291,7 +317,7 @@ export default function AdminPage({
     try {
       localStorage.setItem(STORAGE_2FA_ENABLED_KEY, String(twoFactorEnabled));
     } catch {
-      // Ignorar errores de almacenamiento local
+      // Ignorar
     }
   }, [twoFactorEnabled]);
 
@@ -299,7 +325,7 @@ export default function AdminPage({
     try {
       localStorage.setItem(STORAGE_2FA_PIN_KEY, adminPin);
     } catch {
-      // Ignorar errores de almacenamiento local
+      // Ignorar
     }
   }, [adminPin]);
 
@@ -524,8 +550,8 @@ export default function AdminPage({
     );
   };
 
-  const handleImageUpload = async (e) => {
-    const files = Array.from(e.target.files || []);
+  const uploadImageFileList = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return;
 
     setUploadingImages(true);
@@ -555,37 +581,94 @@ export default function AdminPage({
     setUploadingImages(false);
   };
 
+  const handleImageUpload = async (e) => {
+    await uploadImageFileList(e.target.files);
+    e.target.value = '';
+  };
+
+  const handleDropImages = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingImages(false);
+    if (e.dataTransfer?.files?.length) {
+      await uploadImageFileList(e.dataTransfer.files);
+    }
+  };
+
+  const handleAddCustomSpecRow = () => {
+    setProductForm((prev) => ({
+      ...prev,
+      customSpecs: [...prev.customSpecs, { label: '', value: '' }],
+    }));
+  };
+
+  const handleUpdateCustomSpecRow = (index, field, val) => {
+    setProductForm((prev) => ({
+      ...prev,
+      customSpecs: prev.customSpecs.map((row, i) =>
+        i === index ? { ...row, [field]: val } : row
+      ),
+    }));
+  };
+
+  const handleRemoveCustomSpecRow = (index) => {
+    setProductForm((prev) => ({
+      ...prev,
+      customSpecs: prev.customSpecs.filter((_, i) => i !== index),
+    }));
+  };
+
   const handleSaveProduct = async (e) => {
     e.preventDefault();
-    setSavingProduct(true);
     setFeedbackMsg('');
+
+    const finalImages =
+      productForm.imageMode === 'url'
+        ? parseUrlLines(productForm.imageUrlsText)
+        : productForm.images;
+
+    if (finalImages.length === 0) {
+      setFeedbackMsg(
+        'Debes agregar al menos una imagen (subiendo archivo o pegando una URL directa de imagen).'
+      );
+      return;
+    }
+
+    setSavingProduct(true);
 
     const variantsArray = productForm.variantsText
       .split(',')
       .map((v) => v.trim())
       .filter(Boolean);
 
+    const cleanedCustomSpecs = sanitizeCustomSpecs(productForm.customSpecs);
+    const cleanVideoUrl = (productForm.video_url || '').trim();
+
     const uniqueSlug =
-      slugify(productForm.title) + '-' + Math.floor(1000 + Math.random() * 9000);
+      slugify(productForm.title || 'producto-market-colombia') +
+      '-' +
+      Math.floor(1000 + Math.random() * 9000);
 
     const payload = {
-      title: productForm.title.trim(),
+      title: (productForm.title || '').trim() || 'Producto Market Colombia',
       price: Number(productForm.price) || 0,
       category_id: productForm.category_id || null,
       status: productForm.status,
       is_available: Boolean(productForm.is_available),
       stock_quantity: Number(productForm.stock_quantity) || 0,
-      seller_name: productForm.seller_name.trim() || 'Market Colombia Oficial',
+      seller_name: (productForm.seller_name || '').trim() || 'Market Colombia Oficial',
       shipping_type: productForm.shipping_type,
       rating_override: Number(productForm.rating_override) || 5.0,
-      images: productForm.images,
+      images: finalImages,
+      video_url: cleanVideoUrl || null,
       variants: variantsArray,
-      short_description: productForm.short_description.trim(),
-      description: productForm.description.trim(),
-      brand: productForm.brand.trim(),
-      specifications: productForm.specifications.trim(),
-      dimensions: productForm.dimensions.trim(),
-      monthly_sales_label: productForm.monthly_sales_label.trim() || 'Ventas este mes',
+      short_description: (productForm.short_description || '').trim(),
+      description: (productForm.description || '').trim(),
+      brand: (productForm.brand || '').trim(),
+      specifications: (productForm.specifications || '').trim(),
+      dimensions: (productForm.dimensions || '').trim(),
+      custom_specs: cleanedCustomSpecs,
+      monthly_sales_label: (productForm.monthly_sales_label || '').trim() || 'Ventas este mes',
       monthly_sales_count: Number(productForm.monthly_sales_count) || 0,
       show_public_stats: Boolean(productForm.show_public_stats),
       updated_at: new Date().toISOString(),
@@ -616,10 +699,12 @@ export default function AdminPage({
   };
 
   const handleEditProduct = (prod) => {
+    const imgs = prod.images || [];
+    const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
     setProductForm({
       id: prod.id,
       title: prod.title || '',
-      price: prod.price || '',
+      price: prod.price ?? '',
       category_id: prod.category_id || '',
       status: prod.status || 'published',
       is_available: prod.is_available ?? true,
@@ -627,13 +712,17 @@ export default function AdminPage({
       seller_name: prod.seller_name || 'Market Colombia Oficial',
       shipping_type: prod.shipping_type || 'Envío Col',
       rating_override: prod.rating_override ?? 5.0,
-      images: prod.images || [],
+      imageMode: hasUploadedInStorage || imgs.length === 0 ? 'upload' : 'url',
+      images: imgs,
+      imageUrlsText: imgs.join('\n'),
+      video_url: prod.video_url || '',
       variantsText: (prod.variants || []).join(', '),
       short_description: prod.short_description || '',
       description: prod.description || '',
       brand: prod.brand || '',
       specifications: prod.specifications || '',
       dimensions: prod.dimensions || '',
+      customSpecs: sanitizeCustomSpecs(prod.custom_specs),
       monthly_sales_label: prod.monthly_sales_label || 'Ventas este mes',
       monthly_sales_count: prod.monthly_sales_count ?? 0,
       show_public_stats: prod.show_public_stats ?? true,
@@ -642,10 +731,12 @@ export default function AdminPage({
   };
 
   const handleDuplicateAsOtherSeller = (prod) => {
+    const imgs = prod.images || [];
+    const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
     setProductForm({
       id: null,
       title: prod.title || '',
-      price: prod.price || '',
+      price: prod.price ?? '',
       category_id: prod.category_id || '',
       status: 'published',
       is_available: prod.is_available ?? true,
@@ -653,13 +744,17 @@ export default function AdminPage({
       seller_name: '',
       shipping_type: prod.shipping_type || 'Envío Col',
       rating_override: prod.rating_override ?? 5.0,
-      images: prod.images || [],
+      imageMode: hasUploadedInStorage || imgs.length === 0 ? 'upload' : 'url',
+      images: imgs,
+      imageUrlsText: imgs.join('\n'),
+      video_url: prod.video_url || '',
       variantsText: (prod.variants || []).join(', '),
       short_description: prod.short_description || '',
       description: prod.description || '',
       brand: prod.brand || '',
       specifications: prod.specifications || '',
       dimensions: prod.dimensions || '',
+      customSpecs: sanitizeCustomSpecs(prod.custom_specs),
       monthly_sales_label: prod.monthly_sales_label || 'Ventas este mes',
       monthly_sales_count: prod.monthly_sales_count ?? 0,
       show_public_stats: prod.show_public_stats ?? true,
@@ -927,6 +1022,7 @@ export default function AdminPage({
     }));
 
   const returnRequestsCount = orders.filter((o) => Boolean(o.return_status)).length;
+  const previewUrlList = parseUrlLines(productForm.imageUrlsText);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
@@ -1388,7 +1484,7 @@ export default function AdminPage({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <form
             onSubmit={handleSaveProduct}
-            className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+            className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
           >
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#123B5D]">
@@ -1408,11 +1504,11 @@ export default function AdminPage({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nombre del producto *
+                  Nombre del producto (opcional)
                 </label>
                 <input
                   type="text"
-                  required
+                  placeholder="Ej: Audífonos inalámbricos o Parrilla eléctrica"
                   value={productForm.title}
                   onChange={(e) => setProductForm({ ...productForm, title: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1426,7 +1522,7 @@ export default function AdminPage({
                 <input
                   type="text"
                   required
-                  placeholder="Ej: TecnoCol Store, Importaciones Andes..."
+                  placeholder="Ej: Market Colombia Oficial"
                   value={productForm.seller_name}
                   onChange={(e) =>
                     setProductForm({ ...productForm, seller_name: e.target.value })
@@ -1450,7 +1546,9 @@ export default function AdminPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Categoría</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Categoría (opcional)
+                </label>
                 <select
                   value={productForm.category_id}
                   onChange={(e) =>
@@ -1488,10 +1586,11 @@ export default function AdminPage({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Unidades disponibles (Stock)
+                  Unidades disponibles (Stock) *
                 </label>
                 <input
                   type="number"
+                  required
                   min="0"
                   value={productForm.stock_quantity}
                   onChange={(e) =>
@@ -1535,10 +1634,11 @@ export default function AdminPage({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Ventas este mes (número)
+                  Ventas este mes (número) *
                 </label>
                 <input
                   type="number"
+                  required
                   min="0"
                   value={productForm.monthly_sales_count}
                   onChange={(e) =>
@@ -1548,7 +1648,7 @@ export default function AdminPage({
                 />
               </div>
 
-              <div className="sm:col-span-2 flex items-center gap-6">
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-6">
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1572,38 +1672,236 @@ export default function AdminPage({
                 </label>
               </div>
 
-              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-300">
-                <label className="block text-xs font-bold text-slate-700 mb-2">
-                  Fotos del producto (la primera será la imagen principal)
-                </label>
-                <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#0C2942]">
-                  <Upload className="w-4 h-4" />
-                  <span>{uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                  />
-                </label>
+              {/* IMÁGENES: SELECTOR ENTRE SUBIR ARCHIVO (CON DRAG & DROP ILUMINADO) O URL DIRECTA */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-extrabold text-slate-800">
+                    Imágenes del producto * (elige subir archivo o URL directa)
+                  </label>
+                  <div className="flex rounded-xl bg-white border border-slate-300 p-0.5 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductForm((prev) => ({
+                          ...prev,
+                          imageMode: 'upload',
+                          imageUrlsText: '',
+                        }))
+                      }
+                      className={`px-3 py-1 rounded-lg transition ${
+                        productForm.imageMode === 'upload'
+                          ? 'bg-[#123B5D] text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Subir archivo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductForm((prev) => ({
+                          ...prev,
+                          imageMode: 'url',
+                          images: [],
+                        }))
+                      }
+                      className={`px-3 py-1 rounded-lg transition ${
+                        productForm.imageMode === 'url'
+                          ? 'bg-[#123B5D] text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      URL directa
+                    </button>
+                  </div>
+                </div>
 
-                {productForm.images.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {productForm.images.map((url, i) => (
-                      <div key={i} className="relative w-16 h-16 rounded-lg overflow-hidden border">
-                        <img src={url} alt="" className="w-full h-full object-cover" />
+                {productForm.imageMode === 'upload' ? (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!isDraggingImages) setIsDraggingImages(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsDraggingImages(false);
+                    }}
+                    onDrop={handleDropImages}
+                    className={`p-5 rounded-2xl border-2 border-dashed transition text-center space-y-2 ${
+                      isDraggingImages
+                        ? 'border-sky-500 bg-sky-50/90 ring-4 ring-sky-200'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    <Upload
+                      className={`w-6 h-6 mx-auto ${
+                        isDraggingImages ? 'text-sky-600' : 'text-[#123B5D]'
+                      }`}
+                    />
+                    <p className="text-xs font-bold text-slate-800">
+                      {isDraggingImages
+                        ? 'Suelta tus imágenes aquí para adjuntarlas'
+                        : 'Arrastra y suelta tus fotos aquí o selecciona desde tu dispositivo'}
+                    </p>
+                    <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#0C2942]">
+                      <span>
+                        {uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {productForm.images.length > 0 && (
+                      <div className="flex flex-wrap justify-center gap-2 pt-2">
+                        {productForm.images.map((url, i) => (
+                          <div
+                            key={i}
+                            className="relative w-16 h-16 rounded-lg overflow-hidden border bg-slate-100"
+                          >
+                            <img src={url} alt="" className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProductForm({
+                                  ...productForm,
+                                  images: productForm.images.filter((_, idx) => idx !== i),
+                                })
+                              }
+                              className="absolute top-0 right-0 bg-red-600 text-white text-[10px] px-1"
+                            >
+                              X
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <textarea
+                      rows="3"
+                      placeholder="Pega uno o varios enlaces directos de imagen (uno por línea, ej: https://.../foto.jpg)"
+                      value={productForm.imageUrlsText}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, imageUrlsText: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                    />
+                    {previewUrlList.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {previewUrlList.map((url, idx) => (
+                          <img
+                            key={idx}
+                            src={url}
+                            alt=""
+                            className="w-14 h-14 rounded-lg object-cover border bg-slate-100"
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* VIDEO OPCIONAL (MÁXIMO 1 VIDEO POR PRODUCTO: ENLACE DIRECTO O YOUTUBE) */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <Video className="w-4 h-4 text-[#123B5D]" />
+                    Video del producto (opcional — máximo 1 video, recomendado hasta 30 s)
+                  </label>
+                  {productForm.video_url && (
+                    <button
+                      type="button"
+                      onClick={() => setProductForm({ ...productForm, video_url: '' })}
+                      className="text-xs font-bold text-[#D94F4F] hover:underline"
+                    >
+                      Quitar video
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type="url"
+                    placeholder="Enlace directo (.mp4 / .webm) o enlace de YouTube"
+                    value={productForm.video_url}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, video_url: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Tip: si usas archivo de video directo, procura que dure hasta 30 segundos y pese
+                  poco (por ejemplo en 720p/1080p MP4) para que cargue rápido.
+                </p>
+              </div>
+
+              {/* CASILLAS PERSONALIZADAS POR PRODUCTO (ESTILO TEMU) */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                      <Layers className="w-4 h-4" />
+                      Casillas personalizadas de este producto (opcionales)
+                    </label>
+                    <p className="text-[11px] text-slate-600">
+                      Crea las casillas que necesites solo para este producto (1, 2, 3, las que
+                      quieras). No se aplican a otros productos.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddCustomSpecRow}
+                    className="inline-flex items-center gap-1 bg-[#123B5D] text-white text-xs font-bold px-3 py-1.5 rounded-xl hover:bg-[#0C2942]"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Agregar casilla
+                  </button>
+                </div>
+
+                {productForm.customSpecs.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic">
+                    Sin casillas extra en este producto. Puedes agregar las que quieras.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {productForm.customSpecs.map((row, index) => (
+                      <div
+                        key={index}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-slate-200"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Nombre (ej: Voltaje, Material)"
+                          value={row.label}
+                          onChange={(e) =>
+                            handleUpdateCustomSpecRow(index, 'label', e.target.value)
+                          }
+                          className="sm:col-span-5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Valor (ej: 110 V, Aluminio)"
+                          value={row.value}
+                          onChange={(e) =>
+                            handleUpdateCustomSpecRow(index, 'value', e.target.value)
+                          }
+                          className="sm:col-span-6 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        />
                         <button
                           type="button"
-                          onClick={() =>
-                            setProductForm({
-                              ...productForm,
-                              images: productForm.images.filter((_, idx) => idx !== i),
-                            })
-                          }
-                          className="absolute top-0 right-0 bg-red-600 text-white text-[10px] px-1"
+                          onClick={() => handleRemoveCustomSpecRow(index)}
+                          title="Quitar casilla"
+                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
                         >
-                          X
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     ))}
@@ -1613,7 +1911,7 @@ export default function AdminPage({
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Modelos / colores / tallas (separados por coma — todos al mismo precio fijo)
+                  Modelos / colores / tallas (opcional, separados por coma)
                 </label>
                 <input
                   type="text"
@@ -1627,7 +1925,9 @@ export default function AdminPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Marca</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Marca (opcional)
+                </label>
                 <input
                   type="text"
                   value={productForm.brand}
@@ -1637,7 +1937,9 @@ export default function AdminPage({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Medidas</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Medidas (opcional)
+                </label>
                 <input
                   type="text"
                   placeholder="Ej: 30 cm x 20 cm x 15 cm"
@@ -1651,7 +1953,7 @@ export default function AdminPage({
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Especificaciones técnicas
+                  Especificaciones técnicas (opcional)
                 </label>
                 <textarea
                   rows="2"
@@ -1665,7 +1967,7 @@ export default function AdminPage({
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Descripción general
+                  Descripción general (opcional)
                 </label>
                 <textarea
                   rows="3"
