@@ -17,9 +17,44 @@ import {
   Heart,
   RotateCcw,
   HelpCircle,
+  Video,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
+
+function getYoutubeEmbedUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.hostname.includes('youtu.be')) {
+      const id = u.pathname.replace('/', '').trim();
+      return id ? `https://www.youtube-nocookie.com/embed/${id}` : '';
+    }
+    if (u.hostname.includes('youtube.com')) {
+      const v = u.searchParams.get('v');
+      if (v) return `https://www.youtube-nocookie.com/embed/${v}`;
+      const parts = u.pathname.split('/').filter(Boolean);
+      const embedIdx = parts.findIndex((p) => p === 'embed' || p === 'shorts');
+      if (embedIdx !== -1 && parts[embedIdx + 1]) {
+        return `https://www.youtube-nocookie.com/embed/${parts[embedIdx + 1]}`;
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function isDirectVideoUrl(rawUrl) {
+  if (!rawUrl) return false;
+  const clean = rawUrl.trim().toLowerCase().split('?')[0];
+  return (
+    clean.endsWith('.mp4') ||
+    clean.endsWith('.webm') ||
+    clean.endsWith('.ogg') ||
+    clean.endsWith('.mov')
+  );
+}
 
 export default function ProductDetailPage({ products, categories, user }) {
   const { slug } = useParams();
@@ -177,6 +212,16 @@ export default function ProductDetailPage({ products, categories, user }) {
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const ratingValue = Number(product.rating_override || 5).toFixed(1);
   const isCol = product.shipping_type === 'Envío Col';
+
+  const videoUrl = (product.video_url || '').trim();
+  const youtubeEmbedUrl = getYoutubeEmbedUrl(videoUrl);
+  const isDirectVideo = isDirectVideoUrl(videoUrl);
+
+  const customSpecs = Array.isArray(product.custom_specs)
+    ? product.custom_specs.filter(
+        (s) => (s?.label || '').trim() && (s?.value || '').trim()
+      )
+    : [];
 
   const handleQuickLogin = async (e) => {
     e.preventDefault();
@@ -543,7 +588,10 @@ export default function ProductDetailPage({ products, categories, user }) {
                 </div>
 
                 {!user ? (
-                  <form onSubmit={handleQuickLogin} className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                  <form
+                    onSubmit={handleQuickLogin}
+                    className="bg-white p-4 rounded-xl border border-slate-200 space-y-3"
+                  >
                     <p className="text-sm font-semibold text-slate-800">
                       Inicia sesión con tu correo y contraseña para continuar
                     </p>
@@ -764,6 +812,46 @@ export default function ProductDetailPage({ products, categories, user }) {
         </div>
       </div>
 
+      {/* SECCIÓN DEDICADA DE VIDEO DEL PRODUCTO */}
+      {videoUrl && (
+        <section className="mt-8 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+            <Video className="w-5 h-5 text-[#123B5D]" />
+            <h2 className="text-xl font-extrabold text-slate-900">Video del producto</h2>
+          </div>
+
+          <div className="max-w-3xl rounded-2xl overflow-hidden border border-slate-200 bg-slate-950">
+            {youtubeEmbedUrl ? (
+              <div className="aspect-video w-full">
+                <iframe
+                  src={youtubeEmbedUrl}
+                  title={`Video de ${product.title}`}
+                  className="w-full h-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            ) : isDirectVideo ? (
+              <video
+                src={videoUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-[460px] mx-auto"
+              />
+            ) : (
+              <video
+                src={videoUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-[460px] mx-auto"
+              />
+            )}
+          </div>
+        </section>
+      )}
+
       <section className="mt-8 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
@@ -833,23 +921,38 @@ export default function ProductDetailPage({ products, categories, user }) {
 
       <section className="mt-8 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-6">
         <h2 className="text-xl font-extrabold text-slate-900 border-b border-slate-200 pb-4">
-          Ficha técnica y descripción del producto
+          Detalles del producto
         </h2>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-            <span className="text-xs font-bold uppercase text-slate-400 block">Marca</span>
-            <p className="text-sm font-bold text-slate-900 mt-1">
-              {product.brand || 'Genérica / Verificada'}
-            </p>
+        {/* CASILLAS ESTILO TEMU PERSONALIZADAS DE ESTE PRODUCTO */}
+        {customSpecs.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {customSpecs.map((spec, idx) => (
+              <div
+                key={idx}
+                className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between"
+              >
+                <span className="text-xs font-semibold text-slate-500">{spec.label}</span>
+                <p className="text-sm font-extrabold text-slate-900 mt-1">{spec.value}</p>
+              </div>
+            ))}
           </div>
+        )}
 
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-            <span className="text-xs font-bold uppercase text-slate-400 block">Medidas</span>
-            <p className="text-sm font-bold text-slate-900 mt-1">
-              {product.dimensions || 'Estándar según fabricante'}
-            </p>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {product.brand && (
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-xs font-bold uppercase text-slate-400 block">Marca</span>
+              <p className="text-sm font-bold text-slate-900 mt-1">{product.brand}</p>
+            </div>
+          )}
+
+          {product.dimensions && (
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-xs font-bold uppercase text-slate-400 block">Medidas</span>
+              <p className="text-sm font-bold text-slate-900 mt-1">{product.dimensions}</p>
+            </div>
+          )}
 
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
             <span className="text-xs font-bold uppercase text-slate-400 block">
@@ -870,14 +973,16 @@ export default function ProductDetailPage({ products, categories, user }) {
           </div>
         )}
 
-        <div>
-          <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#123B5D] mb-2">
-            Descripción general
-          </h3>
-          <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-            {product.description || product.short_description || 'Sin descripción adicional.'}
-          </p>
-        </div>
+        {(product.description || product.short_description) && (
+          <div>
+            <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#123B5D] mb-2">
+              Descripción general
+            </h3>
+            <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+              {product.description || product.short_description}
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );
