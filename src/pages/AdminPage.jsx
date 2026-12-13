@@ -47,7 +47,7 @@ function sanitizeAdminList(list) {
   );
 }
 
-function loadExtraAdmins() {
+function loadExtraAdminsFromLocal() {
   try {
     const raw = localStorage.getItem(STORAGE_EXTRA_ADMINS_KEY);
     return sanitizeAdminList(raw ? JSON.parse(raw) : []);
@@ -188,7 +188,7 @@ export default function AdminPage({
   const [loginError, setLoginError] = useState('');
 
   // Control de administradores extra y doble barrera
-  const [extraAdmins, setExtraAdmins] = useState(() => loadExtraAdmins());
+  const [extraAdmins, setExtraAdmins] = useState(() => loadExtraAdminsFromLocal());
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(() => loadTwoFactorEnabled());
   const [adminPin, setAdminPin] = useState(() => loadTwoFactorPin());
@@ -262,96 +262,84 @@ export default function AdminPage({
     Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
 
-  const persistAccessToLocal = useCallback((nextAdmins, next2FA, nextPin) => {
+  const saveLocalAdmins = useCallback((list) => {
     try {
-      localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(nextAdmins));
-      localStorage.setItem(STORAGE_2FA_ENABLED_KEY, String(next2FA));
-      localStorage.setItem(STORAGE_2FA_PIN_KEY, nextPin);
+      localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(list));
     } catch {
       // Ignorar errores de almacenamiento local
     }
   }, []);
 
-  const syncAccessToSupabase = useCallback(
-    async (nextAdmins, next2FA, nextPin) => {
-      persistAccessToLocal(nextAdmins, next2FA, nextPin);
-      try {
-        await supabase
-          .from('store_settings')
-          .update({
-            admin_extra_emails: nextAdmins,
-            admin_2fa_enabled: next2FA,
-            admin_2fa_pin: nextPin,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', 1);
-      } catch {
-        // Si la tabla no tiene esas columnas aún, queda guardado en localStorage
-      }
-    },
-    [persistAccessToLocal]
-  );
+  const fetchAuthorizedAdmins = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('admin_access_list')
+      .select('email');
 
-  // Cargar configuración de acceso desde storeSettings si existe
+    if (error) {
+      const localList = loadExtraAdminsFromLocal();
+      setExtraAdmins(localList);
+      return localList;
+    }
+
+    const list = sanitizeAdminList((data || []).map((row) => row.email));
+    setExtraAdmins(list);
+    saveLocalAdmins(list);
+    return list;
+  }, [saveLocalAdmins]);
+
   useEffect(() => {
-    if (!storeSettings) return;
-    setSettingsForm({
-      store_name: storeSettings.store_name || 'Market Colombia',
-      slogan: storeSettings.slogan || 'De Colombia para todo el mundo.',
-      sub_slogan: storeSettings.sub_slogan || 'Buenos precios, productos reales.',
-      hero_title: storeSettings.hero_title || '',
-      hero_subtitle: storeSettings.hero_subtitle || '',
-      contact_email: storeSettings.contact_email || LEAD_ADMIN_EMAIL,
-    });
-
-    const remoteAdmins = sanitizeAdminList(storeSettings.admin_extra_emails);
-    if (remoteAdmins.length > 0) {
-      setExtraAdmins(remoteAdmins);
-      try {
-        localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(remoteAdmins));
-      } catch {
-        // Ignorar
-      }
+    try {
+      localStorage.setItem(STORAGE_2FA_ENABLED_KEY, String(twoFactorEnabled));
+    } catch {
+      // Ignorar errores de almacenamiento local
     }
+  }, [twoFactorEnabled]);
 
-    if (typeof storeSettings.admin_2fa_enabled === 'boolean') {
-      setTwoFactorEnabled(storeSettings.admin_2fa_enabled);
-      try {
-        localStorage.setItem(
-          STORAGE_2FA_ENABLED_KEY,
-          String(storeSettings.admin_2fa_enabled)
-        );
-      } catch {
-        // Ignorar
-      }
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_2FA_PIN_KEY, adminPin);
+    } catch {
+      // Ignorar errores de almacenamiento local
     }
+  }, [adminPin]);
 
-    const remotePin = (storeSettings.admin_2fa_pin || '').trim();
-    if (/^\d{4,6}$/.test(remotePin)) {
-      setAdminPin(remotePin);
-      setNewPinInput(remotePin);
-      try {
-        localStorage.setItem(STORAGE_2FA_PIN_KEY, remotePin);
-      } catch {
-        // Ignorar
-      }
+  useEffect(() => {
+    if (storeSettings) {
+      setSettingsForm({
+        store_name: storeSettings.store_name || 'Market Colombia',
+        slogan: storeSettings.slogan || 'De Colombia para todo el mundo.',
+        sub_slogan: storeSettings.sub_slogan || 'Buenos precios, productos reales.',
+        hero_title: storeSettings.hero_title || '',
+        hero_subtitle: storeSettings.hero_subtitle || '',
+        contact_email: storeSettings.contact_email || LEAD_ADMIN_EMAIL,
+      });
     }
   }, [storeSettings]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       setSession(data.session);
       setSecondFactorPassed(false);
+      if (data.session) {
+        await fetchAuthorizedAdmins();
+      }
       setAuthLoading(false);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      setSecondFactorPassed(false);
-      setPinInput('');
-      setPinError('');
-    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      async (_event, newSession) => {
+        setSession(newSession);
+        setSecondFactorPassed(false);
+        setPinInput('');
+        setPinError('');
+        if (newSession) {
+          await fetchAuthorizedAdmins();
+        }
+      }
+    );
+
     return () => listener.subscription.unsubscribe();
-  }, []);
+  }, [fetchAuthorizedAdmins]);
 
   const fetchOrdersAndProfiles = useCallback(async () => {
     setLoadingOrders(true);
@@ -412,28 +400,6 @@ export default function AdminPage({
     setSecondFactorPassed(false);
     const cleanEmail = normalizeEmail(loginEmail);
 
-    // Consultar lista actualizada desde store_settings si existe
-    let latestAdmins = extraAdmins;
-    try {
-      const { data: settingsRow } = await supabase
-        .from('store_settings')
-        .select('admin_extra_emails, admin_2fa_enabled, admin_2fa_pin')
-        .eq('id', 1)
-        .maybeSingle();
-      if (settingsRow?.admin_extra_emails) {
-        latestAdmins = sanitizeAdminList(settingsRow.admin_extra_emails);
-        setExtraAdmins(latestAdmins);
-      }
-      if (typeof settingsRow?.admin_2fa_enabled === 'boolean') {
-        setTwoFactorEnabled(settingsRow.admin_2fa_enabled);
-      }
-      if (/^\d{4,6}$/.test((settingsRow?.admin_2fa_pin || '').trim())) {
-        setAdminPin(settingsRow.admin_2fa_pin.trim());
-      }
-    } catch {
-      // Usar lista local si aún no existe en store_settings
-    }
-
     const { data, error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password: loginPassword,
@@ -445,12 +411,25 @@ export default function AdminPage({
     }
 
     const signedEmail = normalizeEmail(data?.user?.email);
-    const allowedNow = signedEmail === LEAD_ADMIN_EMAIL || latestAdmins.includes(signedEmail);
+    const { data: rows, error: listErr } = await supabase
+      .from('admin_access_list')
+      .select('email');
+
+    const dbList = !listErr
+      ? sanitizeAdminList((rows || []).map((r) => r.email))
+      : loadExtraAdminsFromLocal();
+
+    setExtraAdmins(dbList);
+    saveLocalAdmins(dbList);
+
+    const allowedNow = signedEmail === LEAD_ADMIN_EMAIL || dbList.includes(signedEmail);
 
     if (!allowedNow) {
       await supabase.auth.signOut();
       setLoginError(
-        'Acceso denegado: este correo no está autorizado como administrador en Market Colombia.'
+        listErr
+          ? `Acceso denegado o tabla admin_access_list no creada: ${listErr.message}`
+          : 'Acceso denegado: este correo no está autorizado como administrador en Market Colombia.'
       );
     }
   };
@@ -489,17 +468,19 @@ export default function AdminPage({
       setNewAdminEmail('');
       return;
     }
-    if (extraAdmins.includes(candidate)) {
-      setFeedbackMsg('Ese correo ya está autorizado.');
-      setNewAdminEmail('');
+
+    const { error } = await supabase
+      .from('admin_access_list')
+      .insert([{ email: candidate, added_by: LEAD_ADMIN_EMAIL }]);
+
+    if (error) {
+      setFeedbackMsg('No se pudo guardar en Supabase: ' + error.message);
       return;
     }
 
-    const updated = [...extraAdmins, candidate];
-    setExtraAdmins(updated);
     setNewAdminEmail('');
-    await syncAccessToSupabase(updated, twoFactorEnabled, adminPin);
-    setFeedbackMsg(`Correo ${candidate} agregado a administradores autorizados.`);
+    await fetchAuthorizedAdmins();
+    setFeedbackMsg(`Correo ${candidate} guardado y habilitado en todos los dispositivos.`);
   };
 
   const handleRemoveExtraAdmin = async (emailToRemove) => {
@@ -507,13 +488,22 @@ export default function AdminPage({
       setFeedbackMsg('Solo la cuenta líder principal puede quitar administradores.');
       return;
     }
-    const updated = extraAdmins.filter((em) => em !== emailToRemove);
-    setExtraAdmins(updated);
-    await syncAccessToSupabase(updated, twoFactorEnabled, adminPin);
+
+    const { error } = await supabase
+      .from('admin_access_list')
+      .delete()
+      .eq('email', normalizeEmail(emailToRemove));
+
+    if (error) {
+      setFeedbackMsg('No se pudo eliminar en Supabase: ' + error.message);
+      return;
+    }
+
+    await fetchAuthorizedAdmins();
     setFeedbackMsg(`Correo ${emailToRemove} eliminado de administradores autorizados.`);
   };
 
-  const handleUpdatePinAnd2FA = async (e) => {
+  const handleUpdatePinAnd2FA = (e) => {
     e.preventDefault();
     if (!isLeadAdmin) {
       setFeedbackMsg('Solo la cuenta líder principal puede cambiar el PIN o la doble barrera.');
@@ -524,12 +514,12 @@ export default function AdminPage({
       setFeedbackMsg('El PIN debe tener entre 4 y 6 dígitos numéricos.');
       return;
     }
-    const nextPin = /^\d{4,6}$/.test(cleaned) ? cleaned : adminPin;
-    setAdminPin(nextPin);
-    await syncAccessToSupabase(extraAdmins, twoFactorEnabled, nextPin);
+    if (/^\d{4,6}$/.test(cleaned)) {
+      setAdminPin(cleaned);
+    }
     setFeedbackMsg(
       twoFactorEnabled
-        ? 'Doble barrera activada y PIN guardado correctamente.'
+        ? 'Doble barrera activada y PIN actualizado correctamente.'
         : 'Doble barrera desactivada para el acceso al panel.'
     );
   };
