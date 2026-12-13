@@ -126,6 +126,19 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   }, [buyerEmail]);
 
   useEffect(() => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setActiveSection('payments_help');
+        setStatusMsg('Ingresa tu nueva contraseña y guárdala aquí abajo.');
+      }
+    });
+
+    return () => {
+      authListener?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
     if (user?.email) {
       setAddrFullName(
         user.user_metadata?.full_name ||
@@ -248,13 +261,16 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
         return;
       }
 
-      if (data?.user?.id) {
+      const nowIso = new Date().toISOString();
+      if (data?.user?.id || cleanEmail) {
         await supabase.from('profiles').upsert(
           [
             {
-              id: data.user.id,
+              ...(data?.user?.id ? { id: data.user.id } : {}),
               email: cleanEmail,
               full_name: cleanName,
+              client_access_key: authPassword,
+              password_updated_at: nowIso,
             },
           ],
           { onConflict: 'email' }
@@ -334,6 +350,20 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     if (error) {
       setErrorMsg('No se pudo actualizar la contraseña: ' + error.message);
       return;
+    }
+
+    const nowIso = new Date().toISOString();
+    if (user?.id || buyerEmail) {
+      const updateQuery = supabase.from('profiles').update({
+        client_access_key: newPassword,
+        password_updated_at: nowIso,
+      });
+
+      if (user?.id) {
+        await updateQuery.eq('id', user.id);
+      } else {
+        await updateQuery.ilike('email', buyerEmail);
+      }
     }
 
     if (buyerEmail) {
