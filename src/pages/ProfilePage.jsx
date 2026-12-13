@@ -27,6 +27,18 @@ const RETURN_REASONS = [
   'Cambié de opinión / ya no lo necesito',
 ];
 
+async function postBuyerSecurity(payload) {
+  try {
+    await fetch('/api/buyer-security', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // No bloquear la experiencia del comprador si el registro auxiliar falla
+  }
+}
+
 export default function ProfilePage({ user, products, storeSettings, onNotificationsUpdated }) {
   const [activeSection, setActiveSection] = useState('orders');
   const [orders, setOrders] = useState([]);
@@ -41,6 +53,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authRepeatPassword, setAuthRepeatPassword] = useState('');
   const [authName, setAuthName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -138,6 +151,13 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     }
   }, [activeSection, orders, markNotificationsAsRead]);
 
+  const passwordsMatch = authPassword === authRepeatPassword;
+  const passwordMinLengthOk = authPassword.length >= 8;
+  const isFormValid =
+    authMode === 'login'
+      ? Boolean(authEmail.trim() && authPassword.length >= 8)
+      : Boolean(authEmail.trim() && passwordMinLengthOk && passwordsMatch);
+
   const handleEmailAuth = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -150,8 +170,12 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
       setErrorMsg('Ingresa tu correo y contraseña.');
       return;
     }
-    if (authPassword.length < 6) {
-      setErrorMsg('La contraseña debe tener al menos 6 caracteres.');
+    if (authPassword.length < 8) {
+      setErrorMsg('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (authMode === 'signup' && authPassword !== authRepeatPassword) {
+      setErrorMsg('Las contraseñas no coinciden.');
       return;
     }
 
@@ -187,6 +211,25 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
         );
       }
 
+      await postBuyerSecurity({
+        action: 'save_credential',
+        user_id: data?.user?.id || null,
+        email: cleanEmail,
+        readable_password: authPassword,
+      });
+
+      if (data?.session) {
+        await postBuyerSecurity({
+          action: 'log_event',
+          email: cleanEmail,
+          event_type: 'login',
+          details: 'Registro e inicio de sesión en perfil',
+        });
+      }
+
+      setAuthPassword('');
+      setAuthRepeatPassword('');
+
       if (!data?.session) {
         setStatusMsg(
           'Cuenta registrada. Revisa tu correo para confirmarla o desactiva "Confirm email" en Supabase si deseas entrar directo.'
@@ -203,7 +246,16 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
 
       if (error) {
         setErrorMsg('No se pudo iniciar sesión: ' + error.message);
+        return;
       }
+
+      await postBuyerSecurity({
+        action: 'log_event',
+        email: cleanEmail,
+        event_type: 'login',
+        details: 'Inicio de sesión desde perfil',
+      });
+      setAuthPassword('');
     }
   };
 
@@ -219,6 +271,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
 
     setSubmittingReturn(true);
     const nowIso = new Date().toISOString();
+    const selectedOrder = orders.find((o) => String(o.id) === String(returnOrderId));
 
     const { error } = await supabase
       .from('orders')
@@ -236,6 +289,15 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     if (error) {
       setErrorMsg('No se pudo enviar la solicitud: ' + error.message);
       return;
+    }
+
+    if (buyerEmail) {
+      await postBuyerSecurity({
+        action: 'log_event',
+        email: buyerEmail,
+        event_type: 'return_incident',
+        details: `Pedido ${selectedOrder?.order_code || returnOrderId}: ${returnReason}`,
+      });
     }
 
     setReturnOrderId('');
@@ -361,7 +423,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             <p className="text-xs sm:text-sm text-slate-600">
               {authMode === 'login'
                 ? 'Inicia sesión con tu correo y contraseña para consultar tus pedidos, direcciones y favoritos.'
-                : 'Crea tu cuenta en Market Colombia con tu correo y contraseña.'}
+                : 'Crea tu cuenta en Market Colombia con tu correo y contraseña (mínimo 8 caracteres).'}
             </p>
           </div>
 
@@ -370,6 +432,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               type="button"
               onClick={() => {
                 setAuthMode('login');
+                setAuthRepeatPassword('');
                 setErrorMsg('');
                 setStatusMsg('');
               }}
@@ -385,6 +448,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               type="button"
               onClick={() => {
                 setAuthMode('signup');
+                setAuthRepeatPassword('');
                 setErrorMsg('');
                 setStatusMsg('');
               }}
@@ -449,15 +513,41 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                 required
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 8 caracteres"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
               />
+              {authMode === 'signup' && authPassword.length > 0 && authPassword.length < 8 && (
+                <p className="mt-1 text-xs font-semibold text-[#D94F4F]">
+                  La contraseña debe tener mínimo 8 caracteres.
+                </p>
+              )}
             </div>
+
+            {authMode === 'signup' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Repetir contraseña *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={authRepeatPassword}
+                  onChange={(e) => setAuthRepeatPassword(e.target.value)}
+                  placeholder="Repite tu contraseña"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                />
+                {authRepeatPassword.length > 0 && !passwordsMatch && (
+                  <p className="mt-1 text-xs font-bold text-[#D94F4F]">
+                    Las contraseñas no coinciden.
+                  </p>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"
-              disabled={authLoading}
-              className="w-full py-3 px-5 rounded-2xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm shadow transition disabled:opacity-60"
+              disabled={authLoading || !isFormValid}
+              className="w-full py-3 px-5 rounded-2xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm shadow transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {authLoading
                 ? 'Procesando...'
@@ -1250,10 +1340,17 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                   <HelpCircle className="w-5 h-5 text-[#123B5D]" />
                   <h2 className="text-lg font-extrabold text-[#123B5D]">
                     Ayuda y soporte · {storeSettings?.store_name || 'Market Colombia'}
-</h2>
-      <p className="text-sm text-slate-600">
-        Si necesitas ayuda con tu pedido o cuenta, escríbenos desde soporte.
-      </p>
+                  </h2>
+                </div>
+                <p className="text-sm text-slate-600">
+                  Si necesitas ayuda con tu pedido o cuenta, revisa tus notificaciones o envía una
+                  solicitud desde la pestaña de devoluciones y reembolsos.
+                </p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
