@@ -18,12 +18,113 @@ import {
   MapPin,
   Heart,
   CreditCard,
+  KeyRound,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
 
 const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
+const ADMIN_REVEAL_PIN = '2580'; // Cámbialo por tu PIN extra de 4 o 6 dígitos
+
+function ClientPasswordCell({ passwordValue, updatedAt }) {
+  const [askingPin, setAskingPin] = useState(false);
+  const [pin, setPin] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleOpenPin = () => {
+    setPin('');
+    setError('');
+    setAskingPin(true);
+  };
+
+  const handleCheckPin = (e) => {
+    e.preventDefault();
+    if (pin.trim() === ADMIN_REVEAL_PIN) {
+      setVisible(true);
+      setAskingPin(false);
+      setPin('');
+      setError('');
+    } else {
+      setError('PIN incorrecto');
+    }
+  };
+
+  const handleHide = () => {
+    setVisible(false);
+    setPin('');
+    setError('');
+  };
+
+  return (
+    <div className="space-y-1.5">
+      {visible ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-xs sm:text-sm font-bold text-slate-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+            {passwordValue || 'Sin clave registrada'}
+          </span>
+          <button
+            type="button"
+            onClick={handleHide}
+            className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold"
+          >
+            Ocultar
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-sm text-slate-500">••••••••</span>
+          {!askingPin ? (
+            <button
+              type="button"
+              onClick={handleOpenPin}
+              className="px-3 py-1 rounded-lg bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-bold"
+            >
+              Ver
+            </button>
+          ) : (
+            <form onSubmit={handleCheckPin} className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                placeholder="PIN extra"
+                className="w-24 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              >
+                Confirmar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAskingPin(false);
+                  setPin('');
+                  setError('');
+                }}
+                className="px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 text-xs"
+              >
+                Cancelar
+              </button>
+              {error && <span className="text-xs font-bold text-[#D94F4F]">{error}</span>}
+            </form>
+          )}
+        </div>
+      )}
+
+      {updatedAt && (
+        <p className="text-[11px] text-slate-500">
+          Última actualización de clave: {new Date(updatedAt).toLocaleString('es-CO')}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function AdminPage({
   products,
@@ -42,6 +143,7 @@ export default function AdminPage({
   const [loadingOrders, setLoadingOrders] = useState(false);
 
   // Datos centralizados para inspección de perfiles / compradores
+  const [buyerProfiles, setBuyerProfiles] = useState([]);
   const [buyerAddresses, setBuyerAddresses] = useState([]);
   const [buyerPayments, setBuyerPayments] = useState([]);
   const [buyerFavorites, setBuyerFavorites] = useState([]);
@@ -121,11 +223,12 @@ export default function AdminPage({
 
   const fetchOrdersAndProfiles = useCallback(async () => {
     setLoadingOrders(true);
-    const [ordRes, addrRes, payRes, favRes] = await Promise.all([
+    const [ordRes, addrRes, payRes, favRes, profRes] = await Promise.all([
       supabase.from('orders').select('*').order('created_at', { ascending: false }),
       supabase.from('buyer_addresses').select('*').order('created_at', { ascending: false }),
       supabase.from('buyer_payment_methods').select('*').order('created_at', { ascending: false }),
       supabase.from('buyer_favorites').select('*').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('*'),
     ]);
 
     const loadedOrders = ordRes.data || [];
@@ -133,6 +236,7 @@ export default function AdminPage({
     setBuyerAddresses(addrRes.data || []);
     setBuyerPayments(payRes.data || []);
     setBuyerFavorites(favRes.data || []);
+    setBuyerProfiles(profRes.data || []);
 
     const initialDrafts = {};
     loadedOrders.forEach((o) => {
@@ -497,7 +601,7 @@ export default function AdminPage({
     );
   }
 
-  // Lista única de correos de compradores con actividad
+  // Lista única de correos de compradores con actividad o perfil
   const uniqueEmails = Array.from(
     new Set(
       [
@@ -505,6 +609,7 @@ export default function AdminPage({
         ...buyerAddresses.map((a) => a.buyer_email),
         ...buyerPayments.map((p) => p.buyer_email),
         ...buyerFavorites.map((f) => f.buyer_email),
+        ...buyerProfiles.map((pr) => pr.email),
       ]
         .filter(Boolean)
         .map((e) => e.toLowerCase())
@@ -512,6 +617,9 @@ export default function AdminPage({
   );
 
   const activeBuyerFilter = selectedBuyerEmail || uniqueEmails[0] || '';
+  const activeBuyerProfile = buyerProfiles.find(
+    (pr) => (pr.email || '').toLowerCase() === activeBuyerFilter
+  );
   const buyerFilteredOrders = orders.filter(
     (o) => (o.buyer_email || '').toLowerCase() === activeBuyerFilter
   );
@@ -857,18 +965,35 @@ export default function AdminPage({
               </div>
             ) : (
               <>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm">
-                  <span className="text-[11px] font-bold uppercase text-slate-400">
-                    Perfil inspeccionado
-                  </span>
-                  <h3 className="text-lg font-extrabold text-[#123B5D] break-all">
-                    {activeBuyerFilter}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
-                    direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
-                    {buyerFilteredFavorites.length} favoritos
-                  </p>
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-slate-400">
+                      Perfil inspeccionado
+                    </span>
+                    <h3 className="text-lg font-extrabold text-[#123B5D] break-all">
+                      {activeBuyerFilter}
+                    </h3>
+                    {activeBuyerProfile?.full_name && (
+                      <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                        Nombre: {activeBuyerProfile.full_name}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-500 mt-1">
+                      {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
+                      direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
+                      {buyerFilteredFavorites.length} favoritos
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100">
+                    <h4 className="font-extrabold text-xs uppercase text-slate-600 mb-2 flex items-center gap-1.5">
+                      <KeyRound className="w-4 h-4 text-[#123B5D]" /> Clave de acceso del cliente
+                    </h4>
+                    <ClientPasswordCell
+                      passwordValue={activeBuyerProfile?.client_access_key}
+                      updatedAt={activeBuyerProfile?.password_updated_at}
+                    />
+                  </div>
                 </div>
 
                 {/* Direcciones del comprador */}
