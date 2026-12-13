@@ -1349,6 +1349,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               </div>
             </div>
           )}
+        </div>
         </>
       )}
     </div>
