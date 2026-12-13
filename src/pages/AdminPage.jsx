@@ -36,18 +36,21 @@ function normalizeEmail(val) {
   return (val || '').trim().toLowerCase();
 }
 
+function sanitizeAdminList(list) {
+  if (!Array.isArray(list)) return [];
+  return Array.from(
+    new Set(
+      list
+        .map(normalizeEmail)
+        .filter((em) => em && em.includes('@') && em !== LEAD_ADMIN_EMAIL)
+    )
+  );
+}
+
 function loadExtraAdmins() {
   try {
     const raw = localStorage.getItem(STORAGE_EXTRA_ADMINS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return Array.from(
-      new Set(
-        parsed
-          .map(normalizeEmail)
-          .filter((em) => em && em !== LEAD_ADMIN_EMAIL)
-      )
-    );
+    return sanitizeAdminList(raw ? JSON.parse(raw) : []);
   } catch {
     return [];
   }
@@ -184,7 +187,7 @@ export default function AdminPage({
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  // Control de líderes/administradores extra y doble barrera
+  // Control de administradores extra y doble barrera
   const [extraAdmins, setExtraAdmins] = useState(() => loadExtraAdmins());
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(() => loadTwoFactorEnabled());
@@ -259,29 +262,81 @@ export default function AdminPage({
     Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
 
-  useEffect(() => {
+  const persistAccessToLocal = useCallback((nextAdmins, next2FA, nextPin) => {
     try {
-      localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(extraAdmins));
+      localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(nextAdmins));
+      localStorage.setItem(STORAGE_2FA_ENABLED_KEY, String(next2FA));
+      localStorage.setItem(STORAGE_2FA_PIN_KEY, nextPin);
     } catch {
       // Ignorar errores de almacenamiento local
     }
-  }, [extraAdmins]);
+  }, []);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_2FA_ENABLED_KEY, String(twoFactorEnabled));
-    } catch {
-      // Ignorar errores de almacenamiento local
-    }
-  }, [twoFactorEnabled]);
+  const syncAccessToSupabase = useCallback(
+    async (nextAdmins, next2FA, nextPin) => {
+      persistAccessToLocal(nextAdmins, next2FA, nextPin);
+      try {
+        await supabase
+          .from('store_settings')
+          .update({
+            admin_extra_emails: nextAdmins,
+            admin_2fa_enabled: next2FA,
+            admin_2fa_pin: nextPin,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', 1);
+      } catch {
+        // Si la tabla no tiene esas columnas aún, queda guardado en localStorage
+      }
+    },
+    [persistAccessToLocal]
+  );
 
+  // Cargar configuración de acceso desde storeSettings si existe
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_2FA_PIN_KEY, adminPin);
-    } catch {
-      // Ignorar errores de almacenamiento local
+    if (!storeSettings) return;
+    setSettingsForm({
+      store_name: storeSettings.store_name || 'Market Colombia',
+      slogan: storeSettings.slogan || 'De Colombia para todo el mundo.',
+      sub_slogan: storeSettings.sub_slogan || 'Buenos precios, productos reales.',
+      hero_title: storeSettings.hero_title || '',
+      hero_subtitle: storeSettings.hero_subtitle || '',
+      contact_email: storeSettings.contact_email || LEAD_ADMIN_EMAIL,
+    });
+
+    const remoteAdmins = sanitizeAdminList(storeSettings.admin_extra_emails);
+    if (remoteAdmins.length > 0) {
+      setExtraAdmins(remoteAdmins);
+      try {
+        localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(remoteAdmins));
+      } catch {
+        // Ignorar
+      }
     }
-  }, [adminPin]);
+
+    if (typeof storeSettings.admin_2fa_enabled === 'boolean') {
+      setTwoFactorEnabled(storeSettings.admin_2fa_enabled);
+      try {
+        localStorage.setItem(
+          STORAGE_2FA_ENABLED_KEY,
+          String(storeSettings.admin_2fa_enabled)
+        );
+      } catch {
+        // Ignorar
+      }
+    }
+
+    const remotePin = (storeSettings.admin_2fa_pin || '').trim();
+    if (/^\d{4,6}$/.test(remotePin)) {
+      setAdminPin(remotePin);
+      setNewPinInput(remotePin);
+      try {
+        localStorage.setItem(STORAGE_2FA_PIN_KEY, remotePin);
+      } catch {
+        // Ignorar
+      }
+    }
+  }, [storeSettings]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -297,19 +352,6 @@ export default function AdminPage({
     });
     return () => listener.subscription.unsubscribe();
   }, []);
-
-  useEffect(() => {
-    if (storeSettings) {
-      setSettingsForm({
-        store_name: storeSettings.store_name || 'Market Colombia',
-        slogan: storeSettings.slogan || 'De Colombia para todo el mundo.',
-        sub_slogan: storeSettings.sub_slogan || 'Buenos precios, productos reales.',
-        hero_title: storeSettings.hero_title || '',
-        hero_subtitle: storeSettings.hero_subtitle || '',
-        contact_email: storeSettings.contact_email || LEAD_ADMIN_EMAIL,
-      });
-    }
-  }, [storeSettings]);
 
   const fetchOrdersAndProfiles = useCallback(async () => {
     setLoadingOrders(true);
@@ -370,6 +412,28 @@ export default function AdminPage({
     setSecondFactorPassed(false);
     const cleanEmail = normalizeEmail(loginEmail);
 
+    // Consultar lista actualizada desde store_settings si existe
+    let latestAdmins = extraAdmins;
+    try {
+      const { data: settingsRow } = await supabase
+        .from('store_settings')
+        .select('admin_extra_emails, admin_2fa_enabled, admin_2fa_pin')
+        .eq('id', 1)
+        .maybeSingle();
+      if (settingsRow?.admin_extra_emails) {
+        latestAdmins = sanitizeAdminList(settingsRow.admin_extra_emails);
+        setExtraAdmins(latestAdmins);
+      }
+      if (typeof settingsRow?.admin_2fa_enabled === 'boolean') {
+        setTwoFactorEnabled(settingsRow.admin_2fa_enabled);
+      }
+      if (/^\d{4,6}$/.test((settingsRow?.admin_2fa_pin || '').trim())) {
+        setAdminPin(settingsRow.admin_2fa_pin.trim());
+      }
+    } catch {
+      // Usar lista local si aún no existe en store_settings
+    }
+
     const { data, error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password: loginPassword,
@@ -381,7 +445,7 @@ export default function AdminPage({
     }
 
     const signedEmail = normalizeEmail(data?.user?.email);
-    const allowedNow = signedEmail === LEAD_ADMIN_EMAIL || extraAdmins.includes(signedEmail);
+    const allowedNow = signedEmail === LEAD_ADMIN_EMAIL || latestAdmins.includes(signedEmail);
 
     if (!allowedNow) {
       await supabase.auth.signOut();
@@ -409,7 +473,7 @@ export default function AdminPage({
     await supabase.auth.signOut();
   };
 
-  const handleAddExtraAdmin = (e) => {
+  const handleAddExtraAdmin = async (e) => {
     e.preventDefault();
     if (!isLeadAdmin) {
       setFeedbackMsg('Solo la cuenta líder principal puede agregar o quitar administradores.');
@@ -431,21 +495,25 @@ export default function AdminPage({
       return;
     }
 
-    setExtraAdmins((prev) => [...prev, candidate]);
+    const updated = [...extraAdmins, candidate];
+    setExtraAdmins(updated);
     setNewAdminEmail('');
+    await syncAccessToSupabase(updated, twoFactorEnabled, adminPin);
     setFeedbackMsg(`Correo ${candidate} agregado a administradores autorizados.`);
   };
 
-  const handleRemoveExtraAdmin = (emailToRemove) => {
+  const handleRemoveExtraAdmin = async (emailToRemove) => {
     if (!isLeadAdmin) {
       setFeedbackMsg('Solo la cuenta líder principal puede quitar administradores.');
       return;
     }
-    setExtraAdmins((prev) => prev.filter((em) => em !== emailToRemove));
+    const updated = extraAdmins.filter((em) => em !== emailToRemove);
+    setExtraAdmins(updated);
+    await syncAccessToSupabase(updated, twoFactorEnabled, adminPin);
     setFeedbackMsg(`Correo ${emailToRemove} eliminado de administradores autorizados.`);
   };
 
-  const handleUpdatePinAnd2FA = (e) => {
+  const handleUpdatePinAnd2FA = async (e) => {
     e.preventDefault();
     if (!isLeadAdmin) {
       setFeedbackMsg('Solo la cuenta líder principal puede cambiar el PIN o la doble barrera.');
@@ -456,12 +524,12 @@ export default function AdminPage({
       setFeedbackMsg('El PIN debe tener entre 4 y 6 dígitos numéricos.');
       return;
     }
-    if (/^\d{4,6}$/.test(cleaned)) {
-      setAdminPin(cleaned);
-    }
+    const nextPin = /^\d{4,6}$/.test(cleaned) ? cleaned : adminPin;
+    setAdminPin(nextPin);
+    await syncAccessToSupabase(extraAdmins, twoFactorEnabled, nextPin);
     setFeedbackMsg(
       twoFactorEnabled
-        ? 'Doble barrera activada y PIN actualizado correctamente.'
+        ? 'Doble barrera activada y PIN guardado correctamente.'
         : 'Doble barrera desactivada para el acceso al panel.'
     );
   };
@@ -834,7 +902,6 @@ export default function AdminPage({
     );
   }
 
-  // Lista única de correos de compradores con actividad o perfil
   const uniqueEmails = Array.from(
     new Set(
       [
@@ -1230,7 +1297,6 @@ export default function AdminPage({
                   </div>
                 </div>
 
-                {/* Direcciones del comprador */}
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
                   <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-[#123B5D]" /> Direcciones guardadas
@@ -1252,7 +1318,6 @@ export default function AdminPage({
                   )}
                 </div>
 
-                {/* Preferencias de pago del comprador */}
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
                   <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-[#123B5D]" /> Preferencias de pago
@@ -1273,7 +1338,6 @@ export default function AdminPage({
                   )}
                 </div>
 
-                {/* Favoritos del comprador */}
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
                   <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
                     <Heart className="w-4 h-4 text-[#D94F4F]" /> Favoritos guardados
@@ -1294,7 +1358,6 @@ export default function AdminPage({
                   )}
                 </div>
 
-                {/* Pedidos del comprador */}
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
                   <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
                     <Package className="w-4 h-4 text-[#123B5D]" /> Historial de pedidos
