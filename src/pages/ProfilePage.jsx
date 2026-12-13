@@ -13,6 +13,8 @@ import {
   Plus,
   ArrowRight,
   PackageCheck,
+  KeyRound,
+  MailCheck,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP } from '../utils/formatCOP';
@@ -49,13 +51,18 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Autenticación con correo y contraseña
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  // Autenticación y gestión de contraseña con Supabase Auth
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup' | 'recovery'
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authRepeatPassword, setAuthRepeatPassword] = useState('');
   const [authName, setAuthName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Cambio de contraseña para usuario autenticado o enlace de recuperación
+  const [newPassword, setNewPassword] = useState('');
+  const [newPasswordRepeat, setNewPasswordRepeat] = useState('');
+  const [passwordUpdating, setPasswordUpdating] = useState(false);
 
   const [returnOrderId, setReturnOrderId] = useState('');
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
@@ -154,9 +161,47 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const passwordsMatch = authPassword === authRepeatPassword;
   const passwordMinLengthOk = authPassword.length >= 8;
   const isFormValid =
-    authMode === 'login'
+    authMode === 'recovery'
+      ? Boolean(authEmail.trim())
+      : authMode === 'login'
       ? Boolean(authEmail.trim() && authPassword.length >= 8)
       : Boolean(authEmail.trim() && passwordMinLengthOk && passwordsMatch);
+
+  const handleForgotPassword = async (emailInput) => {
+    setErrorMsg('');
+    setStatusMsg('');
+
+    const cleanEmail = (emailInput || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      setErrorMsg('Ingresa tu correo electrónico para enviarte el enlace de recuperación.');
+      return;
+    }
+
+    setAuthLoading(true);
+    const redirectUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}/perfil` : undefined;
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: redirectUrl,
+    });
+    setAuthLoading(false);
+
+    if (error) {
+      setErrorMsg('No se pudo enviar el correo de recuperación: ' + error.message);
+      return;
+    }
+
+    await postBuyerSecurity({
+      action: 'log_event',
+      email: cleanEmail,
+      event_type: 'password_reset_requested',
+      details: 'Solicitud de enlace de recuperación de contraseña',
+    });
+
+    setStatusMsg(
+      'Te enviamos un enlace a tu correo para restablecer tu contraseña. Revisa tu bandeja o spam.'
+    );
+  };
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
@@ -165,6 +210,11 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
 
     const cleanEmail = authEmail.trim().toLowerCase();
     const cleanName = authName.trim() || cleanEmail.split('@')[0];
+
+    if (authMode === 'recovery') {
+      await handleForgotPassword(cleanEmail);
+      return;
+    }
 
     if (!cleanEmail || !authPassword) {
       setErrorMsg('Ingresa tu correo y contraseña.');
@@ -212,18 +262,20 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
       }
 
       await postBuyerSecurity({
-        action: 'save_credential',
+        action: 'log_event',
         user_id: data?.user?.id || null,
         email: cleanEmail,
-        readable_password: authPassword,
+        event_type: 'signup',
+        details: 'Registro de cuenta en perfil',
       });
 
       if (data?.session) {
         await postBuyerSecurity({
           action: 'log_event',
+          user_id: data?.user?.id || null,
           email: cleanEmail,
           event_type: 'login',
-          details: 'Registro e inicio de sesión en perfil',
+          details: 'Inicio de sesión tras registro en perfil',
         });
       }
 
@@ -257,6 +309,46 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
       });
       setAuthPassword('');
     }
+  };
+
+  const handleUpdatePassword = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+
+    if (newPassword.length < 8) {
+      setErrorMsg('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (newPassword !== newPasswordRepeat) {
+      setErrorMsg('Las nuevas contraseñas no coinciden.');
+      return;
+    }
+
+    setPasswordUpdating(true);
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    setPasswordUpdating(false);
+
+    if (error) {
+      setErrorMsg('No se pudo actualizar la contraseña: ' + error.message);
+      return;
+    }
+
+    if (buyerEmail) {
+      await postBuyerSecurity({
+        action: 'log_event',
+        user_id: user?.id || null,
+        email: buyerEmail,
+        event_type: 'password_updated',
+        details: 'Contraseña actualizada desde perfil',
+      });
+    }
+
+    setNewPassword('');
+    setNewPasswordRepeat('');
+    setStatusMsg('Tu contraseña se actualizó correctamente.');
   };
 
   const handleSubmitReturn = async (e) => {
@@ -423,11 +515,13 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             <p className="text-xs sm:text-sm text-slate-600">
               {authMode === 'login'
                 ? 'Inicia sesión con tu correo y contraseña para consultar tus pedidos, direcciones y favoritos.'
-                : 'Crea tu cuenta en Market Colombia con tu correo y contraseña (mínimo 8 caracteres).'}
+                : authMode === 'signup'
+                ? 'Crea tu cuenta en Market Colombia con tu correo y contraseña (mínimo 8 caracteres).'
+                : 'Te enviaremos un enlace a tu correo para restablecer tu contraseña de forma segura.'}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+          <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-2xl">
             <button
               type="button"
               onClick={() => {
@@ -459,6 +553,23 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               }`}
             >
               Crear cuenta
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('recovery');
+                setAuthPassword('');
+                setAuthRepeatPassword('');
+                setErrorMsg('');
+                setStatusMsg('');
+              }}
+              className={`py-2 rounded-xl text-xs font-extrabold transition ${
+                authMode === 'recovery'
+                  ? 'bg-[#123B5D] text-white shadow-sm'
+                  : 'text-slate-700'
+              }`}
+            >
+              Recuperar
             </button>
           </div>
 
@@ -504,24 +615,26 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Contraseña *
-              </label>
-              <input
-                type="password"
-                required
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
-              />
-              {authMode === 'signup' && authPassword.length > 0 && authPassword.length < 8 && (
-                <p className="mt-1 text-xs font-semibold text-[#D94F4F]">
-                  La contraseña debe tener mínimo 8 caracteres.
-                </p>
-              )}
-            </div>
+            {authMode !== 'recovery' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Contraseña *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Mínimo 8 caracteres"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                />
+                {authMode === 'signup' && authPassword.length > 0 && authPassword.length < 8 && (
+                  <p className="mt-1 text-xs font-semibold text-[#D94F4F]">
+                    La contraseña debe tener mínimo 8 caracteres.
+                  </p>
+                )}
+              </div>
+            )}
 
             {authMode === 'signup' && (
               <div>
@@ -544,6 +657,23 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               </div>
             )}
 
+            {authMode === 'login' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('recovery');
+                    setAuthPassword('');
+                    setErrorMsg('');
+                    setStatusMsg('');
+                  }}
+                  className="text-xs font-bold text-[#123B5D] hover:underline"
+                >
+                  ¿Olvidaste tu contraseña?
+                </button>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={authLoading || !isFormValid}
@@ -553,7 +683,9 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                 ? 'Procesando...'
                 : authMode === 'login'
                 ? 'Iniciar sesión'
-                : 'Crear cuenta'}
+                : authMode === 'signup'
+                ? 'Crear cuenta'
+                : 'Enviar enlace de recuperación'}
             </button>
           </form>
         </div>
@@ -599,7 +731,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     { id: 'returns', label: 'Devoluciones y reembolsos', icon: RotateCcw },
     { id: 'addresses', label: 'Direcciones guardadas', icon: MapPin, badge: addresses.length },
     { id: 'favorites', label: 'Favoritos y deseos', icon: Heart, badge: favoriteProducts.length },
-    { id: 'payments_help', label: 'Pagos y Ayuda', icon: CreditCard },
+    { id: 'payments_help', label: 'Pagos, Seguridad y Ayuda', icon: CreditCard },
   ];
 
   return (
@@ -1335,17 +1467,83 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                 </div>
               </div>
 
-              <div className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit">
-                <div className="flex items-center gap-2">
-                  <HelpCircle className="w-5 h-5 text-[#123B5D]" />
-                  <h2 className="text-lg font-extrabold text-[#123B5D]">
-                    Ayuda y soporte · {storeSettings?.store_name || 'Market Colombia'}
-                  </h2>
+              <div className="lg:col-span-6 space-y-6 h-fit">
+                <form
+                  onSubmit={handleUpdatePassword}
+                  className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+                >
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="w-5 h-5 text-[#123B5D]" />
+                    <h2 className="text-lg font-extrabold text-[#123B5D]">
+                      Cambiar o restablecer contraseña
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Actualiza tu contraseña aquí o pídete un enlace por correo para recuperarla.
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nueva contraseña *
+                    </label>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Mínimo 8 caracteres"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Repetir nueva contraseña *
+                    </label>
+                    <input
+                      type="password"
+                      value={newPasswordRepeat}
+                      onChange={(e) => setNewPasswordRepeat(e.target.value)}
+                      placeholder="Repite la nueva contraseña"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    {newPasswordRepeat.length > 0 && newPassword !== newPasswordRepeat && (
+                      <p className="mt-1 text-xs font-bold text-[#D94F4F]">
+                        Las contraseñas no coinciden.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="submit"
+                      disabled={passwordUpdating}
+                      className="flex-1 py-3 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm disabled:opacity-50"
+                    >
+                      {passwordUpdating ? 'Actualizando...' : 'Guardar nueva contraseña'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={authLoading}
+                      onClick={() => handleForgotPassword(user.email)}
+                      className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm inline-flex items-center gap-1.5"
+                    >
+                      <MailCheck className="w-4 h-4" /> Enviar enlace al correo
+                    </button>
+                  </div>
+                </form>
+
+                <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-3">
+                  <div className="flex items-center gap-2">
+                    <HelpCircle className="w-5 h-5 text-[#123B5D]" />
+                    <h2 className="text-lg font-extrabold text-[#123B5D]">
+                      Ayuda y soporte · {storeSettings?.store_name || 'Market Colombia'}
+                    </h2>
+                  </div>
+                  <p className="text-sm text-slate-600">
+                    Si necesitas ayuda con tu pedido o cuenta, revisa tus notificaciones o envía una
+                    solicitud desde la pestaña de devoluciones y reembolsos.
+                  </p>
                 </div>
-                <p className="text-sm text-slate-600">
-                  Si necesitas ayuda con tu pedido o cuenta, revisa tus notificaciones o envía una
-                  solicitud desde la pestaña de devoluciones y reembolsos.
-                </p>
               </div>
             </div>
           )}
