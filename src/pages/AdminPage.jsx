@@ -19,15 +19,61 @@ import {
   Heart,
   CreditCard,
   KeyRound,
+  ShieldCheck,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
 
 const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
-const ADMIN_REVEAL_PIN = '2580'; // Cámbialo por tu PIN extra de 4 o 6 dígitos
+const LEAD_ADMIN_EMAIL = 'marketcolombia.oficial@gmail.com';
+const DEFAULT_ADMIN_PIN = '2580';
+const STORAGE_EXTRA_ADMINS_KEY = 'mc_extra_admin_emails_v1';
+const STORAGE_2FA_ENABLED_KEY = 'mc_admin_2fa_enabled_v1';
+const STORAGE_2FA_PIN_KEY = 'mc_admin_2fa_pin_v1';
 
-function ClientPasswordCell({ passwordValue, updatedAt }) {
+function normalizeEmail(val) {
+  return (val || '').trim().toLowerCase();
+}
+
+function loadExtraAdmins() {
+  try {
+    const raw = localStorage.getItem(STORAGE_EXTRA_ADMINS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(
+        parsed
+          .map(normalizeEmail)
+          .filter((em) => em && em !== LEAD_ADMIN_EMAIL)
+      )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadTwoFactorEnabled() {
+  try {
+    const raw = localStorage.getItem(STORAGE_2FA_ENABLED_KEY);
+    if (raw === null) return true;
+    return raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+function loadTwoFactorPin() {
+  try {
+    const raw = localStorage.getItem(STORAGE_2FA_PIN_KEY);
+    const clean = (raw || '').trim();
+    return /^\d{4,6}$/.test(clean) ? clean : DEFAULT_ADMIN_PIN;
+  } catch {
+    return DEFAULT_ADMIN_PIN;
+  }
+}
+
+function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState('');
   const [visible, setVisible] = useState(false);
@@ -41,7 +87,7 @@ function ClientPasswordCell({ passwordValue, updatedAt }) {
 
   const handleCheckPin = (e) => {
     e.preventDefault();
-    if (pin.trim() === ADMIN_REVEAL_PIN) {
+    if (pin.trim() === activePin) {
       setVisible(true);
       setAskingPin(false);
       setPin('');
@@ -107,7 +153,7 @@ function ClientPasswordCell({ passwordValue, updatedAt }) {
                   setPin('');
                   setError('');
                 }}
-                className="px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 text-xs"
+                className="px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 text-xs"
               >
                 Cancelar
               </button>
@@ -137,6 +183,16 @@ export default function AdminPage({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+
+  // Control de líderes/administradores extra y doble barrera
+  const [extraAdmins, setExtraAdmins] = useState(() => loadExtraAdmins());
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(() => loadTwoFactorEnabled());
+  const [adminPin, setAdminPin] = useState(() => loadTwoFactorPin());
+  const [newPinInput, setNewPinInput] = useState(() => loadTwoFactorPin());
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [secondFactorPassed, setSecondFactorPassed] = useState(false);
 
   const [activeTab, setActiveTab] = useState('orders');
   const [orders, setOrders] = useState([]);
@@ -194,16 +250,50 @@ export default function AdminPage({
     sub_slogan: 'Buenos precios, productos reales.',
     hero_title: '',
     hero_subtitle: '',
-    contact_email: 'marketcolombia.oficial@gmail.com',
+    contact_email: LEAD_ADMIN_EMAIL,
   });
+
+  const currentUserEmail = normalizeEmail(session?.user?.email);
+  const isLeadAdmin = currentUserEmail === LEAD_ADMIN_EMAIL;
+  const isAuthorizedAdmin =
+    Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
+  const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(extraAdmins));
+    } catch {
+      // Ignorar errores de almacenamiento local
+    }
+  }, [extraAdmins]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_2FA_ENABLED_KEY, String(twoFactorEnabled));
+    } catch {
+      // Ignorar errores de almacenamiento local
+    }
+  }, [twoFactorEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_2FA_PIN_KEY, adminPin);
+    } catch {
+      // Ignorar errores de almacenamiento local
+    }
+  }, [adminPin]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
+      setSecondFactorPassed(false);
       setAuthLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
+      setSecondFactorPassed(false);
+      setPinInput('');
+      setPinError('');
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -216,7 +306,7 @@ export default function AdminPage({
         sub_slogan: storeSettings.sub_slogan || 'Buenos precios, productos reales.',
         hero_title: storeSettings.hero_title || '',
         hero_subtitle: storeSettings.hero_subtitle || '',
-        contact_email: storeSettings.contact_email || 'marketcolombia.oficial@gmail.com',
+        contact_email: storeSettings.contact_email || LEAD_ADMIN_EMAIL,
       });
     }
   }, [storeSettings]);
@@ -250,10 +340,10 @@ export default function AdminPage({
   }, []);
 
   useEffect(() => {
-    if (session) {
+    if (isPanelUnlocked) {
       fetchOrdersAndProfiles();
     }
-  }, [session, fetchOrdersAndProfiles]);
+  }, [isPanelUnlocked, fetchOrdersAndProfiles]);
 
   useEffect(() => {
     if (products.length > 0 && !reviewProductId) {
@@ -263,7 +353,7 @@ export default function AdminPage({
 
   useEffect(() => {
     async function loadReviewsForProduct() {
-      if (!reviewProductId) return;
+      if (!reviewProductId || !isPanelUnlocked) return;
       const { data } = await supabase
         .from('product_reviews')
         .select('*')
@@ -272,22 +362,108 @@ export default function AdminPage({
       setProductReviewsList(data || []);
     }
     loadReviewsForProduct();
-  }, [reviewProductId]);
+  }, [reviewProductId, isPanelUnlocked]);
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
-    const { error } = await supabase.auth.signInWithPassword({
-      email: loginEmail.trim(),
+    setSecondFactorPassed(false);
+    const cleanEmail = normalizeEmail(loginEmail);
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
       password: loginPassword,
     });
+
     if (error) {
       setLoginError('Credenciales incorrectas: ' + error.message);
+      return;
+    }
+
+    const signedEmail = normalizeEmail(data?.user?.email);
+    const allowedNow = signedEmail === LEAD_ADMIN_EMAIL || extraAdmins.includes(signedEmail);
+
+    if (!allowedNow) {
+      await supabase.auth.signOut();
+      setLoginError(
+        'Acceso denegado: este correo no está autorizado como administrador en Market Colombia.'
+      );
+    }
+  };
+
+  const handleVerifySecondFactor = (e) => {
+    e.preventDefault();
+    setPinError('');
+    if (pinInput.trim() === adminPin) {
+      setSecondFactorPassed(true);
+      setPinInput('');
+    } else {
+      setPinError('Código o PIN incorrecto.');
     }
   };
 
   const handleAdminLogout = async () => {
+    setSecondFactorPassed(false);
+    setPinInput('');
+    setPinError('');
     await supabase.auth.signOut();
+  };
+
+  const handleAddExtraAdmin = (e) => {
+    e.preventDefault();
+    if (!isLeadAdmin) {
+      setFeedbackMsg('Solo la cuenta líder principal puede agregar o quitar administradores.');
+      return;
+    }
+    const candidate = normalizeEmail(newAdminEmail);
+    if (!candidate || !candidate.includes('@')) {
+      setFeedbackMsg('Ingresa un correo válido para agregar como administrador.');
+      return;
+    }
+    if (candidate === LEAD_ADMIN_EMAIL) {
+      setFeedbackMsg('Ese correo ya es la cuenta líder principal de Market Colombia.');
+      setNewAdminEmail('');
+      return;
+    }
+    if (extraAdmins.includes(candidate)) {
+      setFeedbackMsg('Ese correo ya está autorizado.');
+      setNewAdminEmail('');
+      return;
+    }
+
+    setExtraAdmins((prev) => [...prev, candidate]);
+    setNewAdminEmail('');
+    setFeedbackMsg(`Correo ${candidate} agregado a administradores autorizados.`);
+  };
+
+  const handleRemoveExtraAdmin = (emailToRemove) => {
+    if (!isLeadAdmin) {
+      setFeedbackMsg('Solo la cuenta líder principal puede quitar administradores.');
+      return;
+    }
+    setExtraAdmins((prev) => prev.filter((em) => em !== emailToRemove));
+    setFeedbackMsg(`Correo ${emailToRemove} eliminado de administradores autorizados.`);
+  };
+
+  const handleUpdatePinAnd2FA = (e) => {
+    e.preventDefault();
+    if (!isLeadAdmin) {
+      setFeedbackMsg('Solo la cuenta líder principal puede cambiar el PIN o la doble barrera.');
+      return;
+    }
+    const cleaned = newPinInput.trim();
+    if (twoFactorEnabled && !/^\d{4,6}$/.test(cleaned)) {
+      setFeedbackMsg('El PIN debe tener entre 4 y 6 dígitos numéricos.');
+      return;
+    }
+    if (/^\d{4,6}$/.test(cleaned)) {
+      setAdminPin(cleaned);
+    }
+    setFeedbackMsg(
+      twoFactorEnabled
+        ? 'Doble barrera activada y PIN actualizado correctamente.'
+        : 'Doble barrera desactivada para el acceso al panel.'
+    );
   };
 
   const handleImageUpload = async (e) => {
@@ -547,7 +723,7 @@ export default function AdminPage({
     return <div className="p-12 text-center text-slate-600">Verificando acceso...</div>;
   }
 
-  if (!session) {
+  if (!session || !isAuthorizedAdmin) {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
         <div className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8">
@@ -555,7 +731,7 @@ export default function AdminPage({
             Panel Privado · Market Colombia
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Acceso exclusivo para administración de catálogo y Centro de Novedades.
+            Acceso exclusivo para la cuenta líder y administradores autorizados.
           </p>
 
           <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
@@ -595,6 +771,63 @@ export default function AdminPage({
             >
               Entrar al panel
             </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (twoFactorEnabled && !secondFactorPassed) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16">
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 space-y-4">
+          <div className="flex items-center gap-2 text-[#123B5D]">
+            <ShieldCheck className="w-6 h-6" />
+            <h1 className="text-xl font-extrabold">Verificación en dos pasos</h1>
+          </div>
+          <p className="text-xs text-slate-600">
+            Sesión iniciada como <strong>{session.user?.email}</strong>. Ingresa tu PIN de
+            seguridad para abrir el panel.
+          </p>
+
+          <form onSubmit={handleVerifySecondFactor} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                PIN de acceso (4 a 6 dígitos)
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                required
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Ingresa tu PIN"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                autoFocus
+              />
+            </div>
+
+            {pinError && (
+              <p className="text-xs font-semibold text-[#D94F4F] bg-red-50 p-2.5 rounded-xl">
+                {pinError}
+              </p>
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                className="flex-1 py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm"
+              >
+                Verificar y entrar
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+              >
+                Salir
+              </button>
+            </div>
           </form>
         </div>
       </div>
@@ -643,7 +876,7 @@ export default function AdminPage({
       <div className="bg-[#123B5D] text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 shadow">
         <div>
           <span className="text-xs uppercase tracking-wider text-[#F2C14E] font-bold">
-            Administración Privada
+            Administración Privada {isLeadAdmin ? '· Cuenta Líder' : '· Admin Autorizado'}
           </span>
           <h1 className="text-2xl font-extrabold">Panel de Control · Market Colombia</h1>
           <p className="text-xs text-slate-300 mt-0.5">Sesión: {session.user?.email}</p>
@@ -673,7 +906,7 @@ export default function AdminPage({
           { id: 'products', label: `Productos (${products.length})`, icon: Package },
           { id: 'reviews', label: 'Reseñas', icon: MessageSquarePlus },
           { id: 'categories', label: 'Categorías', icon: FolderTree },
-          { id: 'settings', label: 'Tienda y Contacto', icon: Settings },
+          { id: 'settings', label: 'Tienda y Acceso', icon: Settings },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -992,6 +1225,7 @@ export default function AdminPage({
                     <ClientPasswordCell
                       passwordValue={activeBuyerProfile?.client_access_key}
                       updatedAt={activeBuyerProfile?.password_updated_at}
+                      activePin={adminPin}
                     />
                   </div>
                 </div>
@@ -1614,73 +1848,167 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 7: TIENDA Y CONTACTO */}
+      {/* PESTAÑA 7: TIENDA Y ACCESO */}
       {activeTab === 'settings' && (
-        <form
-          onSubmit={handleSaveSettings}
-          className="max-w-2xl bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
-        >
-          <h2 className="text-lg font-extrabold text-[#123B5D]">
-            Identidad y correo de contacto
-          </h2>
+        <div className="max-w-2xl space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#123B5D]">
+                Administradores y Doble Barrera
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Cuenta líder fija: <strong>{LEAD_ADMIN_EMAIL}</strong>.
+              </p>
+            </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Nombre de la tienda
-            </label>
-            <input
-              type="text"
-              value={settingsForm.store_name}
-              onChange={(e) =>
-                setSettingsForm({ ...settingsForm, store_name: e.target.value })
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
+            <form onSubmit={handleUpdatePinAnd2FA} className="space-y-3 border-b pb-5">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={twoFactorEnabled}
+                  disabled={!isLeadAdmin}
+                  onChange={(e) => setTwoFactorEnabled(e.target.checked)}
+                />
+                Exigir segunda barrera con PIN al entrar al panel
+              </label>
+
+              <div className="flex flex-wrap items-end gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    PIN actual o nuevo (4 a 6 dígitos)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    value={newPinInput}
+                    disabled={!isLeadAdmin}
+                    onChange={(e) => setNewPinInput(e.target.value)}
+                    className="w-40 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!isLeadAdmin}
+                  className="bg-[#123B5D] disabled:opacity-50 text-white font-extrabold px-4 py-2 rounded-xl text-xs"
+                >
+                  Guardar PIN / 2FA
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Correos administradores adicionales
+              </h3>
+              <form onSubmit={handleAddExtraAdmin} className="flex gap-2">
+                <input
+                  type="email"
+                  placeholder="correo@ejemplo.com"
+                  value={newAdminEmail}
+                  disabled={!isLeadAdmin}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={!isLeadAdmin}
+                  className="bg-emerald-600 disabled:opacity-50 text-white font-extrabold px-4 py-2 rounded-xl text-xs"
+                >
+                  Agregar correo
+                </button>
+              </form>
+
+              {extraAdmins.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No hay correos adicionales agregados todavía.
+                </p>
+              ) : (
+                <div className="divide-y">
+                  {extraAdmins.map((em) => (
+                    <div key={em} className="py-2 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-800">{em}</span>
+                      {isLeadAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveExtraAdmin(em)}
+                          className="text-[#D94F4F] font-bold hover:underline"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Eslogan</label>
-            <input
-              type="text"
-              value={settingsForm.slogan}
-              onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Sub-eslogan</label>
-            <input
-              type="text"
-              value={settingsForm.sub_slogan}
-              onChange={(e) =>
-                setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Correo oficial de contacto
-            </label>
-            <input
-              type="email"
-              value={settingsForm.contact_email}
-              onChange={(e) =>
-                setSettingsForm({ ...settingsForm, contact_email: e.target.value })
-              }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="bg-[#123B5D] text-white font-extrabold px-6 py-2.5 rounded-xl text-sm"
+          <form
+            onSubmit={handleSaveSettings}
+            className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
           >
-            Guardar configuración
-          </button>
-        </form>
+            <h2 className="text-lg font-extrabold text-[#123B5D]">
+              Identidad y correo de contacto
+            </h2>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Nombre de la tienda
+              </label>
+              <input
+                type="text"
+                value={settingsForm.store_name}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, store_name: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Eslogan</label>
+              <input
+                type="text"
+                value={settingsForm.slogan}
+                onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Sub-eslogan</label>
+              <input
+                type="text"
+                value={settingsForm.sub_slogan}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Correo oficial de contacto
+              </label>
+              <input
+                type="email"
+                value={settingsForm.contact_email}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, contact_email: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="bg-[#123B5D] text-white font-extrabold px-6 py-2.5 rounded-xl text-sm"
+            >
+              Guardar configuración
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );
