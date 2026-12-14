@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Search, SlidersHorizontal, Star } from 'lucide-react';
 import { formatCOP } from '../utils/formatCOP';
 import { playSoftSound } from '../utils/uiSounds';
-import SoundSettingsPanel from '../components/SoundSettingsPanel';
 
 export default function HomePage({ products = [], categories = [], storeSettings = null }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -62,10 +61,6 @@ export default function HomePage({ products = [], categories = [], storeSettings
         </p>
       </section>
 
-      {/* Panel de sonidos en la vista del comprador / catálogo */}
-      <SoundSettingsPanel compact />
-
-      {/* Barra de búsqueda y filtros */}
       <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           <div className="md:col-span-5 relative">
@@ -137,7 +132,6 @@ export default function HomePage({ products = [], categories = [], storeSettings
         </div>
       </section>
 
-      {/* Catálogo de productos */}
       <section>
         {visibleProducts.length === 0 ? (
           <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
