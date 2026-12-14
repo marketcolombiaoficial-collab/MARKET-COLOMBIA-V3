@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Video,
   Layers,
+  BookOpen,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -35,6 +36,7 @@ const DEFAULT_ADMIN_PIN = '2580';
 const STORAGE_EXTRA_ADMINS_KEY = 'mc_extra_admin_emails_v1';
 const STORAGE_2FA_ENABLED_KEY = 'mc_admin_2fa_enabled_v1';
 const STORAGE_2FA_PIN_KEY = 'mc_admin_2fa_pin_v1';
+const STORAGE_GUIDES_LIBRARY_KEY = 'mc_custom_guides_library_v1';
 
 function normalizeEmail(val) {
   return (val || '').trim().toLowerCase();
@@ -77,6 +79,40 @@ function loadTwoFactorPin() {
     return /^\d{4,6}$/.test(clean) ? clean : DEFAULT_ADMIN_PIN;
   } catch {
     return DEFAULT_ADMIN_PIN;
+  }
+}
+
+function sanitizeGuidesLibrary(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item, idx) => {
+      if (!item || typeof item !== 'object') return null;
+      const title = String(item.title || item.name || item.label || '').trim();
+      const content = String(item.content || item.description || item.note || '').trim();
+      if (!title && !content) return null;
+      return {
+        id: String(item.id || `guide-${idx}-${title.toLowerCase().replace(/\s+/g, '-')}`),
+        title: title || `Guía ${idx + 1}`,
+        content,
+      };
+    })
+    .filter(Boolean);
+}
+
+function loadGuidesLibraryFromLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_GUIDES_LIBRARY_KEY);
+    return sanitizeGuidesLibrary(raw ? JSON.parse(raw) : []);
+  } catch {
+    return [];
+  }
+}
+
+function saveGuidesLibraryToLocal(list) {
+  try {
+    localStorage.setItem(STORAGE_GUIDES_LIBRARY_KEY, JSON.stringify(list));
+  } catch {
+    // Ignorar errores de almacenamiento local
   }
 }
 
@@ -130,80 +166,33 @@ function extractSubmodelsText(prod) {
   return typeof raw === 'string' ? raw : '';
 }
 
-function extractGuidesState(prod) {
-  const base = {
-    sizeGuide: false,
-    sizeGuideText: '',
-    powerGuide: false,
-    powerGuideText: '',
-    customGuideTitle: '',
-    customGuideText: '',
-  };
-
+function extractProductGuides(prod) {
   const raw = prod?.enabled_guides ?? prod?.guides;
-  if (!raw) return base;
+  if (!raw) return [];
 
   if (Array.isArray(raw)) {
-    raw.forEach((g) => {
-      const title =
-        typeof g === 'string'
-          ? g.trim()
-          : String(g?.title || g?.name || g?.label || '').trim();
-      const content =
-        g && typeof g === 'object'
-          ? String(g.content || g.description || g.note || '').trim()
-          : '';
-      const lower = title.toLowerCase();
-      if (!title) return;
-      if (lower.includes('talla')) {
-        base.sizeGuide = true;
-        if (content) base.sizeGuideText = content;
-      } else if (lower.includes('potencia') || lower.includes('voltaje')) {
-        base.powerGuide = true;
-        if (content) base.powerGuideText = content;
-      } else {
-        base.customGuideTitle = title;
-        if (content) base.customGuideText = content;
-      }
-    });
-    return base;
+    return raw
+      .map((g, idx) => {
+        if (typeof g === 'string') {
+          const title = g.trim();
+          return title ? { id: `g-${idx}-${title}`, title, content: '' } : null;
+        }
+        if (g && typeof g === 'object') {
+          const title = String(g.title || g.name || g.label || '').trim();
+          const content = String(g.content || g.description || g.note || '').trim();
+          if (!title && !content) return null;
+          return {
+            id: String(g.id || `g-${idx}-${title}`),
+            title: title || `Guía ${idx + 1}`,
+            content,
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
   }
 
-  if (typeof raw === 'object') {
-    if (raw.sizeGuide || raw.guia_tallas) base.sizeGuide = true;
-    if (raw.powerGuide || raw.guia_potencias) base.powerGuide = true;
-    if (typeof raw.sizeGuideText === 'string') base.sizeGuideText = raw.sizeGuideText;
-    if (typeof raw.powerGuideText === 'string') base.powerGuideText = raw.powerGuideText;
-    if (typeof raw.customGuideTitle === 'string') base.customGuideTitle = raw.customGuideTitle;
-    if (typeof raw.customGuideText === 'string') base.customGuideText = raw.customGuideText;
-  }
-
-  return base;
-}
-
-function buildEnabledGuidesPayload(form) {
-  const guides = [];
-  if (form.sizeGuide) {
-    guides.push({
-      title: 'Guía de tallas',
-      content: (form.sizeGuideText || '').trim(),
-    });
-  }
-  if (form.powerGuide) {
-    guides.push({
-      title: 'Guía de potencias',
-      content: (form.powerGuideText || '').trim(),
-    });
-  }
-  const customTitle = (form.customGuideTitle || '').trim();
-  const customContent = (form.customGuideText || '').trim();
-  if (customTitle || customContent) {
-    guides.push({
-      title: customTitle || 'Guía adicional',
-      content: customContent,
-    });
-  }
-  return guides;
+  return [];
 }
 
 function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
@@ -331,6 +320,11 @@ export default function AdminPage({
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [sellersList, setSellersList] = useState([]);
 
+  const [guidesLibrary, setGuidesLibrary] = useState(() => loadGuidesLibraryFromLocal());
+  const [guideDraftId, setGuideDraftId] = useState(null);
+  const [guideDraftTitle, setGuideDraftTitle] = useState('');
+  const [guideDraftContent, setGuideDraftContent] = useState('');
+
   const [buyerProfiles, setBuyerProfiles] = useState([]);
   const [buyerAddresses, setBuyerAddresses] = useState([]);
   const [buyerPayments, setBuyerPayments] = useState([]);
@@ -358,12 +352,7 @@ export default function AdminPage({
     variantsText: '',
     modelImages: {},
     submodelsText: '',
-    sizeGuide: false,
-    sizeGuideText: '',
-    powerGuide: false,
-    powerGuideText: '',
-    customGuideTitle: '',
-    customGuideText: '',
+    selectedGuides: [],
     short_description: '',
     description: '',
     brand: '',
@@ -404,6 +393,20 @@ export default function AdminPage({
   const isAuthorizedAdmin =
     Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
+
+  const persistGuidesLibrary = useCallback(async (nextList) => {
+    const clean = sanitizeGuidesLibrary(nextList);
+    setGuidesLibrary(clean);
+    saveGuidesLibraryToLocal(clean);
+    try {
+      await supabase
+        .from('store_settings')
+        .update({ custom_guides: clean, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+    } catch {
+      // Si la columna aún no existe en store_settings, queda guardado en localStorage
+    }
+  }, []);
 
   const fetchSellers = useCallback(async () => {
     const { data, error } = await supabase
@@ -476,6 +479,12 @@ export default function AdminPage({
         hero_subtitle: storeSettings.hero_subtitle || '',
         contact_email: storeSettings.contact_email || LEAD_ADMIN_EMAIL,
       });
+
+      const dbGuides = sanitizeGuidesLibrary(storeSettings.custom_guides);
+      if (dbGuides.length > 0) {
+        setGuidesLibrary(dbGuides);
+        saveGuidesLibraryToLocal(dbGuides);
+      }
     }
   }, [storeSettings]);
 
@@ -557,6 +566,100 @@ export default function AdminPage({
     }
     loadReviewsForProduct();
   }, [reviewProductId, isPanelUnlocked]);
+
+  const handleSaveGuideToLibrary = async (e) => {
+    e.preventDefault();
+    const cleanTitle = (guideDraftTitle || '').trim();
+    const cleanContent = (guideDraftContent || '').trim();
+    if (!cleanTitle && !cleanContent) {
+      setFeedbackMsg('Escribe el nombre de la guía y su información antes de guardarla.');
+      return;
+    }
+
+    const finalTitle = cleanTitle || 'Guía sin título';
+    let nextLibrary;
+
+    if (guideDraftId) {
+      nextLibrary = guidesLibrary.map((g) =>
+        g.id === guideDraftId ? { ...g, title: finalTitle, content: cleanContent } : g
+      );
+      setProductForm((prev) => ({
+        ...prev,
+        selectedGuides: (prev.selectedGuides || []).map((sg) =>
+          sg.id === guideDraftId || sg.title === finalTitle
+            ? { ...sg, title: finalTitle, content: cleanContent }
+            : sg
+        ),
+      }));
+      setFeedbackMsg(`Guía "${finalTitle}" actualizada.`);
+    } else {
+      const newGuide = {
+        id: `guide-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: finalTitle,
+        content: cleanContent,
+      };
+      nextLibrary = [...guidesLibrary, newGuide];
+      setProductForm((prev) => ({
+        ...prev,
+        selectedGuides: [...(prev.selectedGuides || []), newGuide],
+      }));
+      setFeedbackMsg(`Guía "${finalTitle}" creada y seleccionada para este producto.`);
+    }
+
+    await persistGuidesLibrary(nextLibrary);
+    setGuideDraftId(null);
+    setGuideDraftTitle('');
+    setGuideDraftContent('');
+  };
+
+  const handleEditGuideInLibrary = (guide) => {
+    setGuideDraftId(guide.id);
+    setGuideDraftTitle(guide.title);
+    setGuideDraftContent(guide.content || '');
+  };
+
+  const handleDeleteGuideFromLibrary = async (guideId) => {
+    const target = guidesLibrary.find((g) => g.id === guideId);
+    const nextLibrary = guidesLibrary.filter((g) => g.id !== guideId);
+    await persistGuidesLibrary(nextLibrary);
+    if (guideDraftId === guideId) {
+      setGuideDraftId(null);
+      setGuideDraftTitle('');
+      setGuideDraftContent('');
+    }
+    setProductForm((prev) => ({
+      ...prev,
+      selectedGuides: (prev.selectedGuides || []).filter(
+        (sg) => sg.id !== guideId && (!target || sg.title !== target.title)
+      ),
+    }));
+    setFeedbackMsg('Guía eliminada de la biblioteca.');
+  };
+
+  const handleToggleGuideOnProduct = (guide) => {
+    setProductForm((prev) => {
+      const current = prev.selectedGuides || [];
+      const exists = current.some(
+        (sg) =>
+          sg.id === guide.id ||
+          (sg.title || '').trim().toLowerCase() === (guide.title || '').trim().toLowerCase()
+      );
+      if (exists) {
+        return {
+          ...prev,
+          selectedGuides: current.filter(
+            (sg) =>
+              sg.id !== guide.id &&
+              (sg.title || '').trim().toLowerCase() !== (guide.title || '').trim().toLowerCase()
+          ),
+        };
+      }
+      return {
+        ...prev,
+        selectedGuides: [...current, { id: guide.id, title: guide.title, content: guide.content }],
+      };
+    });
+  };
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
@@ -796,7 +899,14 @@ export default function AdminPage({
       const img = (productForm.modelImages?.[vLabel] || '').trim();
       if (img) cleanedModelImages[vLabel] = img;
     });
-    const enabledGuidesArray = buildEnabledGuidesPayload(productForm);
+
+    const enabledGuidesArray = (productForm.selectedGuides || [])
+      .map((g) => ({
+        id: g.id,
+        title: String(g.title || '').trim(),
+        content: String(g.content || '').trim(),
+      }))
+      .filter((g) => g.title || g.content);
 
     const cleanedCustomSpecs = sanitizeCustomSpecs(productForm.customSpecs);
     const cleanVideoUrl = (productForm.video_url || '').trim();
@@ -879,7 +989,6 @@ export default function AdminPage({
   const handleEditProduct = (prod) => {
     const imgs = prod.images || [];
     const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
-    const guidesState = extractGuidesState(prod);
     setProductForm({
       id: prod.id,
       title: prod.title || '',
@@ -899,7 +1008,7 @@ export default function AdminPage({
       variantsText: (prod.variants || []).join(', '),
       modelImages: normalizeModelImagesMap(prod.model_images),
       submodelsText: extractSubmodelsText(prod),
-      ...guidesState,
+      selectedGuides: extractProductGuides(prod),
       short_description: prod.short_description || '',
       description: prod.description || '',
       brand: prod.brand || '',
@@ -917,7 +1026,6 @@ export default function AdminPage({
     const imgs = prod.images || [];
     const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
     const def = getDefaultSeller();
-    const guidesState = extractGuidesState(prod);
     setProductForm({
       id: null,
       title: prod.title || '',
@@ -937,7 +1045,7 @@ export default function AdminPage({
       variantsText: (prod.variants || []).join(', '),
       modelImages: normalizeModelImagesMap(prod.model_images),
       submodelsText: extractSubmodelsText(prod),
-      ...guidesState,
+      selectedGuides: extractProductGuides(prod),
       short_description: prod.short_description || '',
       description: prod.description || '',
       brand: prod.brand || '',
@@ -2169,80 +2277,116 @@ export default function AdminPage({
                 </div>
               </div>
 
-              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <span className="block text-xs font-extrabold text-[#123B5D]">
-                  Guías activables en la ficha del producto (opcionales)
-                </span>
-
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={productForm.sizeGuide}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, sizeGuide: e.target.checked })
-                      }
-                    />
-                    Mostrar Guía de tallas
-                  </label>
-                  {productForm.sizeGuide && (
-                    <textarea
-                      rows="2"
-                      placeholder="Texto o referencia de tallas (opcional)..."
-                      value={productForm.sizeGuideText}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, sizeGuideText: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                    />
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                      <BookOpen className="w-4 h-4" />
+                      Mis guías guardadas (créalas con su información y asígnalas a este producto)
+                    </span>
+                    <p className="text-[11px] text-slate-600">
+                      Selecciona las guías que apliquen para este producto o crea/edita las tuyas
+                      aquí mismo.
+                    </p>
+                  </div>
+                  {guideDraftId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGuideDraftId(null);
+                        setGuideDraftTitle('');
+                        setGuideDraftContent('');
+                      }}
+                      className="text-xs font-bold text-slate-600 hover:underline"
+                    >
+                      Cancelar edición de guía
+                    </button>
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={productForm.powerGuide}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, powerGuide: e.target.checked })
-                      }
-                    />
-                    Mostrar Guía de potencias
-                  </label>
-                  {productForm.powerGuide && (
-                    <textarea
-                      rows="2"
-                      placeholder="Texto o referencia de potencias / voltaje (opcional)..."
-                      value={productForm.powerGuideText}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, powerGuideText: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                    />
-                  )}
-                </div>
+                {guidesLibrary.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic">
+                    Aún no has creado guías. Escribe abajo el título y la información de tu primera
+                    guía para guardarla y reutilizarla.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {guidesLibrary.map((guide) => {
+                      const isChecked = (productForm.selectedGuides || []).some(
+                        (sg) =>
+                          sg.id === guide.id ||
+                          (sg.title || '').trim().toLowerCase() ===
+                            (guide.title || '').trim().toLowerCase()
+                      );
+                      return (
+                        <div
+                          key={guide.id}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+                            isChecked
+                              ? 'bg-[#123B5D] text-white border-[#123B5D]'
+                              : 'bg-white text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => handleToggleGuideOnProduct(guide)}
+                            />
+                            <span>{guide.title}</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleEditGuideInLibrary(guide)}
+                            title="Editar guía"
+                            className={`p-0.5 rounded ${
+                              isChecked ? 'hover:bg-white/20' : 'hover:bg-slate-100'
+                            }`}
+                          >
+                            <Edit3 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGuideFromLibrary(guide.id)}
+                            title="Eliminar guía"
+                            className={`p-0.5 rounded ${
+                              isChecked ? 'hover:bg-white/20' : 'hover:bg-red-50 text-[#D94F4F]'
+                            }`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
-                <div className="pt-1 space-y-2">
+                <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2.5">
+                  <p className="text-xs font-extrabold text-slate-800">
+                    {guideDraftId ? 'Editar guía existente' : 'Crear nueva guía con su información'}
+                  </p>
                   <input
                     type="text"
-                    placeholder="Nombre de guía extra (opcional, ej: Guía de uso o medidas)"
-                    value={productForm.customGuideTitle}
-                    onChange={(e) =>
-                      setProductForm({ ...productForm, customGuideTitle: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
+                    placeholder="Nombre de la guía (ej: Guía de tallas, Guía de potencias, Cuidados...)"
+                    value={guideDraftTitle}
+                    onChange={(e) => setGuideDraftTitle(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                   />
-                  {(productForm.customGuideTitle || productForm.customGuideText) && (
-                    <textarea
-                      rows="2"
-                      placeholder="Contenido de la guía extra (opcional)..."
-                      value={productForm.customGuideText}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, customGuideText: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                    />
-                  )}
+                  <textarea
+                    rows="3"
+                    placeholder="Escribe aquí toda la información de esta guía..."
+                    value={guideDraftContent}
+                    onChange={(e) => setGuideDraftContent(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveGuideToLibrary}
+                    className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-xl"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {guideDraftId ? 'Guardar cambios de la guía' : 'Guardar guía en mi biblioteca'}
+                  </button>
                 </div>
               </div>
 
@@ -2658,7 +2802,9 @@ export default function AdminPage({
               <input
                 type="text"
                 value={settingsForm.sub_slogan}
-                onChange={(e) => setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
