@@ -97,6 +97,115 @@ function sanitizeCustomSpecs(list) {
     .filter((item) => item.label || item.value);
 }
 
+function parseVariantLabels(variantsText) {
+  return (variantsText || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function normalizeModelImagesMap(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean = {};
+  Object.entries(raw).forEach(([k, v]) => {
+    const key = String(k || '').trim();
+    const val = String(v || '').trim();
+    if (key && val) clean[key] = val;
+  });
+  return clean;
+}
+
+function extractSubmodelsText(prod) {
+  const raw = prod?.submodels ?? prod?.sizes ?? prod?.secondary_variants ?? [];
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) =>
+        typeof item === 'string'
+          ? item.trim()
+          : String(item?.label || item?.name || item?.value || '').trim()
+      )
+      .filter(Boolean)
+      .join(', ');
+  }
+  return typeof raw === 'string' ? raw : '';
+}
+
+function extractGuidesState(prod) {
+  const base = {
+    sizeGuide: false,
+    sizeGuideText: '',
+    powerGuide: false,
+    powerGuideText: '',
+    customGuideTitle: '',
+    customGuideText: '',
+  };
+
+  const raw = prod?.enabled_guides ?? prod?.guides;
+  if (!raw) return base;
+
+  if (Array.isArray(raw)) {
+    raw.forEach((g) => {
+      const title =
+        typeof g === 'string'
+          ? g.trim()
+          : String(g?.title || g?.name || g?.label || '').trim();
+      const content =
+        g && typeof g === 'object'
+          ? String(g.content || g.description || g.note || '').trim()
+          : '';
+      const lower = title.toLowerCase();
+      if (!title) return;
+      if (lower.includes('talla')) {
+        base.sizeGuide = true;
+        if (content) base.sizeGuideText = content;
+      } else if (lower.includes('potencia') || lower.includes('voltaje')) {
+        base.powerGuide = true;
+        if (content) base.powerGuideText = content;
+      } else {
+        base.customGuideTitle = title;
+        if (content) base.customGuideText = content;
+      }
+    });
+    return base;
+  }
+
+  if (typeof raw === 'object') {
+    if (raw.sizeGuide || raw.guia_tallas) base.sizeGuide = true;
+    if (raw.powerGuide || raw.guia_potencias) base.powerGuide = true;
+    if (typeof raw.sizeGuideText === 'string') base.sizeGuideText = raw.sizeGuideText;
+    if (typeof raw.powerGuideText === 'string') base.powerGuideText = raw.powerGuideText;
+    if (typeof raw.customGuideTitle === 'string') base.customGuideTitle = raw.customGuideTitle;
+    if (typeof raw.customGuideText === 'string') base.customGuideText = raw.customGuideText;
+  }
+
+  return base;
+}
+
+function buildEnabledGuidesPayload(form) {
+  const guides = [];
+  if (form.sizeGuide) {
+    guides.push({
+      title: 'Guía de tallas',
+      content: (form.sizeGuideText || '').trim(),
+    });
+  }
+  if (form.powerGuide) {
+    guides.push({
+      title: 'Guía de potencias',
+      content: (form.powerGuideText || '').trim(),
+    });
+  }
+  const customTitle = (form.customGuideTitle || '').trim();
+  const customContent = (form.customGuideText || '').trim();
+  if (customTitle || customContent) {
+    guides.push({
+      title: customTitle || 'Guía adicional',
+      content: customContent,
+    });
+  }
+  return guides;
+}
+
 function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -247,6 +356,14 @@ export default function AdminPage({
     imageUrlsText: '',
     video_url: '',
     variantsText: '',
+    modelImages: {},
+    submodelsText: '',
+    sizeGuide: false,
+    sizeGuideText: '',
+    powerGuide: false,
+    powerGuideText: '',
+    customGuideTitle: '',
+    customGuideText: '',
     short_description: '',
     description: '',
     brand: '',
@@ -639,6 +756,18 @@ export default function AdminPage({
     }));
   };
 
+  const handleSetModelImage = (variantLabel, imageUrl) => {
+    setProductForm((prev) => {
+      const next = { ...(prev.modelImages || {}) };
+      if (imageUrl) {
+        next[variantLabel] = imageUrl;
+      } else {
+        delete next[variantLabel];
+      }
+      return { ...prev, modelImages: next };
+    });
+  };
+
   const getDefaultSeller = () =>
     sellersList.find((s) => s.name === 'Market Colombia Oficial') || sellersList[0] || null;
 
@@ -660,10 +789,14 @@ export default function AdminPage({
 
     setSavingProduct(true);
 
-    const variantsArray = productForm.variantsText
-      .split(',')
-      .map((v) => v.trim())
-      .filter(Boolean);
+    const variantsArray = parseVariantLabels(productForm.variantsText);
+    const submodelsArray = parseVariantLabels(productForm.submodelsText);
+    const cleanedModelImages = {};
+    variantsArray.forEach((vLabel) => {
+      const img = (productForm.modelImages?.[vLabel] || '').trim();
+      if (img) cleanedModelImages[vLabel] = img;
+    });
+    const enabledGuidesArray = buildEnabledGuidesPayload(productForm);
 
     const cleanedCustomSpecs = sanitizeCustomSpecs(productForm.customSpecs);
     const cleanVideoUrl = (productForm.video_url || '').trim();
@@ -699,6 +832,9 @@ export default function AdminPage({
       images: finalImages,
       video_url: cleanVideoUrl || null,
       variants: variantsArray,
+      model_images: Object.keys(cleanedModelImages).length > 0 ? cleanedModelImages : null,
+      submodels: submodelsArray.length > 0 ? submodelsArray : null,
+      enabled_guides: enabledGuidesArray.length > 0 ? enabledGuidesArray : null,
       short_description: (productForm.short_description || '').trim(),
       description: (productForm.description || '').trim(),
       brand: (productForm.brand || '').trim(),
@@ -743,6 +879,7 @@ export default function AdminPage({
   const handleEditProduct = (prod) => {
     const imgs = prod.images || [];
     const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
+    const guidesState = extractGuidesState(prod);
     setProductForm({
       id: prod.id,
       title: prod.title || '',
@@ -760,6 +897,9 @@ export default function AdminPage({
       imageUrlsText: imgs.join('\n'),
       video_url: prod.video_url || '',
       variantsText: (prod.variants || []).join(', '),
+      modelImages: normalizeModelImagesMap(prod.model_images),
+      submodelsText: extractSubmodelsText(prod),
+      ...guidesState,
       short_description: prod.short_description || '',
       description: prod.description || '',
       brand: prod.brand || '',
@@ -777,6 +917,7 @@ export default function AdminPage({
     const imgs = prod.images || [];
     const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
     const def = getDefaultSeller();
+    const guidesState = extractGuidesState(prod);
     setProductForm({
       id: null,
       title: prod.title || '',
@@ -794,6 +935,9 @@ export default function AdminPage({
       imageUrlsText: imgs.join('\n'),
       video_url: prod.video_url || '',
       variantsText: (prod.variants || []).join(', '),
+      modelImages: normalizeModelImagesMap(prod.model_images),
+      submodelsText: extractSubmodelsText(prod),
+      ...guidesState,
       short_description: prod.short_description || '',
       description: prod.description || '',
       brand: prod.brand || '',
@@ -1068,6 +1212,9 @@ export default function AdminPage({
 
   const returnRequestsCount = orders.filter((o) => Boolean(o.return_status)).length;
   const previewUrlList = parseUrlLines(productForm.imageUrlsText);
+  const activeFormImages =
+    productForm.imageMode === 'url' ? previewUrlList : productForm.images;
+  const activeVariantLabels = parseVariantLabels(productForm.variantsText);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
@@ -1960,19 +2107,143 @@ export default function AdminPage({
                 )}
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Modelos / colores / tallas (opcional, separados por coma)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Rojo, Azul, Negro  o  S, M, L, XL"
-                  value={productForm.variantsText}
-                  onChange={(e) =>
-                    setProductForm({ ...productForm, variantsText: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+              <div className="sm:col-span-2 space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Modelos / colores (opcional, separados por coma)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: Negro, Verde, Azul"
+                    value={productForm.variantsText}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, variantsText: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                {activeVariantLabels.length > 0 && activeFormImages.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <p className="text-xs font-extrabold text-[#123B5D]">
+                      Foto por modelo (opcional — si eliges una, cambia la foto al tocar ese modelo)
+                    </p>
+                    <div className="space-y-2">
+                      {activeVariantLabels.map((vLabel) => (
+                        <div
+                          key={vLabel}
+                          className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border border-slate-200"
+                        >
+                          <span className="text-xs font-bold text-slate-800">{vLabel}</span>
+                          <select
+                            value={productForm.modelImages?.[vLabel] || ''}
+                            onChange={(e) => handleSetModelImage(vLabel, e.target.value)}
+                            className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white"
+                          >
+                            <option value="">Sin foto vinculada (usa galería normal)</option>
+                            {activeFormImages.map((imgUrl, idx) => (
+                              <option key={idx} value={imgUrl}>
+                                Foto #{idx + 1}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Submodelos o tallas (opcional, separados por coma)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: S, M, L, XL  o  Versión Estándar, Versión Pro"
+                    value={productForm.submodelsText}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, submodelsText: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <span className="block text-xs font-extrabold text-[#123B5D]">
+                  Guías activables en la ficha del producto (opcionales)
+                </span>
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={productForm.sizeGuide}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, sizeGuide: e.target.checked })
+                      }
+                    />
+                    Mostrar Guía de tallas
+                  </label>
+                  {productForm.sizeGuide && (
+                    <textarea
+                      rows="2"
+                      placeholder="Texto o referencia de tallas (opcional)..."
+                      value={productForm.sizeGuideText}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, sizeGuideText: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                    />
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={productForm.powerGuide}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, powerGuide: e.target.checked })
+                      }
+                    />
+                    Mostrar Guía de potencias
+                  </label>
+                  {productForm.powerGuide && (
+                    <textarea
+                      rows="2"
+                      placeholder="Texto o referencia de potencias / voltaje (opcional)..."
+                      value={productForm.powerGuideText}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, powerGuideText: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                    />
+                  )}
+                </div>
+
+                <div className="pt-1 space-y-2">
+                  <input
+                    type="text"
+                    placeholder="Nombre de guía extra (opcional, ej: Guía de uso o medidas)"
+                    value={productForm.customGuideTitle}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, customGuideTitle: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
+                  />
+                  {(productForm.customGuideTitle || productForm.customGuideText) && (
+                    <textarea
+                      rows="2"
+                      placeholder="Contenido de la guía extra (opcional)..."
+                      value={productForm.customGuideText}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, customGuideText: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                    />
+                  )}
+                </div>
               </div>
 
               <div>
@@ -2387,9 +2658,7 @@ export default function AdminPage({
               <input
                 type="text"
                 value={settingsForm.sub_slogan}
-                onChange={(e) =>
-                  setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })
-                }
+                onChange={(e) => setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
