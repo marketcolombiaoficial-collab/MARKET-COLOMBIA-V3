@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
+import SellerProfileModal from '../components/SellerProfileModal';
 
 function getYoutubeEmbedUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -64,6 +65,7 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [selectedVariant, setSelectedVariant] = useState('');
   const [reviews, setReviews] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
+  const [openSellerModal, setOpenSellerModal] = useState(false);
 
   const [isFavorite, setIsFavorite] = useState(false);
   const [togglingFav, setTogglingFav] = useState(false);
@@ -91,6 +93,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     setSelectedImageIdx(0);
     setConfirmedOrder(null);
     setCheckoutOpen(false);
+    setOpenSellerModal(false);
     setQuantity(1);
     if (product?.variants && product.variants.length > 0) {
       setSelectedVariant(product.variants[0]);
@@ -462,10 +465,19 @@ export default function ProductDetailPage({ products, categories, user }) {
         <div className="lg:col-span-5 flex flex-col justify-between space-y-6">
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-800 font-semibold px-3 py-1 rounded-full">
-                <Store className="w-3.5 h-3.5 text-[#123B5D]" />
-                Vendido por: {product.seller_name || 'Market Colombia Oficial'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-800 font-semibold px-3 py-1 rounded-full">
+                  <Store className="w-3.5 h-3.5 text-[#123B5D]" />
+                  Vendido por: {product.seller_name || 'Market Colombia Oficial'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenSellerModal(true)}
+                  className="text-xs font-extrabold text-[#123B5D] underline hover:text-[#0C2942]"
+                >
+                  Ver perfil
+                </button>
+              </div>
 
               {isInStock ? (
                 <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
@@ -984,6 +996,15 @@ export default function ProductDetailPage({ products, categories, user }) {
           </div>
         )}
       </section>
+
+      {openSellerModal && (
+        <SellerProfileModal
+          sellerId={product?.seller_id}
+          sellerName={product?.seller_name || 'Market Colombia Oficial'}
+          products={products || []}
+          onClose={() => setOpenSellerModal(false)}
+        />
+      )}
     </div>
   );
 }
