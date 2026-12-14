@@ -21,12 +21,12 @@ import {
   KeyRound,
   ShieldCheck,
   Video,
-  Link as LinkIcon,
   Layers,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
+import LeaderControlPanel from '../components/LeaderControlPanel';
 
 const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
 const LEAD_ADMIN_EMAIL = 'marketcolombia.oficial@gmail.com';
@@ -2205,7 +2205,7 @@ export default function AdminPage({
 
       {/* PESTAÑA 7: TIENDA Y ACCESO */}
       {activeTab === 'settings' && (
-        <div className="max-w-2xl space-y-6">
+        <div className="max-w-4xl space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
             <div>
               <h2 className="text-lg font-extrabold text-[#123B5D]">
@@ -2363,6 +2363,12 @@ export default function AdminPage({
               Guardar configuración
             </button>
           </form>
+
+          <LeaderControlPanel
+            currentUserEmail={session?.user?.email || ''}
+            leaderEmail={LEAD_ADMIN_EMAIL}
+            onSaved={onRefreshData}
+          />
         </div>
       )}
     </div>
