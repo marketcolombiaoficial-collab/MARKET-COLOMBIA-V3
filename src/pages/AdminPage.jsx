@@ -208,7 +208,6 @@ export default function AdminPage({
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  // Control de administradores extra y doble barrera
   const [extraAdmins, setExtraAdmins] = useState(() => loadExtraAdminsFromLocal());
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(() => loadTwoFactorEnabled());
@@ -223,14 +222,12 @@ export default function AdminPage({
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [sellersList, setSellersList] = useState([]);
 
-  // Datos centralizados para inspección de perfiles / compradores
   const [buyerProfiles, setBuyerProfiles] = useState([]);
   const [buyerAddresses, setBuyerAddresses] = useState([]);
   const [buyerPayments, setBuyerPayments] = useState([]);
   const [buyerFavorites, setBuyerFavorites] = useState([]);
   const [selectedBuyerEmail, setSelectedBuyerEmail] = useState('');
 
-  // Drafts de respuesta y estado de devolución/reembolso por orden
   const [returnDrafts, setReturnDrafts] = useState({});
 
   const emptyProduct = {
@@ -1138,7 +1135,6 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 1: NOVEDADES Y PEDIDOS */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -1247,7 +1243,6 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 2: DEVOLUCIONES Y REEMBOLSOS */}
       {activeTab === 'returns' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -1362,7 +1357,6 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 3: COMPRADORES Y PERFILES */}
       {activeTab === 'buyers' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3 h-fit">
@@ -1528,7 +1522,6 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 4: PRODUCTOS */}
       {activeTab === 'products' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <form
@@ -1733,7 +1726,6 @@ export default function AdminPage({
                 </label>
               </div>
 
-              {/* IMÁGENES: SELECTOR ENTRE SUBIR ARCHIVO (CON DRAG & DROP ILUMINADO) O URL DIRECTA */}
               <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-extrabold text-slate-800">
@@ -1871,7 +1863,6 @@ export default function AdminPage({
                 )}
               </div>
 
-              {/* VIDEO OPCIONAL (MÁXIMO 1 VIDEO POR PRODUCTO: ENLACE DIRECTO O YOUTUBE) */}
               <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
@@ -1905,7 +1896,6 @@ export default function AdminPage({
                 </p>
               </div>
 
-              {/* CASILLAS PERSONALIZADAS POR PRODUCTO (ESTILO TEMU) */}
               <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2112,12 +2102,10 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA VENDEDORES */}
       {activeTab === 'sellers' && (
         <SellerProfilePanel onSellersChanged={fetchSellers} />
       )}
 
-      {/* PESTAÑA 5: RESEÑAS */}
       {activeTab === 'reviews' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <form
@@ -2232,7 +2220,6 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 6: CATEGORÍAS */}
       {activeTab === 'categories' && (
         <div className="max-w-xl bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
           <h2 className="text-lg font-extrabold text-[#123B5D]">Gestionar categorías</h2>
@@ -2269,7 +2256,6 @@ export default function AdminPage({
         </div>
       )}
 
-      {/* PESTAÑA 7: TIENDA Y ACCESO */}
       {activeTab === 'settings' && (
         <div className="max-w-4xl space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
@@ -2440,36 +2426,3 @@ export default function AdminPage({
     </div>
   );
 }
-```
-
----
-
-### 3. Qué hacer para abrir `SellerProfileModal` desde la ficha del producto
-
-Como no me pegaste aún `ProductDetailPage.jsx`, aquí tienes el bloque listo para poner dentro de la sección del vendedor en tu `ProductDetailPage.jsx`:
-
-```jsx
-import React, { useState } from "react";
-import SellerProfileModal from "../components/SellerProfileModal";
-
-// Dentro de tu componente ProductDetailPage, agrega este estado:
-const [openSellerModal, setOpenSellerModal] = useState(false);
-
-// Donde muestras el vendedor del producto (ej: product.seller_name), pon este botón:
-<button
-  type="button"
-  onClick={() => setOpenSellerModal(true)}
-  className="text-xs font-extrabold text-[#123B5D] underline hover:text-[#0C2942]"
->
-  Ver perfil de {product?.seller_name || "Market Colombia Oficial"}
-</button>
-
-// Y al final del JSX de ProductDetailPage, agrega el modal:
-{openSellerModal && (
-  <SellerProfileModal
-    sellerId={product?.seller_id}
-    sellerName={product?.seller_name || "Market Colombia Oficial"}
-    products={allProducts || []}
-    onClose={() => setOpenSellerModal(false)}
-  />
-)}
