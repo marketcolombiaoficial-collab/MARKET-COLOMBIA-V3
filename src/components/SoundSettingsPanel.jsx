@@ -45,7 +45,6 @@ export default function SoundSettingsPanel({ compact = false }) {
       const duration = await validateAudioDuration(file, MAX_SOUND_DURATION_SEC);
       let finalSource = await readFileAsDataUrl(file);
 
-      // Si existe bucket en Supabase Storage, intentamos subir para tener URL persistente
       try {
         const ext = file.name.split('.').pop() || 'mp3';
         const path = `sounds/${kind}-${Date.now()}.${ext}`;
@@ -99,7 +98,7 @@ export default function SoundSettingsPanel({ compact = false }) {
             <Volume2 className="w-4 h-4" /> Sonidos interactivos (máx. {MAX_SOUND_DURATION_SEC} s)
           </h3>
           <p className="text-xs text-slate-500">
-            Usa los sonidos por defecto o adjunta tus propios archivos de hasta{' '}
+            Solo administración: usa los sonidos por defecto o adjunta tus propios archivos de hasta{' '}
             {MAX_SOUND_DURATION_SEC} segundos.
           </p>
         </div>
