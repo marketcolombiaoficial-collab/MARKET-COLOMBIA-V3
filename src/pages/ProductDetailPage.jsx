@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Star,
@@ -150,7 +150,7 @@ function normalizeEnabledGuides(product) {
         if (g && typeof g === 'object') {
           const title = String(g.title || g.name || g.label || '').trim();
           const content = String(g.content || g.description || g.note || '').trim();
-          return title ? { title, content } : null;
+          return title || content ? { title: title || 'Guía', content } : null;
         }
         return null;
       })
@@ -180,31 +180,29 @@ function GuideIcon({ title }) {
 
 function parseReviewAttachments(rev) {
   const raw = rev?.attachments;
-  if (Array.isArray(raw)) {
-    return raw
-      .map((item) => {
-        if (typeof item === 'string') {
-          const url = item.trim();
-          if (!url) return null;
-          const isImg = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
-          return {
-            type: isImg ? 'image' : 'link',
-            name: isImg ? 'Foto' : 'Enlace',
-            url,
-          };
-        }
-        if (item && typeof item === 'object' && item.url) {
-          return {
-            type: item.type || 'image',
-            name: item.name || 'Adjunto',
-            url: item.url,
-          };
-        }
-        return null;
-      })
-      .filter(Boolean);
-  }
-  return [];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => {
+      if (typeof item === 'string') {
+        const url = item.trim();
+        if (!url) return null;
+        const isImg = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
+        return {
+          type: isImg ? 'image' : 'link',
+          name: isImg ? 'Foto' : 'Enlace',
+          url,
+        };
+      }
+      if (item && typeof item === 'object' && item.url) {
+        return {
+          type: item.type || 'image',
+          name: item.name || 'Adjunto',
+          url: item.url,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
 }
 
 export default function ProductDetailPage({ products, categories, user }) {
@@ -219,6 +217,8 @@ export default function ProductDetailPage({ products, categories, user }) {
 
   const [reviews, setReviews] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
+  const [hasVerifiedPurchase, setHasVerifiedPurchase] = useState(false);
+  const [showReviewForm, setShowReviewForm] = useState(false);
   const [newReviewComment, setNewReviewComment] = useState('');
   const [newReviewRating, setNewReviewRating] = useState(5);
   const [newReviewBadge, setNewReviewBadge] = useState('Compra verificada');
@@ -259,6 +259,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     setOpenSellerModal(false);
     setQuantity(1);
     setReviewMsg('');
+    setShowReviewForm(false);
 
     const imagesList =
       product?.images && product.images.length > 0
@@ -311,11 +312,13 @@ export default function ProductDetailPage({ products, categories, user }) {
           setIsFavorite(false);
           setSavedAddresses([]);
           setSavedPayments([]);
+          setHasVerifiedPurchase(false);
+          setShowReviewForm(false);
         }
         return;
       }
 
-      const [favRes, addrRes, payRes] = await Promise.all([
+      const [favRes, addrRes, payRes, ordRes] = await Promise.all([
         product?.id
           ? supabase
               .from('buyer_favorites')
@@ -336,9 +339,27 @@ export default function ProductDetailPage({ products, categories, user }) {
           .ilike('buyer_email', user.email)
           .order('is_default', { ascending: false })
           .order('created_at', { ascending: false }),
+        product?.id
+          ? supabase
+              .from('orders')
+              .select('id, return_status')
+              .ilike('buyer_email', user.email)
+              .eq('product_id', product.id)
+          : Promise.resolve({ data: [] }),
       ]);
 
       if (!active) return;
+
+      const userOrdersForProduct = ordRes.data || [];
+      const boughtThisProduct = userOrdersForProduct.length > 0;
+      const hadReturn = userOrdersForProduct.some((o) => Boolean(o.return_status));
+
+      setHasVerifiedPurchase(boughtThisProduct);
+      if (boughtThisProduct) {
+        setNewReviewBadge(
+          hadReturn ? 'Compra verificada · Devolución' : 'Compra verificada'
+        );
+      }
 
       setIsFavorite(Boolean(favRes.data));
       const addrs = addrRes.data || [];
@@ -478,6 +499,12 @@ export default function ProductDetailPage({ products, categories, user }) {
       setReviewMsg('Inicia sesión para publicar tu reseña.');
       return;
     }
+    if (!hasVerifiedPurchase) {
+      setReviewMsg(
+        'La reseña de compra verificada se habilita automáticamente al comprar este producto con tu cuenta.'
+      );
+      return;
+    }
     if (!newReviewComment.trim()) {
       setReviewMsg('Escribe un comentario para tu reseña.');
       return;
@@ -519,7 +546,8 @@ export default function ProductDetailPage({ products, categories, user }) {
     setNewReviewComment('');
     setNewReviewRating(5);
     setBuyerPhotoAttachments([]);
-    setReviewMsg('Reseña publicada.');
+    setShowReviewForm(false);
+    setReviewMsg('¡Reseña publicada con éxito!');
     await loadReviews();
   };
 
@@ -642,6 +670,9 @@ export default function ProductDetailPage({ products, categories, user }) {
     setConfirmedOrder(payload);
     setCheckoutOpen(false);
     setCardReference('');
+    setHasVerifiedPurchase(true);
+    setNewReviewBadge('Compra verificada');
+    setShowReviewForm(true);
   };
 
   return (
@@ -688,11 +719,12 @@ export default function ProductDetailPage({ products, categories, user }) {
                 se ha confirmado
               </h2>
               <p className="text-sm text-slate-700 mt-1">
-                Puedes hacer seguimiento en tiempo real desde{' '}
+                Puedes hacer seguimiento desde{' '}
                 <Link to="/perfil" className="font-bold text-[#123B5D] underline">
                   Mi Perfil → Mis pedidos
-                </Link>
-                .
+                </Link>{' '}
+                o dejar tu reseña de <strong>Compra verificada</strong> más abajo en esta misma
+                página.
               </p>
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-4 rounded-xl border border-emerald-200 text-xs sm:text-sm">
@@ -849,7 +881,8 @@ export default function ProductDetailPage({ products, categories, user }) {
                 <div className="flex flex-wrap gap-2">
                   {variantEntries.map((entry) => {
                     const isSelected = selectedVariant === entry.label;
-                    const previewThumb = entry.imageUrl || (entry.imageIdx >= 0 ? images[entry.imageIdx] : '');
+                    const previewThumb =
+                      entry.imageUrl || (entry.imageIdx >= 0 ? images[entry.imageIdx] : '');
                     return (
                       <button
                         key={entry.label}
@@ -1245,114 +1278,120 @@ export default function ProductDetailPage({ products, categories, user }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200">
-            <span className="text-2xl font-black text-[#123B5D]">{ratingValue}</span>
-            <div>
-              <div className="flex items-center gap-0.5">
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Star
-                    key={s}
-                    className={`w-4 h-4 ${
-                      s <= Math.round(Number(ratingValue))
-                        ? 'fill-amber-400 text-amber-400'
-                        : 'text-slate-300'
-                    }`}
-                  />
-                ))}
+          <div className="flex flex-wrap items-center gap-3">
+            {hasVerifiedPurchase && (
+              <button
+                type="button"
+                onClick={() => setShowReviewForm((prev) => !prev)}
+                className="px-4 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-extrabold"
+              >
+                {showReviewForm ? 'Ocultar reseña' : 'Escribir reseña de compra'}
+              </button>
+            )}
+
+            <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200">
+              <span className="text-2xl font-black text-[#123B5D]">{ratingValue}</span>
+              <div>
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star
+                      key={s}
+                      className={`w-4 h-4 ${
+                        s <= Math.round(Number(ratingValue))
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-slate-300'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  {reviews.length} {reviews.length === 1 ? 'reseña' : 'reseñas'}
+                </span>
               </div>
-              <span className="text-[11px] text-slate-500">
-                {reviews.length} {reviews.length === 1 ? 'reseña' : 'reseñas'}
-              </span>
             </div>
           </div>
         </div>
 
-        <form
-          onSubmit={handleCreateBuyerReview}
-          className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-[#123B5D]">
-              Escribir una reseña
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={newReviewBadge}
-                onChange={(e) => setNewReviewBadge(e.target.value)}
-                className="rounded-xl border border-slate-300 px-2.5 py-1 text-xs font-bold bg-white"
-              >
-                <option value="Compra verificada">Compra verificada</option>
-                <option value="Compra verificada · Devolución">Compra verificada · Devolución</option>
-              </select>
-              <select
-                value={newReviewRating}
-                onChange={(e) => setNewReviewRating(e.target.value)}
-                className="rounded-xl border border-slate-300 px-2.5 py-1 text-xs font-bold bg-white"
-              >
-                {[5, 4, 3, 2, 1].map((n) => (
-                  <option key={n} value={n}>
-                    {n} ★
-                  </option>
-                ))}
-              </select>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-[#123B5D] cursor-pointer">
-                <Camera className="w-3.5 h-3.5" />
-                <span>{uploadingReviewPhoto ? 'Subiendo...' : 'Fotos'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleBuyerPhotoSelect}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          <textarea
-            rows="2"
-            placeholder="Cuéntanos cómo te fue con este producto..."
-            value={newReviewComment}
-            onChange={(e) => setNewReviewComment(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm bg-white"
-          />
-
-          {buyerPhotoAttachments.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {buyerPhotoAttachments.map((att, idx) => (
-                <div
-                  key={idx}
-                  className="relative w-14 h-14 rounded-lg overflow-hidden border bg-white"
+        {showReviewForm && (
+          <form
+            onSubmit={handleCreateBuyerReview}
+            className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#123B5D]">
+                Tu reseña ({newReviewBadge})
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={newReviewRating}
+                  onChange={(e) => setNewReviewRating(e.target.value)}
+                  className="rounded-xl border border-slate-300 px-2.5 py-1 text-xs font-bold bg-white"
                 >
-                  <img src={att.url} alt="" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setBuyerPhotoAttachments((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    className="absolute top-0 right-0 bg-red-600 text-white text-[10px] px-1"
-                  >
-                    X
-                  </button>
-                </div>
-              ))}
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {n} ★
+                    </option>
+                  ))}
+                </select>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-[#123B5D] cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{uploadingReviewPhoto ? 'Subiendo...' : 'Fotos'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleBuyerPhotoSelect}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
-          )}
 
-          {reviewMsg && (
-            <p className="text-xs font-bold text-[#123B5D]">{reviewMsg}</p>
-          )}
+            <textarea
+              rows="2"
+              placeholder="Cuéntanos cómo te fue con este producto..."
+              value={newReviewComment}
+              onChange={(e) => setNewReviewComment(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm bg-white"
+            />
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={submittingReview}
-              className="px-4 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-extrabold"
-            >
-              {submittingReview ? 'Publicando...' : 'Publicar reseña'}
-            </button>
-          </div>
-        </form>
+            {buyerPhotoAttachments.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {buyerPhotoAttachments.map((att, idx) => (
+                  <div
+                    key={idx}
+                    className="relative w-14 h-14 rounded-lg overflow-hidden border bg-white"
+                  >
+                    <img src={att.url} alt="" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBuyerPhotoAttachments((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="absolute top-0 right-0 bg-red-600 text-white text-[10px] px-1"
+                    >
+                      X
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={submittingReview}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+              >
+                {submittingReview ? 'Publicando...' : 'Publicar reseña'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {reviewMsg && (
+          <p className="text-xs font-bold text-[#123B5D]">{reviewMsg}</p>
+        )}
 
         {loadingReviews ? (
           <p className="text-sm text-slate-500 py-4">Cargando reseñas...</p>
