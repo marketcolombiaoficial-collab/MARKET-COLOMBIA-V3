@@ -27,6 +27,7 @@ import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
 import LeaderControlPanel from '../components/LeaderControlPanel';
+import SellerProfilePanel from '../components/SellerProfilePanel';
 
 const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
 const LEAD_ADMIN_EMAIL = 'marketcolombia.oficial@gmail.com';
@@ -220,6 +221,7 @@ export default function AdminPage({
   const [activeTab, setActiveTab] = useState('orders');
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [sellersList, setSellersList] = useState([]);
 
   // Datos centralizados para inspección de perfiles / compradores
   const [buyerProfiles, setBuyerProfiles] = useState([]);
@@ -239,10 +241,11 @@ export default function AdminPage({
     status: 'published',
     is_available: true,
     stock_quantity: 10,
+    seller_id: '',
     seller_name: 'Market Colombia Oficial',
     shipping_type: 'Envío Col',
     rating_override: 5.0,
-    imageMode: 'upload', // 'upload' | 'url'
+    imageMode: 'upload',
     images: [],
     imageUrlsText: '',
     video_url: '',
@@ -287,6 +290,26 @@ export default function AdminPage({
   const isAuthorizedAdmin =
     Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
+
+  const fetchSellers = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('sellers')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (!error && Array.isArray(data)) {
+      setSellersList(data);
+      const defaultSeller =
+        data.find((s) => s.name === 'Market Colombia Oficial') || data[0];
+      if (defaultSeller) {
+        setProductForm((prev) => ({
+          ...prev,
+          seller_id: prev.seller_id || defaultSeller.id,
+          seller_name: prev.seller_id ? prev.seller_name : defaultSeller.name,
+        }));
+      }
+    }
+  }, []);
 
   const saveLocalAdmins = useCallback((list) => {
     try {
@@ -398,8 +421,9 @@ export default function AdminPage({
   useEffect(() => {
     if (isPanelUnlocked) {
       fetchOrdersAndProfiles();
+      fetchSellers();
     }
-  }, [isPanelUnlocked, fetchOrdersAndProfiles]);
+  }, [isPanelUnlocked, fetchOrdersAndProfiles, fetchSellers]);
 
   useEffect(() => {
     if (products.length > 0 && !reviewProductId) {
@@ -618,6 +642,9 @@ export default function AdminPage({
     }));
   };
 
+  const getDefaultSeller = () =>
+    sellersList.find((s) => s.name === 'Market Colombia Oficial') || sellersList[0] || null;
+
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     setFeedbackMsg('');
@@ -643,6 +670,15 @@ export default function AdminPage({
 
     const cleanedCustomSpecs = sanitizeCustomSpecs(productForm.customSpecs);
     const cleanVideoUrl = (productForm.video_url || '').trim();
+    const fallbackSeller = getDefaultSeller();
+    const chosenSeller =
+      sellersList.find((s) => s.id === productForm.seller_id) ||
+      sellersList.find(
+        (s) =>
+          (s.name || '').trim().toLowerCase() ===
+          (productForm.seller_name || '').trim().toLowerCase()
+      ) ||
+      fallbackSeller;
 
     const uniqueSlug =
       slugify(productForm.title || 'producto-market-colombia') +
@@ -656,7 +692,11 @@ export default function AdminPage({
       status: productForm.status,
       is_available: Boolean(productForm.is_available),
       stock_quantity: Number(productForm.stock_quantity) || 0,
-      seller_name: (productForm.seller_name || '').trim() || 'Market Colombia Oficial',
+      seller_id: chosenSeller?.id || productForm.seller_id || null,
+      seller_name:
+        chosenSeller?.name ||
+        (productForm.seller_name || '').trim() ||
+        'Market Colombia Oficial',
       shipping_type: productForm.shipping_type,
       rating_override: Number(productForm.rating_override) || 5.0,
       images: finalImages,
@@ -694,7 +734,12 @@ export default function AdminPage({
     setFeedbackMsg(
       productForm.id ? 'Producto actualizado correctamente.' : 'Producto publicado con éxito.'
     );
-    setProductForm(emptyProduct);
+    const def = getDefaultSeller();
+    setProductForm({
+      ...emptyProduct,
+      seller_id: def?.id || '',
+      seller_name: def?.name || 'Market Colombia Oficial',
+    });
     onRefreshData();
   };
 
@@ -709,6 +754,7 @@ export default function AdminPage({
       status: prod.status || 'published',
       is_available: prod.is_available ?? true,
       stock_quantity: prod.stock_quantity ?? 10,
+      seller_id: prod.seller_id || '',
       seller_name: prod.seller_name || 'Market Colombia Oficial',
       shipping_type: prod.shipping_type || 'Envío Col',
       rating_override: prod.rating_override ?? 5.0,
@@ -733,6 +779,7 @@ export default function AdminPage({
   const handleDuplicateAsOtherSeller = (prod) => {
     const imgs = prod.images || [];
     const hasUploadedInStorage = imgs.some((u) => u.includes('/storage/v1/object/public/'));
+    const def = getDefaultSeller();
     setProductForm({
       id: null,
       title: prod.title || '',
@@ -741,7 +788,8 @@ export default function AdminPage({
       status: 'published',
       is_available: prod.is_available ?? true,
       stock_quantity: prod.stock_quantity ?? 10,
-      seller_name: '',
+      seller_id: def?.id || '',
+      seller_name: def?.name || 'Market Colombia Oficial',
       shipping_type: prod.shipping_type || 'Envío Col',
       rating_override: prod.rating_override ?? 5.0,
       imageMode: hasUploadedInStorage || imgs.length === 0 ? 'upload' : 'url',
@@ -760,7 +808,7 @@ export default function AdminPage({
       show_public_stats: prod.show_public_stats ?? true,
     });
     setFeedbackMsg(
-      'Producto duplicado en el formulario: cambia el nombre del vendedor y el precio, y guarda.'
+      'Producto duplicado en el formulario: selecciona el vendedor y el precio, y guarda.'
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1057,6 +1105,7 @@ export default function AdminPage({
             icon: Users,
           },
           { id: 'products', label: `Productos (${products.length})`, icon: Package },
+          { id: 'sellers', label: `Vendedores (${sellersList.length})`, icon: Store },
           { id: 'reviews', label: 'Reseñas', icon: MessageSquarePlus },
           { id: 'categories', label: 'Categorías', icon: FolderTree },
           { id: 'settings', label: 'Tienda y Acceso', icon: Settings },
@@ -1517,18 +1566,30 @@ export default function AdminPage({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nombre del vendedor *
+                  Vendedor asignado *
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Market Colombia Oficial"
-                  value={productForm.seller_name}
-                  onChange={(e) =>
-                    setProductForm({ ...productForm, seller_name: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
+                <select
+                  value={productForm.seller_id}
+                  onChange={(e) => {
+                    const chosen = sellersList.find((s) => s.id === e.target.value);
+                    setProductForm({
+                      ...productForm,
+                      seller_id: e.target.value,
+                      seller_name: chosen?.name || productForm.seller_name,
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                >
+                  {sellersList.length === 0 ? (
+                    <option value="">Market Colombia Oficial</option>
+                  ) : (
+                    sellersList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({Number(s.rating_stars ?? 5).toFixed(1)} ★)
+                      </option>
+                    ))
+                  )}
+                </select>
               </div>
 
               <div>
@@ -2051,6 +2112,11 @@ export default function AdminPage({
         </div>
       )}
 
+      {/* PESTAÑA VENDEDORES */}
+      {activeTab === 'sellers' && (
+        <SellerProfilePanel onSellersChanged={fetchSellers} />
+      )}
+
       {/* PESTAÑA 5: RESEÑAS */}
       {activeTab === 'reviews' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -2374,3 +2440,36 @@ export default function AdminPage({
     </div>
   );
 }
+```
+
+---
+
+### 3. Qué hacer para abrir `SellerProfileModal` desde la ficha del producto
+
+Como no me pegaste aún `ProductDetailPage.jsx`, aquí tienes el bloque listo para poner dentro de la sección del vendedor en tu `ProductDetailPage.jsx`:
+
+```jsx
+import React, { useState } from "react";
+import SellerProfileModal from "../components/SellerProfileModal";
+
+// Dentro de tu componente ProductDetailPage, agrega este estado:
+const [openSellerModal, setOpenSellerModal] = useState(false);
+
+// Donde muestras el vendedor del producto (ej: product.seller_name), pon este botón:
+<button
+  type="button"
+  onClick={() => setOpenSellerModal(true)}
+  className="text-xs font-extrabold text-[#123B5D] underline hover:text-[#0C2942]"
+>
+  Ver perfil de {product?.seller_name || "Market Colombia Oficial"}
+</button>
+
+// Y al final del JSX de ProductDetailPage, agrega el modal:
+{openSellerModal && (
+  <SellerProfileModal
+    sellerId={product?.seller_id}
+    sellerName={product?.seller_name || "Market Colombia Oficial"}
+    products={allProducts || []}
+    onClose={() => setOpenSellerModal(false)}
+  />
+)}
