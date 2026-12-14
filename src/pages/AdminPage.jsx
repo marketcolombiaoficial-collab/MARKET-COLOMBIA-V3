@@ -23,6 +23,11 @@ import {
   Video,
   Layers,
   BookOpen,
+  Camera,
+  Paperclip,
+  Link2,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -193,6 +198,33 @@ function extractProductGuides(prod) {
   }
 
   return [];
+}
+
+function parseReviewAttachments(rev) {
+  const raw = rev?.attachments;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => {
+      if (typeof item === 'string') {
+        const url = item.trim();
+        if (!url) return null;
+        const isImg = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
+        return {
+          type: isImg ? 'image' : 'link',
+          name: isImg ? 'Foto' : 'Enlace',
+          url,
+        };
+      }
+      if (item && typeof item === 'object' && item.url) {
+        return {
+          type: item.type || 'file',
+          name: item.name || 'Adjunto',
+          url: item.url,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
 }
 
 function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
@@ -376,8 +408,12 @@ export default function AdminPage({
   const [productReviewsList, setProductReviewsList] = useState([]);
   const [reviewAuthor, setReviewAuthor] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
+  const [reviewBadge, setReviewBadge] = useState('Compra verificada');
   const [reviewComment, setReviewComment] = useState('');
   const [reviewDate, setReviewDate] = useState(new Date().toISOString().split('T')[0]);
+  const [reviewAttachments, setReviewAttachments] = useState([]);
+  const [reviewExtraLink, setReviewExtraLink] = useState('');
+  const [uploadingReviewFiles, setUploadingReviewFiles] = useState(false);
 
   const [settingsForm, setSettingsForm] = useState({
     store_name: 'Market Colombia',
@@ -1086,20 +1122,74 @@ export default function AdminPage({
     onRefreshData();
   };
 
+  const handleAdminReviewUpload = async (e, onlyPhotos = false) => {
+    const files = Array.from(e.target.files || []).filter((f) =>
+      onlyPhotos ? f.type.startsWith('image/') : true
+    );
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    setUploadingReviewFiles(true);
+    const uploaded = [];
+    for (const file of files) {
+      const ext = file.name.split('.').pop();
+      const path = `reviews/admin-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const { error } = await supabase.storage.from('market-images').upload(path, file);
+      if (!error) {
+        const { data: pub } = supabase.storage.from('market-images').getPublicUrl(path);
+        if (pub?.publicUrl) {
+          uploaded.push({
+            type: file.type.startsWith('image/') ? 'image' : 'file',
+            name: file.name,
+            url: pub.publicUrl,
+          });
+        }
+      }
+    }
+    setReviewAttachments((prev) => [...prev, ...uploaded]);
+    setUploadingReviewFiles(false);
+  };
+
+  const handleAddAdminReviewLink = () => {
+    const cleanUrl = (reviewExtraLink || '').trim();
+    if (!cleanUrl) return;
+    setReviewAttachments((prev) => [
+      ...prev,
+      { type: 'link', name: cleanUrl, url: cleanUrl },
+    ]);
+    setReviewExtraLink('');
+  };
+
   const handleAddReview = async (e) => {
     e.preventDefault();
     if (!reviewProductId || !reviewAuthor.trim() || !reviewComment.trim()) return;
-    await supabase.from('product_reviews').insert([
+
+    const baseRow = {
+      product_id: reviewProductId,
+      author_name: reviewAuthor.trim(),
+      rating: Number(reviewRating),
+      comment: reviewComment.trim(),
+      review_date: reviewDate,
+    };
+
+    const { error } = await supabase.from('product_reviews').insert([
       {
-        product_id: reviewProductId,
-        author_name: reviewAuthor.trim(),
-        rating: Number(reviewRating),
-        comment: reviewComment.trim(),
-        review_date: reviewDate,
+        ...baseRow,
+        badge_label: reviewBadge,
+        attachments: reviewAttachments,
       },
     ]);
+
+    if (error) {
+      await supabase.from('product_reviews').insert([baseRow]);
+    }
+
     setReviewAuthor('');
     setReviewComment('');
+    setReviewAttachments([]);
+    setReviewExtraLink('');
+    setReviewBadge('Compra verificada');
+
     const { data } = await supabase
       .from('product_reviews')
       .select('*')
@@ -2528,7 +2618,7 @@ export default function AdminPage({
             className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
           >
             <h2 className="text-lg font-extrabold text-[#123B5D]">
-              Agregar reseña de comprador
+              Agregar y moderar reseñas
             </h2>
 
             <div>
@@ -2546,7 +2636,7 @@ export default function AdminPage({
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Nombre del comprador *
@@ -2577,6 +2667,20 @@ export default function AdminPage({
                   ))}
                 </select>
               </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Etiqueta</label>
+                <select
+                  value={reviewBadge}
+                  onChange={(e) => setReviewBadge(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="Compra verificada">Compra verificada</option>
+                  <option value="Compra verificada · Devolución">
+                    Compra verificada · Devolución
+                  </option>
+                </select>
+              </div>
             </div>
 
             <div>
@@ -2600,6 +2704,72 @@ export default function AdminPage({
               />
             </div>
 
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-[#123B5D] cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{uploadingReviewFiles ? 'Subiendo...' : 'Fotos'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(e) => handleAdminReviewUpload(e, true)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-slate-700 cursor-pointer">
+                  <Paperclip className="w-3.5 h-3.5" />
+                  <span>Otros archivos</span>
+                  <input
+                    type="file"
+                    multiple
+                    onChange={(e) => handleAdminReviewUpload(e, false)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  placeholder="Agregar enlace de referencia (opcional)"
+                  value={reviewExtraLink}
+                  onChange={(e) => setReviewExtraLink(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddAdminReviewLink}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-xs font-bold text-slate-800"
+                >
+                  <Link2 className="w-3.5 h-3.5" /> Añadir
+                </button>
+              </div>
+
+              {reviewAttachments.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {reviewAttachments.map((att, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-slate-200 px-2.5 py-1 rounded-lg"
+                    >
+                      <span className="truncate max-w-[160px]">{att.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReviewAttachments((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-[#D94F4F] font-bold"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               type="submit"
               className="w-full py-3 rounded-xl bg-[#123B5D] text-white font-extrabold text-sm"
@@ -2612,25 +2782,72 @@ export default function AdminPage({
             <h2 className="text-lg font-extrabold text-slate-900">
               Reseñas de este producto ({productReviewsList.length})
             </h2>
-            {productReviewsList.map((r) => (
-              <div
-                key={r.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 flex items-start justify-between gap-3"
-              >
-                <div>
-                  <p className="font-bold text-sm text-slate-900">
-                    {r.author_name} · {r.rating} ★ ({r.review_date})
-                  </p>
-                  <p className="text-xs text-slate-600 mt-1">{r.comment}</p>
-                </div>
-                <button
-                  onClick={() => handleDeleteReview(r.id)}
-                  className="p-1.5 rounded-lg bg-red-50 text-[#D94F4F]"
+            {productReviewsList.map((r) => {
+              const atts = parseReviewAttachments(r);
+              return (
+                <div
+                  key={r.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 flex items-start justify-between gap-3"
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold text-sm text-slate-900">
+                        {r.author_name} · {r.rating} ★ ({r.review_date})
+                      </p>
+                      {r.badge_label && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          {r.badge_label}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600">{r.comment}</p>
+                    {atts.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {atts.map((att, idx) =>
+                          att.type === 'image' ? (
+                            <a
+                              key={idx}
+                              href={att.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="w-12 h-12 rounded-lg overflow-hidden border bg-slate-50"
+                            >
+                              <img
+                                src={att.url}
+                                alt={att.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <a
+                              key={idx}
+                              href={att.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#123B5D] bg-slate-100 px-2 py-1 rounded-lg"
+                            >
+                              {att.type === 'link' ? (
+                                <ExternalLink className="w-3 h-3" />
+                              ) : (
+                                <FileText className="w-3 h-3" />
+                              )}
+                              <span className="truncate max-w-[140px]">{att.name}</span>
+                            </a>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => handleDeleteReview(r.id)}
+                    title="Eliminar reseña"
+                    className="p-1.5 rounded-lg bg-red-50 text-[#D94F4F] shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
