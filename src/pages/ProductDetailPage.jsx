@@ -18,6 +18,9 @@ import {
   RotateCcw,
   HelpCircle,
   Video,
+  Ruler,
+  Zap,
+  BookOpen,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
@@ -57,12 +60,133 @@ function isDirectVideoUrl(rawUrl) {
   );
 }
 
+// Soporta tanto arreglos de strings en product.variants como objetos opcionales
+// (por ejemplo { label: 'Negro', image_url: 'https://...' }) sin romper productos actuales.
+function normalizeVariantEntries(rawVariants, rawModelImages, imagesList) {
+  const modelImageMap =
+    rawModelImages && typeof rawModelImages === 'object' && !Array.isArray(rawModelImages)
+      ? rawModelImages
+      : {};
+
+  if (!Array.isArray(rawVariants) || rawVariants.length === 0) {
+    return [];
+  }
+
+  return rawVariants
+    .map((entry, idx) => {
+      if (typeof entry === 'string') {
+        const label = entry.trim();
+        if (!label) return null;
+        const mappedImg = modelImageMap[label] || modelImageMap[String(idx)] || '';
+        const foundIdx = mappedImg ? imagesList.findIndex((u) => u === mappedImg) : -1;
+        return {
+          label,
+          imageUrl: mappedImg || '',
+          imageIdx: foundIdx >= 0 ? foundIdx : -1,
+        };
+      }
+
+      if (entry && typeof entry === 'object') {
+        const label = String(entry.label || entry.name || entry.value || '').trim();
+        if (!label) return null;
+        const mappedImg =
+          String(entry.image_url || entry.imageUrl || modelImageMap[label] || '').trim();
+        const foundIdx = mappedImg ? imagesList.findIndex((u) => u === mappedImg) : -1;
+        return {
+          label,
+          imageUrl: mappedImg,
+          imageIdx: foundIdx >= 0 ? foundIdx : -1,
+        };
+      }
+
+      return null;
+    })
+    .filter(Boolean);
+}
+
+function normalizeSecondaryOptions(product) {
+  const raw =
+    product?.submodels ??
+    product?.sizes ??
+    product?.secondary_variants ??
+    [];
+
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          return String(item.label || item.name || item.value || '').trim();
+        }
+        return '';
+      })
+      .filter(Boolean);
+  }
+
+  if (typeof raw === 'string') {
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+}
+
+function normalizeEnabledGuides(product) {
+  const raw =
+    product?.enabled_guides ??
+    product?.guides ??
+    [];
+
+  if (Array.isArray(raw)) {
+    return raw
+      .map((g) => {
+        if (typeof g === 'string') {
+          const title = g.trim();
+          return title ? { title, content: '' } : null;
+        }
+        if (g && typeof g === 'object') {
+          const title = String(g.title || g.name || g.label || '').trim();
+          const content = String(g.content || g.description || g.note || '').trim();
+          return title ? { title, content } : null;
+        }
+        return null;
+      })
+      .filter(Boolean);
+  }
+
+  if (raw && typeof raw === 'object') {
+    return Object.entries(raw)
+      .filter(([, enabled]) => Boolean(enabled))
+      .map(([key]) => ({
+        title: key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        content: '',
+      }));
+  }
+
+  return [];
+}
+
+function GuideIcon({ title }) {
+  const lower = (title || '').toLowerCase();
+  if (lower.includes('talla')) return <Ruler className="w-4 h-4 text-[#123B5D]" />;
+  if (lower.includes('potencia') || lower.includes('voltaje') || lower.includes('energ')) {
+    return <Zap className="w-4 h-4 text-amber-600" />;
+  }
+  return <BookOpen className="w-4 h-4 text-[#123B5D]" />;
+}
+
 export default function ProductDetailPage({ products, categories, user }) {
   const { slug } = useParams();
   const product = products.find((p) => p.slug === slug);
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
+  const [customPreviewImage, setCustomPreviewImage] = useState('');
   const [selectedVariant, setSelectedVariant] = useState('');
+  const [selectedSubmodel, setSelectedSubmodel] = useState('');
+  const [activeGuideKey, setActiveGuideKey] = useState('');
+
   const [reviews, setReviews] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [openSellerModal, setOpenSellerModal] = useState(false);
@@ -74,7 +198,6 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [savedPayments, setSavedPayments] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
 
-  // Login rápido dentro del checkout si no hay sesión
   const [quickEmail, setQuickEmail] = useState('');
   const [quickPassword, setQuickPassword] = useState('');
   const [quickAuthLoading, setQuickAuthLoading] = useState(false);
@@ -91,15 +214,38 @@ export default function ProductDetailPage({ products, categories, user }) {
 
   useEffect(() => {
     setSelectedImageIdx(0);
+    setCustomPreviewImage('');
+    setActiveGuideKey('');
     setConfirmedOrder(null);
     setCheckoutOpen(false);
     setOpenSellerModal(false);
     setQuantity(1);
-    if (product?.variants && product.variants.length > 0) {
-      setSelectedVariant(product.variants[0]);
+
+    const imagesList =
+      product?.images && product.images.length > 0
+        ? product.images
+        : ['https://placehold.co/800x800/e2e8f0/123B5D?text=Market+Colombia'];
+
+    const normalizedVariants = normalizeVariantEntries(
+      product?.variants,
+      product?.model_images,
+      imagesList
+    );
+
+    if (normalizedVariants.length > 0) {
+      const first = normalizedVariants[0];
+      setSelectedVariant(first.label);
+      if (first.imageIdx >= 0) {
+        setSelectedImageIdx(first.imageIdx);
+      } else if (first.imageUrl) {
+        setCustomPreviewImage(first.imageUrl);
+      }
     } else {
       setSelectedVariant('');
     }
+
+    const secondaryList = normalizeSecondaryOptions(product);
+    setSelectedSubmodel(secondaryList.length > 0 ? secondaryList[0] : '');
   }, [product]);
 
   useEffect(() => {
@@ -211,6 +357,17 @@ export default function ProductDetailPage({ products, categories, user }) {
       ? product.images
       : ['https://placehold.co/800x800/e2e8f0/123B5D?text=Market+Colombia'];
 
+  const variantEntries = normalizeVariantEntries(
+    product.variants,
+    product.model_images,
+    images
+  );
+  const secondaryOptions = normalizeSecondaryOptions(product);
+  const enabledGuides = normalizeEnabledGuides(product);
+
+  const mainImageSrc =
+    customPreviewImage || images[selectedImageIdx] || images[0];
+
   const category = categories.find((c) => c.id === product.category_id);
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const ratingValue = Number(product.rating_override || 5).toFixed(1);
@@ -225,6 +382,25 @@ export default function ProductDetailPage({ products, categories, user }) {
         (s) => (s?.label || '').trim() && (s?.value || '').trim()
       )
     : [];
+
+  const combinedVariantLabel = [selectedVariant, selectedSubmodel]
+    .filter(Boolean)
+    .join(' · ');
+
+  const handleSelectVariant = (entry) => {
+    setSelectedVariant(entry.label);
+    if (entry.imageIdx >= 0) {
+      setSelectedImageIdx(entry.imageIdx);
+      setCustomPreviewImage('');
+    } else if (entry.imageUrl) {
+      setCustomPreviewImage(entry.imageUrl);
+    }
+  };
+
+  const handleSelectThumbnail = (index) => {
+    setSelectedImageIdx(index);
+    setCustomPreviewImage('');
+  };
 
   const handleQuickLogin = async (e) => {
     e.preventDefault();
@@ -315,7 +491,7 @@ export default function ProductDetailPage({ products, categories, user }) {
       product_id: product.id,
       product_name: product.title,
       product_price: totalPrice,
-      selected_variant: selectedVariant || null,
+      selected_variant: combinedVariantLabel || null,
       quantity: Number(quantity),
       seller_name: product.seller_name || 'Market Colombia Oficial',
       shipping_type: product.shipping_type,
@@ -432,7 +608,7 @@ export default function ProductDetailPage({ products, categories, user }) {
         <div className="lg:col-span-7 flex flex-col gap-4">
           <div className="aspect-square w-full max-h-[520px] bg-slate-100 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center">
             <img
-              src={images[selectedImageIdx] || images[0]}
+              src={mainImageSrc}
               alt={product.title}
               className="w-full h-full object-contain"
             />
@@ -440,24 +616,27 @@ export default function ProductDetailPage({ products, categories, user }) {
 
           {images.length > 1 && (
             <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-              {images.map((imgUrl, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  onClick={() => setSelectedImageIdx(index)}
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 shrink-0 transition ${
-                    selectedImageIdx === index
-                      ? 'border-[#123B5D] ring-2 ring-[#F2C14E]'
-                      : 'border-slate-200 opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  <img
-                    src={imgUrl}
-                    alt={`Vista ${index + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              ))}
+              {images.map((imgUrl, index) => {
+                const isSelected = !customPreviewImage && selectedImageIdx === index;
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    onClick={() => handleSelectThumbnail(index)}
+                    className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 shrink-0 transition ${
+                      isSelected
+                        ? 'border-[#123B5D] ring-2 ring-[#F2C14E]'
+                        : 'border-slate-200 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`Vista ${index + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -540,28 +719,109 @@ export default function ProductDetailPage({ products, categories, user }) {
               </div>
             </div>
 
-            {product.variants && product.variants.length > 0 && (
+            {variantEntries.length > 0 && (
               <div className="pt-1">
                 <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
-                  Selecciona modelo / talla / color:{' '}
+                  Selecciona modelo / color:{' '}
                   <span className="text-[#123B5D]">{selectedVariant}</span>
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {product.variants.map((variant) => (
+                  {variantEntries.map((entry) => {
+                    const isSelected = selectedVariant === entry.label;
+                    const previewThumb = entry.imageUrl || (entry.imageIdx >= 0 ? images[entry.imageIdx] : '');
+                    return (
+                      <button
+                        key={entry.label}
+                        type="button"
+                        onClick={() => handleSelectVariant(entry)}
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border-2 transition ${
+                          isSelected
+                            ? 'border-[#123B5D] bg-[#123B5D] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+                        }`}
+                      >
+                        {previewThumb && (
+                          <img
+                            src={previewThumb}
+                            alt=""
+                            className="w-5 h-5 rounded-md object-cover shrink-0 border border-white/40"
+                          />
+                        )}
+                        <span>{entry.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {secondaryOptions.length > 0 && (
+              <div className="pt-1">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
+                  Submodelo / talla:{' '}
+                  <span className="text-[#123B5D]">{selectedSubmodel}</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {secondaryOptions.map((sub) => (
                     <button
-                      key={variant}
+                      key={sub}
                       type="button"
-                      onClick={() => setSelectedVariant(variant)}
-                      className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border-2 transition ${
-                        selectedVariant === variant
+                      onClick={() => setSelectedSubmodel(sub)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border-2 transition ${
+                        selectedSubmodel === sub
                           ? 'border-[#123B5D] bg-[#123B5D] text-white'
                           : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
                       }`}
                     >
-                      {variant}
+                      {sub}
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {enabledGuides.length > 0 && (
+              <div className="pt-1 space-y-2">
+                <span className="block text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Guías disponibles para este producto
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {enabledGuides.map((guide, idx) => {
+                    const key = `${guide.title}-${idx}`;
+                    const isOpen = activeGuideKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setActiveGuideKey(isOpen ? '' : key)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          isOpen
+                            ? 'bg-amber-50 border-amber-400 text-[#123B5D]'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-[#123B5D]'
+                        }`}
+                      >
+                        <GuideIcon title={guide.title} />
+                        <span>{guide.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeGuideKey && (() => {
+                  const found = enabledGuides.find(
+                    (g, i) => `${g.title}-${i}` === activeGuideKey
+                  );
+                  if (!found) return null;
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-slate-700 space-y-1">
+                      <p className="font-extrabold text-[#123B5D]">{found.title}</p>
+                      <p className="leading-relaxed whitespace-pre-line">
+                        {found.content ||
+                          'Consulta las medidas, especificaciones y casillas del producto más abajo antes de elegir tu opción.'}
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -824,7 +1084,6 @@ export default function ProductDetailPage({ products, categories, user }) {
         </div>
       </div>
 
-      {/* SECCIÓN DEDICADA DE VIDEO DEL PRODUCTO */}
       {videoUrl && (
         <section className="mt-8 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
@@ -936,7 +1195,6 @@ export default function ProductDetailPage({ products, categories, user }) {
           Detalles del producto
         </h2>
 
-        {/* CASILLAS ESTILO TEMU PERSONALIZADAS DE ESTE PRODUCTO */}
         {customSpecs.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {customSpecs.map((spec, idx) => (
