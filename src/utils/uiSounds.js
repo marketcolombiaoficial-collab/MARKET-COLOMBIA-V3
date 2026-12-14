@@ -1,4 +1,6 @@
 const SOUND_STORAGE_KEY = 'mc_sound_effects_enabled_v1';
+const CUSTOM_SOUNDS_KEY = 'mc_custom_sound_effects_v1';
+export const MAX_SOUND_DURATION_SEC = 30;
 
 export function isSoundEnabled() {
   try {
@@ -18,10 +20,89 @@ export function setSoundEnabled(enabled) {
   }
 }
 
-export function playSoftSound(kind = 'tap') {
-  if (!isSoundEnabled()) return;
-  if (typeof window === 'undefined') return;
+export function getCustomSoundsMap() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SOUNDS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
+export function setCustomSoundSource(kind, sourceUrl) {
+  const current = getCustomSoundsMap();
+  if (!sourceUrl) {
+    delete current[kind];
+  } else {
+    current[kind] = sourceUrl;
+  }
+  try {
+    localStorage.setItem(CUSTOM_SOUNDS_KEY, JSON.stringify(current));
+  } catch {
+    // Si el archivo supera el cupo de localStorage, se conserva en memoria durante la sesión
+  }
+  return current;
+}
+
+export function resetSoundToDefault(kind) {
+  return setCustomSoundSource(kind, '');
+}
+
+export function resetAllSoundsToDefault() {
+  try {
+    localStorage.removeItem(CUSTOM_SOUNDS_KEY);
+  } catch {
+    // Ignorar
+  }
+  return {};
+}
+
+export function validateAudioDuration(file, maxSeconds = MAX_SOUND_DURATION_SEC) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('audio/')) {
+      reject(new Error('Selecciona un archivo de audio válido (.mp3, .wav, .ogg).'));
+      return;
+    }
+    const blobUrl = URL.createObjectURL(file);
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      const duration = Number(audio.duration) || 0;
+      URL.revokeObjectURL(blobUrl);
+      if (duration <= 0) {
+        reject(new Error('No se pudo determinar la duración del audio.'));
+        return;
+      }
+      if (duration > maxSeconds) {
+        reject(
+          new Error(
+            `El audio dura ${duration.toFixed(1)} s y supera el límite de ${maxSeconds} segundos.`
+          )
+        );
+        return;
+      }
+      resolve(duration);
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(blobUrl);
+      reject(new Error('No se pudo leer el archivo de audio.'));
+    };
+    audio.src = blobUrl;
+  });
+}
+
+export function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo de audio.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function playDefaultSynth(kind = 'tap') {
+  if (typeof window === 'undefined') return;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
 
@@ -29,8 +110,8 @@ export function playSoftSound(kind = 'tap') {
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-
     const now = ctx.currentTime;
+
     if (kind === 'success') {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(523.25, now);
@@ -69,6 +150,30 @@ export function playSoftSound(kind = 'tap') {
       ctx.close().catch(() => {});
     };
   } catch {
-    // Evitar bloqueos si el navegador restringe audio hasta interacción
+    // Ignorar bloqueos de audio del navegador
   }
+}
+
+export function playSoftSound(kind = 'tap') {
+  if (!isSoundEnabled()) return;
+  if (typeof window === 'undefined') return;
+
+  const customMap = getCustomSoundsMap();
+  const customSource = customMap[kind];
+
+  if (customSource) {
+    try {
+      const audio = new Audio(customSource);
+      audio.volume = 0.65;
+      audio.play().catch(() => {
+        playDefaultSynth(kind);
+      });
+      return;
+    } catch {
+      playDefaultSynth(kind);
+      return;
+    }
+  }
+
+  playDefaultSynth(kind);
 }
