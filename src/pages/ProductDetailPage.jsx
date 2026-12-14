@@ -24,10 +24,41 @@ import {
   Camera,
   FileText,
   ExternalLink,
+  Edit3,
+  X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
+import { playSoftSound } from '../utils/uiSounds';
 import SellerProfileModal from '../components/SellerProfileModal';
+
+const RECENT_PRODUCTS_KEY = 'mc_recently_visited_v1';
+
+function saveRecentlyVisitedProduct(prod) {
+  if (!prod?.id || !prod?.slug) return;
+  try {
+    const raw = localStorage.getItem(RECENT_PRODUCTS_KEY);
+    const current = Array.isArray(raw ? JSON.parse(raw) : []) ? JSON.parse(raw) : [];
+    const entry = {
+      id: prod.id,
+      slug: prod.slug,
+      title: prod.title || 'Producto',
+      price: Number(prod.price) || 0,
+      image:
+        (Array.isArray(prod.images) && prod.images[0]) ||
+        'https://placehold.co/300x300/e2e8f0/123B5D?text=MC',
+      seller_name: prod.seller_name || 'Market Colombia Oficial',
+      visited_at: new Date().toISOString(),
+    };
+    const filtered = current.filter(
+      (item) => item.id !== entry.id && item.slug !== entry.slug
+    );
+    const next = [entry, ...filtered].slice(0, 12);
+    localStorage.setItem(RECENT_PRODUCTS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
 
 function getYoutubeEmbedUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -227,6 +258,13 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewMsg, setReviewMsg] = useState('');
 
+  const [editingReviewId, setEditingReviewId] = useState(null);
+  const [editReviewComment, setEditReviewComment] = useState('');
+  const [editReviewRating, setEditReviewRating] = useState(5);
+  const [editReviewBadge, setEditReviewBadge] = useState('Compra verificada');
+  const [editReviewPhotos, setEditReviewPhotos] = useState([]);
+  const [savingEditReview, setSavingEditReview] = useState(false);
+
   const [openSellerModal, setOpenSellerModal] = useState(false);
 
   const [isFavorite, setIsFavorite] = useState(false);
@@ -260,6 +298,11 @@ export default function ProductDetailPage({ products, categories, user }) {
     setQuantity(1);
     setReviewMsg('');
     setShowReviewForm(false);
+    setEditingReviewId(null);
+
+    if (product) {
+      saveRecentlyVisitedProduct(product);
+    }
 
     const imagesList =
       product?.images && product.images.length > 0
@@ -436,7 +479,6 @@ export default function ProductDetailPage({ products, categories, user }) {
 
   const videoUrl = (product.video_url || '').trim();
   const youtubeEmbedUrl = getYoutubeEmbedUrl(videoUrl);
-  const isDirectVideo = isDirectVideoUrl(videoUrl);
 
   const customSpecs = Array.isArray(product.custom_specs)
     ? product.custom_specs.filter(
@@ -448,8 +490,29 @@ export default function ProductDetailPage({ products, categories, user }) {
     .filter(Boolean)
     .join(' · ');
 
+  const currentUserEmail = (user?.email || '').trim().toLowerCase();
+  const currentUserAuthorName = (
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    (user?.email ? user.email.split('@')[0] : '') ||
+    ''
+  )
+    .trim()
+    .toLowerCase();
+
+  const canCurrentUserEditReview = (rev) => {
+    if (!currentUserEmail) return false;
+    const revEmail = String(rev?.buyer_email || rev?.author_email || '')
+      .trim()
+      .toLowerCase();
+    if (revEmail) return revEmail === currentUserEmail;
+    const revAuthor = String(rev?.author_name || '').trim().toLowerCase();
+    return Boolean(revAuthor && currentUserAuthorName && revAuthor === currentUserAuthorName);
+  };
+
   const handleSelectVariant = (entry) => {
     setSelectedVariant(entry.label);
+    playSoftSound('tap');
     if (entry.imageIdx >= 0) {
       setSelectedImageIdx(entry.imageIdx);
       setCustomPreviewImage('');
@@ -461,17 +524,13 @@ export default function ProductDetailPage({ products, categories, user }) {
   const handleSelectThumbnail = (index) => {
     setSelectedImageIdx(index);
     setCustomPreviewImage('');
+    playSoftSound('tap');
   };
 
-  const handleBuyerPhotoSelect = async (e) => {
-    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
-    e.target.value = '';
-    if (files.length === 0) return;
-
-    setUploadingReviewPhoto(true);
-    setReviewMsg('');
+  const uploadPhotosToStorage = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return [];
     const uploaded = [];
-
     for (const file of files) {
       const ext = file.name.split('.').pop();
       const fileName = `reviews/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
@@ -487,9 +546,19 @@ export default function ProductDetailPage({ products, categories, user }) {
         }
       }
     }
+    return uploaded;
+  };
 
+  const handleBuyerPhotoSelect = async (e) => {
+    const files = e.target.files;
+    e.target.value = '';
+    if (!files || files.length === 0) return;
+    setUploadingReviewPhoto(true);
+    setReviewMsg('');
+    const uploaded = await uploadPhotosToStorage(files);
     setBuyerPhotoAttachments((prev) => [...prev, ...uploaded]);
     setUploadingReviewPhoto(false);
+    if (uploaded.length > 0) playSoftSound('success');
   };
 
   const handleCreateBuyerReview = async (e) => {
@@ -527,6 +596,7 @@ export default function ProductDetailPage({ products, categories, user }) {
 
     const fullPayload = {
       ...basePayload,
+      buyer_email: user.email.toLowerCase(),
       badge_label: newReviewBadge,
       attachments: buyerPhotoAttachments,
     };
@@ -548,6 +618,71 @@ export default function ProductDetailPage({ products, categories, user }) {
     setBuyerPhotoAttachments([]);
     setShowReviewForm(false);
     setReviewMsg('¡Reseña publicada con éxito!');
+    playSoftSound('success');
+    await loadReviews();
+  };
+
+  const handleStartEditOwnReview = (rev) => {
+    setEditingReviewId(rev.id);
+    setEditReviewComment(rev.comment || '');
+    setEditReviewRating(Number(rev.rating) || 5);
+    setEditReviewBadge(rev.badge_label || 'Compra verificada');
+    setEditReviewPhotos(parseReviewAttachments(rev));
+    setReviewMsg('');
+    playSoftSound('edit');
+  };
+
+  const handleEditReviewPhotosSelect = async (e) => {
+    const files = e.target.files;
+    e.target.value = '';
+    if (!files || files.length === 0) return;
+    setUploadingReviewPhoto(true);
+    const uploaded = await uploadPhotosToStorage(files);
+    setEditReviewPhotos((prev) => [...prev, ...uploaded]);
+    setUploadingReviewPhoto(false);
+    if (uploaded.length > 0) playSoftSound('success');
+  };
+
+  const handleSaveEditedOwnReview = async (e) => {
+    e.preventDefault();
+    if (!editingReviewId || !editReviewComment.trim()) return;
+    setSavingEditReview(true);
+    setReviewMsg('');
+
+    const baseUpdate = {
+      rating: Number(editReviewRating) || 5,
+      comment: editReviewComment.trim(),
+    };
+
+    const fullUpdate = {
+      ...baseUpdate,
+      badge_label: editReviewBadge,
+      attachments: editReviewPhotos,
+    };
+
+    let { error } = await supabase
+      .from('product_reviews')
+      .update(fullUpdate)
+      .eq('id', editingReviewId);
+
+    if (error) {
+      const fallback = await supabase
+        .from('product_reviews')
+        .update(baseUpdate)
+        .eq('id', editingReviewId);
+      error = fallback.error;
+    }
+
+    setSavingEditReview(false);
+    if (error) {
+      setReviewMsg('No se pudo actualizar tu reseña: ' + error.message);
+      return;
+    }
+
+    setEditingReviewId(null);
+    setEditReviewPhotos([]);
+    setReviewMsg('Tu reseña fue actualizada.');
+    playSoftSound('success');
     await loadReviews();
   };
 
@@ -567,6 +702,8 @@ export default function ProductDetailPage({ products, categories, user }) {
     setQuickAuthLoading(false);
     if (error) {
       setOrderError('No se pudo iniciar sesión: ' + error.message);
+    } else {
+      playSoftSound('success');
     }
   };
 
@@ -593,6 +730,7 @@ export default function ProductDetailPage({ products, categories, user }) {
         },
       ]);
       setIsFavorite(true);
+      playSoftSound('success');
     }
     setTogglingFav(false);
   };
@@ -612,6 +750,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     if (!isInStock) return;
     setOrderError('');
     setCheckoutOpen(true);
+    playSoftSound('tap');
   };
 
   const handleConfirmPurchase = async (e) => {
@@ -673,6 +812,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     setHasVerifiedPurchase(true);
     setNewReviewBadge('Compra verificada');
     setShowReviewForm(true);
+    playSoftSound('success');
   };
 
   return (
@@ -920,7 +1060,10 @@ export default function ProductDetailPage({ products, categories, user }) {
                     <button
                       key={sub}
                       type="button"
-                      onClick={() => setSelectedSubmodel(sub)}
+                      onClick={() => {
+                        setSelectedSubmodel(sub);
+                        playSoftSound('tap');
+                      }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold border-2 transition ${
                         selectedSubmodel === sub
                           ? 'border-[#123B5D] bg-[#123B5D] text-white'
@@ -947,7 +1090,10 @@ export default function ProductDetailPage({ products, categories, user }) {
                       <button
                         key={key}
                         type="button"
-                        onClick={() => setActiveGuideKey(isOpen ? '' : key)}
+                        onClick={() => {
+                          setActiveGuideKey(isOpen ? '' : key);
+                          playSoftSound('tap');
+                        }}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                           isOpen
                             ? 'bg-amber-50 border-amber-400 text-[#123B5D]'
@@ -1282,7 +1428,10 @@ export default function ProductDetailPage({ products, categories, user }) {
             {hasVerifiedPurchase && (
               <button
                 type="button"
-                onClick={() => setShowReviewForm((prev) => !prev)}
+                onClick={() => {
+                  setShowReviewForm((prev) => !prev);
+                  playSoftSound('tap');
+                }}
                 className="px-4 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-extrabold"
               >
                 {showReviewForm ? 'Ocultar reseña' : 'Escribir reseña de compra'}
@@ -1403,6 +1552,9 @@ export default function ProductDetailPage({ products, categories, user }) {
           <div className="divide-y divide-slate-100">
             {reviews.map((rev) => {
               const atts = parseReviewAttachments(rev);
+              const isOwnReview = canCurrentUserEditReview(rev);
+              const isEditingThis = editingReviewId === rev.id;
+
               return (
                 <div key={rev.id} className="py-4 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1417,57 +1569,168 @@ export default function ProductDetailPage({ products, categories, user }) {
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-slate-400">{rev.review_date}</span>
-                  </div>
 
-                  <div className="flex items-center gap-0.5">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <Star
-                        key={s}
-                        className={`w-3.5 h-3.5 ${
-                          s <= rev.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  <p className="text-sm text-slate-700 leading-relaxed">{rev.comment}</p>
-
-                  {atts.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {atts.map((att, idx) =>
-                        att.type === 'image' ? (
-                          <a
-                            key={idx}
-                            href={att.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0"
-                          >
-                            <img
-                              src={att.url}
-                              alt={att.name || 'Foto'}
-                              className="w-full h-full object-cover"
-                            />
-                          </a>
-                        ) : (
-                          <a
-                            key={idx}
-                            href={att.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#123B5D]"
-                          >
-                            {att.type === 'link' ? (
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            ) : (
-                              <FileText className="w-3.5 h-3.5" />
-                            )}
-                            <span>{att.name || 'Archivo'}</span>
-                          </a>
-                        )
+                    <div className="flex items-center gap-2">
+                      {isOwnReview && !isEditingThis && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditOwnReview(rev)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#123B5D]"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" /> Editar
+                        </button>
                       )}
+                      <span className="text-xs text-slate-400">{rev.review_date}</span>
                     </div>
+                  </div>
+
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={handleSaveEditedOwnReview}
+                      className="p-3.5 rounded-2xl bg-slate-50 border border-slate-300 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#123B5D]">
+                          Editar tu reseña
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={editReviewBadge}
+                            onChange={(e) => setEditReviewBadge(e.target.value)}
+                            className="rounded-xl border border-slate-300 px-2.5 py-1 text-xs font-bold bg-white"
+                          >
+                            <option value="Compra verificada">Compra verificada</option>
+                            <option value="Compra verificada · Devolución">
+                              Compra verificada · Devolución
+                            </option>
+                          </select>
+                          <select
+                            value={editReviewRating}
+                            onChange={(e) => setEditReviewRating(e.target.value)}
+                            className="rounded-xl border border-slate-300 px-2.5 py-1 text-xs font-bold bg-white"
+                          >
+                            {[5, 4, 3, 2, 1].map((n) => (
+                              <option key={n} value={n}>
+                                {n} ★
+                              </option>
+                            ))}
+                          </select>
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-[#123B5D] cursor-pointer">
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>{uploadingReviewPhoto ? 'Subiendo...' : 'Fotos'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={handleEditReviewPhotosSelect}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows="2"
+                        value={editReviewComment}
+                        onChange={(e) => setEditReviewComment(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm bg-white"
+                      />
+
+                      {editReviewPhotos.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {editReviewPhotos.map((att, idx) => (
+                            <div
+                              key={idx}
+                              className="relative w-14 h-14 rounded-lg overflow-hidden border bg-white"
+                            >
+                              <img src={att.url} alt="" className="w-full h-full object-cover" />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditReviewPhotos((prev) =>
+                                    prev.filter((_, i) => i !== idx)
+                                  )
+                                }
+                                className="absolute top-0 right-0 bg-red-600 text-white text-[10px] px-1"
+                              >
+                                X
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingReviewId(null)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700"
+                        >
+                          <X className="w-3.5 h-3.5" /> Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingEditReview}
+                          className="px-4 py-1.5 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-extrabold"
+                        >
+                          {savingEditReview ? 'Guardando...' : 'Guardar cambios'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${
+                              s <= rev.rating
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-300'
+                            }`}
+                          />
+                        ))}
+                      </div>
+
+                      <p className="text-sm text-slate-700 leading-relaxed">{rev.comment}</p>
+
+                      {atts.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {atts.map((att, idx) =>
+                            att.type === 'image' ? (
+                              <a
+                                key={idx}
+                                href={att.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 shrink-0"
+                              >
+                                <img
+                                  src={att.url}
+                                  alt={att.name || 'Foto'}
+                                  className="w-full h-full object-cover"
+                                />
+                              </a>
+                            ) : (
+                              <a
+                                key={idx}
+                                href={att.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#123B5D]"
+                              >
+                                {att.type === 'link' ? (
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5" />
+                                )}
+                                <span>{att.name || 'Archivo'}</span>
+                              </a>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               );
