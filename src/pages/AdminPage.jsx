@@ -28,10 +28,13 @@ import {
   Link2,
   FileText,
   ExternalLink,
+  Inbox,
+  Volume2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
+import { isSoundEnabled, setSoundEnabled, playSoftSound } from '../utils/uiSounds';
 import LeaderControlPanel from '../components/LeaderControlPanel';
 import SellerProfilePanel from '../components/SellerProfilePanel';
 
@@ -42,6 +45,7 @@ const STORAGE_EXTRA_ADMINS_KEY = 'mc_extra_admin_emails_v1';
 const STORAGE_2FA_ENABLED_KEY = 'mc_admin_2fa_enabled_v1';
 const STORAGE_2FA_PIN_KEY = 'mc_admin_2fa_pin_v1';
 const STORAGE_GUIDES_LIBRARY_KEY = 'mc_custom_guides_library_v1';
+const MAILBOX_STORAGE_KEY = 'mc_store_mailbox_v1';
 
 function normalizeEmail(val) {
   return (val || '').trim().toLowerCase();
@@ -118,6 +122,24 @@ function saveGuidesLibraryToLocal(list) {
     localStorage.setItem(STORAGE_GUIDES_LIBRARY_KEY, JSON.stringify(list));
   } catch {
     // Ignorar errores de almacenamiento local
+  }
+}
+
+function loadMailboxLocal() {
+  try {
+    const raw = localStorage.getItem(MAILBOX_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMailboxLocal(list) {
+  try {
+    localStorage.setItem(MAILBOX_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // Ignorar
   }
 }
 
@@ -347,10 +369,14 @@ export default function AdminPage({
   const [pinError, setPinError] = useState('');
   const [secondFactorPassed, setSecondFactorPassed] = useState(false);
 
+  const [soundEffectsActive, setSoundEffectsActive] = useState(() => isSoundEnabled());
+
   const [activeTab, setActiveTab] = useState('orders');
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [sellersList, setSellersList] = useState([]);
+
+  const [mailboxItems, setMailboxItems] = useState(() => loadMailboxLocal());
 
   const [guidesLibrary, setGuidesLibrary] = useState(() => loadGuidesLibraryFromLocal());
   const [guideDraftId, setGuideDraftId] = useState(null);
@@ -440,8 +466,25 @@ export default function AdminPage({
         .update({ custom_guides: clean, updated_at: new Date().toISOString() })
         .eq('id', 1);
     } catch {
-      // Si la columna aún no existe en store_settings, queda guardado en localStorage
+      // Queda guardado en localStorage si la columna aún no existe
     }
+  }, []);
+
+  const fetchMailbox = useCallback(async () => {
+    const localList = loadMailboxLocal();
+    try {
+      const { data, error } = await supabase
+        .from('store_feedback')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && Array.isArray(data) && data.length > 0) {
+        setMailboxItems(data);
+        return;
+      }
+    } catch {
+      // Usar respaldo local si la tabla aún no existe
+    }
+    setMailboxItems(localList);
   }, []);
 
   const fetchSellers = useCallback(async () => {
@@ -581,8 +624,9 @@ export default function AdminPage({
     if (isPanelUnlocked) {
       fetchOrdersAndProfiles();
       fetchSellers();
+      fetchMailbox();
     }
-  }, [isPanelUnlocked, fetchOrdersAndProfiles, fetchSellers]);
+  }, [isPanelUnlocked, fetchOrdersAndProfiles, fetchSellers, fetchMailbox]);
 
   useEffect(() => {
     if (products.length > 0 && !reviewProductId) {
@@ -602,6 +646,48 @@ export default function AdminPage({
     }
     loadReviewsForProduct();
   }, [reviewProductId, isPanelUnlocked]);
+
+  const handleToggleSoundPreference = (checked) => {
+    setSoundEnabled(checked);
+    setSoundEffectsActive(checked);
+    if (checked) {
+      playSoftSound('success');
+    }
+    setFeedbackMsg(
+      checked
+        ? 'Sonidos interactivos suaves activados.'
+        : 'Sonidos interactivos suaves silenciados.'
+    );
+  };
+
+  const handleUpdateMailboxStatus = async (itemId, nextStatus) => {
+    const nextList = mailboxItems.map((m) =>
+      m.id === itemId ? { ...m, status: nextStatus } : m
+    );
+    setMailboxItems(nextList);
+    saveMailboxLocal(nextList);
+    try {
+      await supabase
+        .from('store_feedback')
+        .update({ status: nextStatus })
+        .eq('id', itemId);
+    } catch {
+      // Ignorar si no existe en DB
+    }
+    playSoftSound('tap');
+  };
+
+  const handleDeleteMailboxItem = async (itemId) => {
+    const nextList = mailboxItems.filter((m) => m.id !== itemId);
+    setMailboxItems(nextList);
+    saveMailboxLocal(nextList);
+    try {
+      await supabase.from('store_feedback').delete().eq('id', itemId);
+    } catch {
+      // Ignorar si no existe en DB
+    }
+    playSoftSound('tap');
+  };
 
   const handleSaveGuideToLibrary = async (e) => {
     e.preventDefault();
@@ -643,6 +729,7 @@ export default function AdminPage({
     }
 
     await persistGuidesLibrary(nextLibrary);
+    playSoftSound('success');
     setGuideDraftId(null);
     setGuideDraftTitle('');
     setGuideDraftContent('');
@@ -652,6 +739,7 @@ export default function AdminPage({
     setGuideDraftId(guide.id);
     setGuideDraftTitle(guide.title);
     setGuideDraftContent(guide.content || '');
+    playSoftSound('edit');
   };
 
   const handleDeleteGuideFromLibrary = async (guideId) => {
@@ -670,9 +758,11 @@ export default function AdminPage({
       ),
     }));
     setFeedbackMsg('Guía eliminada de la biblioteca.');
+    playSoftSound('tap');
   };
 
   const handleToggleGuideOnProduct = (guide) => {
+    playSoftSound('tap');
     setProductForm((prev) => {
       const current = prev.selectedGuides || [];
       const exists = current.some(
@@ -743,6 +833,7 @@ export default function AdminPage({
     if (pinInput.trim() === adminPin) {
       setSecondFactorPassed(true);
       setPinInput('');
+      playSoftSound('success');
     } else {
       setPinError('Código o PIN incorrecto.');
     }
@@ -783,6 +874,7 @@ export default function AdminPage({
 
     setNewAdminEmail('');
     await fetchAuthorizedAdmins();
+    playSoftSound('success');
     setFeedbackMsg(`Correo ${candidate} guardado y habilitado en todos los dispositivos.`);
   };
 
@@ -803,6 +895,7 @@ export default function AdminPage({
     }
 
     await fetchAuthorizedAdmins();
+    playSoftSound('tap');
     setFeedbackMsg(`Correo ${emailToRemove} eliminado de administradores autorizados.`);
   };
 
@@ -820,6 +913,7 @@ export default function AdminPage({
     if (/^\d{4,6}$/.test(cleaned)) {
       setAdminPin(cleaned);
     }
+    playSoftSound('success');
     setFeedbackMsg(
       twoFactorEnabled
         ? 'Doble barrera activada y PIN actualizado correctamente.'
@@ -856,6 +950,7 @@ export default function AdminPage({
       images: [...prev.images, ...uploadedUrls],
     }));
     setUploadingImages(false);
+    if (uploadedUrls.length > 0) playSoftSound('success');
   };
 
   const handleImageUpload = async (e) => {
@@ -873,6 +968,7 @@ export default function AdminPage({
   };
 
   const handleAddCustomSpecRow = () => {
+    playSoftSound('tap');
     setProductForm((prev) => ({
       ...prev,
       customSpecs: [...prev.customSpecs, { label: '', value: '' }],
@@ -889,6 +985,7 @@ export default function AdminPage({
   };
 
   const handleRemoveCustomSpecRow = (index) => {
+    playSoftSound('tap');
     setProductForm((prev) => ({
       ...prev,
       customSpecs: prev.customSpecs.filter((_, i) => i !== index),
@@ -896,6 +993,7 @@ export default function AdminPage({
   };
 
   const handleSetModelImage = (variantLabel, imageUrl) => {
+    playSoftSound('tap');
     setProductForm((prev) => {
       const next = { ...(prev.modelImages || {}) };
       if (imageUrl) {
@@ -1010,6 +1108,7 @@ export default function AdminPage({
       return;
     }
 
+    playSoftSound('success');
     setFeedbackMsg(
       productForm.id ? 'Producto actualizado correctamente.' : 'Producto publicado con éxito.'
     );
@@ -1055,6 +1154,7 @@ export default function AdminPage({
       monthly_sales_count: prod.monthly_sales_count ?? 0,
       show_public_stats: prod.show_public_stats ?? true,
     });
+    playSoftSound('edit');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1095,12 +1195,14 @@ export default function AdminPage({
     setFeedbackMsg(
       'Producto duplicado en el formulario: selecciona el vendedor y el precio, y guarda.'
     );
+    playSoftSound('edit');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDeleteProduct = async (id) => {
     if (!window.confirm('¿Eliminar este producto permanentemente?')) return;
     await supabase.from('products').delete().eq('id', id);
+    playSoftSound('tap');
     onRefreshData();
   };
 
@@ -1114,11 +1216,13 @@ export default function AdminPage({
       },
     ]);
     setNewCategoryName('');
+    playSoftSound('success');
     onRefreshData();
   };
 
   const handleDeleteCategory = async (id) => {
     await supabase.from('categories').delete().eq('id', id);
+    playSoftSound('tap');
     onRefreshData();
   };
 
@@ -1148,6 +1252,7 @@ export default function AdminPage({
     }
     setReviewAttachments((prev) => [...prev, ...uploaded]);
     setUploadingReviewFiles(false);
+    if (uploaded.length > 0) playSoftSound('success');
   };
 
   const handleAddAdminReviewLink = () => {
@@ -1158,6 +1263,7 @@ export default function AdminPage({
       { type: 'link', name: cleanUrl, url: cleanUrl },
     ]);
     setReviewExtraLink('');
+    playSoftSound('tap');
   };
 
   const handleAddReview = async (e) => {
@@ -1189,6 +1295,7 @@ export default function AdminPage({
     setReviewAttachments([]);
     setReviewExtraLink('');
     setReviewBadge('Compra verificada');
+    playSoftSound('success');
 
     const { data } = await supabase
       .from('product_reviews')
@@ -1201,6 +1308,7 @@ export default function AdminPage({
   const handleDeleteReview = async (id) => {
     await supabase.from('product_reviews').delete().eq('id', id);
     setProductReviewsList((prev) => prev.filter((r) => r.id !== id));
+    playSoftSound('tap');
   };
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
@@ -1213,6 +1321,7 @@ export default function AdminPage({
         o.id === orderId ? { ...o, status: newStatus, last_status_seen_by_buyer: false } : o
       )
     );
+    playSoftSound('success');
     setFeedbackMsg(`Estado del pedido actualizado a "${newStatus}" y notificado al comprador.`);
   };
 
@@ -1245,6 +1354,7 @@ export default function AdminPage({
             : o
         )
       );
+      playSoftSound('success');
       setFeedbackMsg('Respuesta de devolución / reembolso guardada y enviada al comprador.');
     }
   };
@@ -1255,6 +1365,7 @@ export default function AdminPage({
       .from('store_settings')
       .update({ ...settingsForm, updated_at: new Date().toISOString() })
       .eq('id', 1);
+    playSoftSound('success');
     setFeedbackMsg('Configuración general actualizada.');
     onRefreshData();
   };
@@ -1409,6 +1520,7 @@ export default function AdminPage({
     }));
 
   const returnRequestsCount = orders.filter((o) => Boolean(o.return_status)).length;
+  const openMailboxCount = mailboxItems.filter((m) => m.status !== 'Resuelto').length;
   const previewUrlList = parseUrlLines(productForm.imageUrlsText);
   const activeFormImages =
     productForm.imageMode === 'url' ? previewUrlList : productForm.images;
@@ -1449,6 +1561,7 @@ export default function AdminPage({
           { id: 'products', label: `Productos (${products.length})`, icon: Package },
           { id: 'sellers', label: `Vendedores (${sellersList.length})`, icon: Store },
           { id: 'reviews', label: 'Reseñas', icon: MessageSquarePlus },
+          { id: 'mailbox', label: `Buzón / Avisos (${openMailboxCount})`, icon: Inbox },
           { id: 'categories', label: 'Categorías', icon: FolderTree },
           { id: 'settings', label: 'Tienda y Acceso', icon: Settings },
         ].map((tab) => {
@@ -1459,6 +1572,7 @@ export default function AdminPage({
               onClick={() => {
                 setActiveTab(tab.id);
                 setFeedbackMsg('');
+                playSoftSound('tap');
               }}
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
                 activeTab === tab.id
@@ -2224,17 +2338,15 @@ export default function AdminPage({
                     </button>
                   )}
                 </div>
-                <div className="relative">
-                  <input
-                    type="url"
-                    placeholder="Enlace directo (.mp4 / .webm) o enlace de YouTube"
-                    value={productForm.video_url}
-                    onChange={(e) =>
-                      setProductForm({ ...productForm, video_url: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                  />
-                </div>
+                <input
+                  type="url"
+                  placeholder="Enlace directo (.mp4 / .webm) o enlace de YouTube"
+                  value={productForm.video_url}
+                  onChange={(e) =>
+                    setProductForm({ ...productForm, video_url: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                />
                 <p className="text-[11px] text-slate-500">
                   Tip: si usas archivo de video directo, procura que dure hasta 30 segundos y pese
                   poco (por ejemplo en 720p/1080p MP4) para que cargue rápido.
@@ -2852,6 +2964,90 @@ export default function AdminPage({
         </div>
       )}
 
+      {activeTab === 'mailbox' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-extrabold text-slate-900">
+              Buzón de sugerencias y avisos ({mailboxItems.length})
+            </h2>
+            <button
+              type="button"
+              onClick={fetchMailbox}
+              className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
+            >
+              Actualizar buzón
+            </button>
+          </div>
+
+          {mailboxItems.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+              Aún no hay sugerencias ni avisos en el buzón.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {mailboxItems.map((m) => (
+                <div
+                  key={m.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-start justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-[#123B5D]">
+                        {m.kind || 'Sugerencia'}
+                      </span>
+                      <span className="text-xs font-bold text-slate-900">
+                        {m.sender_name || 'Visitante'}
+                      </span>
+                      {m.sender_email && (
+                        <span className="text-xs text-slate-500">({m.sender_email})</span>
+                      )}
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          m.status === 'Resuelto'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {m.status || 'Nuevo'}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-700 pt-1">{m.message}</p>
+                    {m.created_at && (
+                      <p className="text-[11px] text-slate-400">
+                        {new Date(m.created_at).toLocaleString('es-CO')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateMailboxStatus(
+                          m.id,
+                          m.status === 'Resuelto' ? 'Nuevo' : 'Resuelto'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                    >
+                      {m.status === 'Resuelto' ? 'Marcar nuevo' : 'Marcar resuelto'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMailboxItem(m.id)}
+                      title="Eliminar mensaje"
+                      className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'categories' && (
         <div className="max-w-xl bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
           <h2 className="text-lg font-extrabold text-[#123B5D]">Gestionar categorías</h2>
@@ -2890,6 +3086,28 @@ export default function AdminPage({
 
       {activeTab === 'settings' && (
         <div className="max-w-4xl space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-3">
+            <h2 className="text-lg font-extrabold text-[#123B5D] flex items-center gap-2">
+              <Volume2 className="w-5 h-5" /> Sonidos interactivos suaves
+            </h2>
+            <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <div>
+                <p className="text-sm font-bold text-slate-900">
+                  Activar sonidos suaves en acciones clave
+                </p>
+                <p className="text-xs text-slate-500">
+                  Reproduce un tono discreto al guardar, publicar o editar en la tienda.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={soundEffectsActive}
+                onChange={(e) => handleToggleSoundPreference(e.target.checked)}
+                className="w-4 h-4"
+              />
+            </label>
+          </div>
+
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
             <div>
               <h2 className="text-lg font-extrabold text-[#123B5D]">
