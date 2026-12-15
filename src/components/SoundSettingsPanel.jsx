@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { Volume2, Upload, RotateCcw, Play } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Volume2, Upload, RotateCcw, Play, Pause } from 'lucide-react';
 import {
   MAX_SOUND_DURATION_SEC,
   isSoundEnabled,
   setSoundEnabled,
   getCustomSoundsMap,
   setGlobalCustomSounds,
+  saveCustomSoundEntry,
   validateAudioDuration,
   readFileAsDataUrl,
+  pauseAllSounds,
   playSoftSound,
 } from '../utils/uiSounds';
 import { supabase } from '../lib/supabaseClient';
@@ -23,15 +25,37 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
   const [customMap, setCustomMap] = useState(() => getCustomSoundsMap());
   const [statusText, setStatusText] = useState('');
   const [busyKey, setBusyKey] = useState('');
+  const [playingKey, setPlayingKey] = useState('');
+  const previewAudioRef = useRef(null);
 
   useEffect(() => {
     if (initialSoundsMap && typeof initialSoundsMap === 'object') {
-      setCustomMap(initialSoundsMap);
+      setCustomMap((prev) => ({ ...initialSoundsMap, ...prev }));
       setGlobalCustomSounds(initialSoundsMap);
     }
   }, [initialSoundsMap]);
 
-  const persistSoundsMap = async (nextMap) => {
+  useEffect(() => {
+    return () => {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+      pauseAllSounds();
+    };
+  }, []);
+
+  const stopPreview = () => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current.currentTime = 0;
+      previewAudioRef.current = null;
+    }
+    pauseAllSounds();
+    setPlayingKey('');
+  };
+
+  const syncSoundsToStore = async (nextMap) => {
     setCustomMap(nextMap);
     setGlobalCustomSounds(nextMap);
     try {
@@ -43,15 +67,51 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         onSaved();
       }
     } catch {
-      // Si la columna custom_sounds aún no existe en store_settings, queda en respaldo local
+      // Mantiene guardado local si la columna aún no existe
     }
   };
 
   const handleToggle = (checked) => {
     setSoundEnabled(checked);
     setEnabled(checked);
-    setStatusText(checked ? 'Sonidos activados.' : 'Sonidos silenciados.');
-    if (checked) playSoftSound('success');
+    if (!checked) {
+      stopPreview();
+      setStatusText('Sonidos silenciados.');
+    } else {
+      setStatusText('Sonidos activados.');
+      playSoftSound('success');
+    }
+  };
+
+  const handlePlaySound = (kind) => {
+    if (!enabled) return;
+    stopPreview();
+    const entry = customMap[kind];
+    const url = typeof entry === 'string' ? entry : entry?.url;
+
+    if (url) {
+      const audio = new Audio(url);
+      audio.volume = 0.65;
+      previewAudioRef.current = audio;
+      setPlayingKey(kind);
+      setStatusText('Reproduciendo...');
+      audio.onended = () => {
+        setPlayingKey('');
+        setStatusText('Listo');
+      };
+      audio.play().catch(() => {
+        setPlayingKey('');
+      });
+      return;
+    }
+
+    playSoftSound(kind);
+    setStatusText('Reproduciendo tono base...');
+  };
+
+  const handlePauseSound = () => {
+    stopPreview();
+    setStatusText('Reproducción pausada.');
   };
 
   const handleAttachFile = async (kind, e) => {
@@ -68,7 +128,10 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
 
       const ext = file.name.split('.').pop() || 'mp3';
       const path = `sounds/${kind}-${Date.now()}.${ext}`;
-      const { error } = await supabase.storage.from('market-images').upload(path, file);
+      const { error } = await supabase.storage
+        .from('market-images')
+        .upload(path, file, { upsert: true });
+
       if (!error) {
         const { data: pub } = supabase.storage.from('market-images').getPublicUrl(path);
         if (pub?.publicUrl) {
@@ -76,12 +139,17 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         }
       }
 
-      const nextMap = { ...customMap, [kind]: finalSource };
-      await persistSoundsMap(nextMap);
+      const soundPayload = {
+        url: finalSource,
+        name: file.name,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextMap = saveCustomSoundEntry(kind, soundPayload);
+      await syncSoundsToStore(nextMap);
       setStatusText(
-        `Sonido guardado (${duration.toFixed(1)} s, máx. ${MAX_SOUND_DURATION_SEC} s) para toda la tienda.`
+        `Sonido guardado (${duration.toFixed(1)} s, máx. ${MAX_SOUND_DURATION_SEC} s).`
       );
-      playSoftSound(kind);
+      handlePlaySound(kind);
     } catch (err) {
       setStatusText(err?.message || 'No se pudo adjuntar el audio.');
     } finally {
@@ -90,15 +158,33 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
   };
 
   const handleResetOne = async (kind) => {
-    const nextMap = { ...customMap };
-    delete nextMap[kind];
-    await persistSoundsMap(nextMap);
+    stopPreview();
+    const nextMap = saveCustomSoundEntry(kind, null);
+    await syncSoundsToStore(nextMap);
     setStatusText('Efecto restaurado por defecto.');
     playSoftSound(kind);
   };
 
   const handleResetAll = async () => {
-    await persistSoundsMap({});
+    stopPreview();
+    setGlobalCustomSounds({});
+    try {
+      localStorage.removeItem('mc_custom_sounds_v1');
+    } catch {
+      // Ignorar
+    }
+    setCustomMap({});
+    try {
+      await supabase
+        .from('store_settings')
+        .update({ custom_sounds: {}, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+      if (typeof onSaved === 'function') {
+        onSaved();
+      }
+    } catch {
+      // Ignorar
+    }
     setStatusText('Todos los sonidos volvieron a por defecto.');
     playSoftSound('success');
   };
@@ -112,8 +198,8 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
             {MAX_SOUND_DURATION_SEC} s)
           </h2>
           <p className="text-xs text-slate-500">
-            Solo administración: adjunta tus propios archivos de hasta {MAX_SOUND_DURATION_SEC}{' '}
-            segundos para todo el que abra el link, o déjalos por defecto.
+            Adjunta tus propios archivos de hasta {MAX_SOUND_DURATION_SEC} segundos, pruébalos,
+            púsalos o déjalos por defecto.
           </p>
         </div>
 
@@ -130,6 +216,7 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
       <div className="space-y-2.5">
         {SOUND_EVENTS.map((ev) => {
           const hasCustom = Boolean(customMap[ev.key]);
+          const isCurrentPlaying = playingKey === ev.key;
           return (
             <div
               key={ev.key}
@@ -145,10 +232,19 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => playSoftSound(ev.key)}
+                  onClick={() => handlePlaySound(ev.key)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#123B5D] font-bold text-[#123B5D]"
                 >
                   <Play className="w-3 h-3" /> Probar
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handlePauseSound}
+                  disabled={!isCurrentPlaying && !playingKey}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-slate-500 font-bold text-slate-700 disabled:opacity-40"
+                >
+                  <Pause className="w-3 h-3" /> Pausa
                 </button>
 
                 <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#123B5D] hover:bg-[#0C2942] text-white font-bold cursor-pointer">
