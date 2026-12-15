@@ -2,6 +2,17 @@ const SOUND_STORAGE_KEY = 'mc_sound_effects_enabled_v1';
 const CUSTOM_SOUNDS_KEY = 'mc_custom_sound_effects_v1';
 export const MAX_SOUND_DURATION_SEC = 30;
 
+let sharedCustomSounds = {};
+
+export function setGlobalCustomSounds(map) {
+  sharedCustomSounds = map && typeof map === 'object' ? { ...map } : {};
+  try {
+    localStorage.setItem(CUSTOM_SOUNDS_KEY, JSON.stringify(sharedCustomSounds));
+  } catch {
+    // Ignorar errores de cuota de almacenamiento local
+  }
+}
+
 export function isSoundEnabled() {
   try {
     const raw = localStorage.getItem(SOUND_STORAGE_KEY);
@@ -24,38 +35,13 @@ export function getCustomSoundsMap() {
   try {
     const raw = localStorage.getItem(CUSTOM_SOUNDS_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-export function setCustomSoundSource(kind, sourceUrl) {
-  const current = getCustomSoundsMap();
-  if (!sourceUrl) {
-    delete current[kind];
-  } else {
-    current[kind] = sourceUrl;
-  }
-  try {
-    localStorage.setItem(CUSTOM_SOUNDS_KEY, JSON.stringify(current));
-  } catch {
-    // Si el archivo supera el cupo de localStorage, se conserva en memoria durante la sesión
-  }
-  return current;
-}
-
-export function resetSoundToDefault(kind) {
-  return setCustomSoundSource(kind, '');
-}
-
-export function resetAllSoundsToDefault() {
-  try {
-    localStorage.removeItem(CUSTOM_SOUNDS_KEY);
+    if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+      return parsed;
+    }
   } catch {
     // Ignorar
   }
-  return {};
+  return sharedCustomSounds;
 }
 
 export function validateAudioDuration(file, maxSeconds = MAX_SOUND_DURATION_SEC) {
@@ -71,7 +57,7 @@ export function validateAudioDuration(file, maxSeconds = MAX_SOUND_DURATION_SEC)
       const duration = Number(audio.duration) || 0;
       URL.revokeObjectURL(blobUrl);
       if (duration <= 0) {
-        reject(new Error('No se pudo determinar la duración del audio.'));
+        reject(new Error('No se pudo leer la duración del audio.'));
         return;
       }
       if (duration > maxSeconds) {
