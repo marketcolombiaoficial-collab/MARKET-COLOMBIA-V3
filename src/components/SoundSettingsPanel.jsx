@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Volume2, Upload, RotateCcw, Play } from 'lucide-react';
 import {
   MAX_SOUND_DURATION_SEC,
   isSoundEnabled,
   setSoundEnabled,
   getCustomSoundsMap,
-  setCustomSoundSource,
-  resetSoundToDefault,
-  resetAllSoundsToDefault,
+  setGlobalCustomSounds,
   validateAudioDuration,
   readFileAsDataUrl,
   playSoftSound,
@@ -20,11 +18,34 @@ const SOUND_EVENTS = [
   { key: 'edit', label: 'Edición / ajuste' },
 ];
 
-export default function SoundSettingsPanel({ compact = false }) {
+export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = null }) {
   const [enabled, setEnabled] = useState(() => isSoundEnabled());
   const [customMap, setCustomMap] = useState(() => getCustomSoundsMap());
   const [statusText, setStatusText] = useState('');
   const [busyKey, setBusyKey] = useState('');
+
+  useEffect(() => {
+    if (initialSoundsMap && typeof initialSoundsMap === 'object') {
+      setCustomMap(initialSoundsMap);
+      setGlobalCustomSounds(initialSoundsMap);
+    }
+  }, [initialSoundsMap]);
+
+  const persistSoundsMap = async (nextMap) => {
+    setCustomMap(nextMap);
+    setGlobalCustomSounds(nextMap);
+    try {
+      await supabase
+        .from('store_settings')
+        .update({ custom_sounds: nextMap, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+      if (typeof onSaved === 'function') {
+        onSaved();
+      }
+    } catch {
+      // Si la columna custom_sounds aún no existe en store_settings, queda en respaldo local
+    }
+  };
 
   const handleToggle = (checked) => {
     setSoundEnabled(checked);
@@ -45,24 +66,20 @@ export default function SoundSettingsPanel({ compact = false }) {
       const duration = await validateAudioDuration(file, MAX_SOUND_DURATION_SEC);
       let finalSource = await readFileAsDataUrl(file);
 
-      try {
-        const ext = file.name.split('.').pop() || 'mp3';
-        const path = `sounds/${kind}-${Date.now()}.${ext}`;
-        const { error } = await supabase.storage.from('market-images').upload(path, file);
-        if (!error) {
-          const { data: pub } = supabase.storage.from('market-images').getPublicUrl(path);
-          if (pub?.publicUrl) {
-            finalSource = pub.publicUrl;
-          }
+      const ext = file.name.split('.').pop() || 'mp3';
+      const path = `sounds/${kind}-${Date.now()}.${ext}`;
+      const { error } = await supabase.storage.from('market-images').upload(path, file);
+      if (!error) {
+        const { data: pub } = supabase.storage.from('market-images').getPublicUrl(path);
+        if (pub?.publicUrl) {
+          finalSource = pub.publicUrl;
         }
-      } catch {
-        // Conserva data URL local si Storage no aplica
       }
 
-      const updated = setCustomSoundSource(kind, finalSource);
-      setCustomMap({ ...updated });
+      const nextMap = { ...customMap, [kind]: finalSource };
+      await persistSoundsMap(nextMap);
       setStatusText(
-        `Audio asignado (${duration.toFixed(1)} s, máx. ${MAX_SOUND_DURATION_SEC} s).`
+        `Sonido guardado (${duration.toFixed(1)} s, máx. ${MAX_SOUND_DURATION_SEC} s) para toda la tienda.`
       );
       playSoftSound(kind);
     } catch (err) {
@@ -72,34 +89,31 @@ export default function SoundSettingsPanel({ compact = false }) {
     }
   };
 
-  const handleResetOne = (kind) => {
-    const updated = resetSoundToDefault(kind);
-    setCustomMap({ ...updated });
+  const handleResetOne = async (kind) => {
+    const nextMap = { ...customMap };
+    delete nextMap[kind];
+    await persistSoundsMap(nextMap);
     setStatusText('Efecto restaurado por defecto.');
     playSoftSound(kind);
   };
 
-  const handleResetAll = () => {
-    resetAllSoundsToDefault();
-    setCustomMap({});
-    setStatusText('Todos los sonidos volvieron a su configuración por defecto.');
+  const handleResetAll = async () => {
+    await persistSoundsMap({});
+    setStatusText('Todos los sonidos volvieron a por defecto.');
     playSoftSound('success');
   };
 
   return (
-    <div
-      className={`bg-white rounded-3xl border border-slate-200 shadow-sm space-y-4 ${
-        compact ? 'p-4' : 'p-6'
-      }`}
-    >
+    <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-extrabold text-[#123B5D] flex items-center gap-2">
-            <Volume2 className="w-4 h-4" /> Sonidos interactivos (máx. {MAX_SOUND_DURATION_SEC} s)
-          </h3>
+          <h2 className="text-lg font-extrabold text-[#123B5D] flex items-center gap-2">
+            <Volume2 className="w-5 h-5" /> Sonidos interactivos de la tienda (máx.{' '}
+            {MAX_SOUND_DURATION_SEC} s)
+          </h2>
           <p className="text-xs text-slate-500">
-            Solo administración: usa los sonidos por defecto o adjunta tus propios archivos de hasta{' '}
-            {MAX_SOUND_DURATION_SEC} segundos.
+            Solo administración: adjunta tus propios archivos de hasta {MAX_SOUND_DURATION_SEC}{' '}
+            segundos para todo el que abra el link, o déjalos por defecto.
           </p>
         </div>
 
