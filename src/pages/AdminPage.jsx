@@ -34,9 +34,15 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
 import { ORDER_STATUSES, SHIPPING_MODES } from '../config/storeDefaults';
-import { isSoundEnabled, setSoundEnabled, playSoftSound } from '../utils/uiSounds';
+import {
+  isSoundEnabled,
+  setSoundEnabled,
+  playSoftSound,
+  setGlobalCustomSounds,
+} from '../utils/uiSounds';
 import LeaderControlPanel from '../components/LeaderControlPanel';
 import SellerProfilePanel from '../components/SellerProfilePanel';
+import SoundSettingsPanel from '../components/SoundSettingsPanel';
 
 const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
 const LEAD_ADMIN_EMAIL = 'marketcolombia.oficial@gmail.com';
@@ -370,6 +376,11 @@ export default function AdminPage({
   const [secondFactorPassed, setSecondFactorPassed] = useState(false);
 
   const [soundEffectsActive, setSoundEffectsActive] = useState(() => isSoundEnabled());
+  const [customSoundsMap, setCustomSoundsMap] = useState(
+    storeSettings?.custom_sounds && typeof storeSettings.custom_sounds === 'object'
+      ? storeSettings.custom_sounds
+      : {}
+  );
 
   const [activeTab, setActiveTab] = useState('orders');
   const [orders, setOrders] = useState([]);
@@ -563,6 +574,11 @@ export default function AdminPage({
       if (dbGuides.length > 0) {
         setGuidesLibrary(dbGuides);
         saveGuidesLibraryToLocal(dbGuides);
+      }
+
+      if (storeSettings.custom_sounds && typeof storeSettings.custom_sounds === 'object') {
+        setCustomSoundsMap(storeSettings.custom_sounds);
+        setGlobalCustomSounds(storeSettings.custom_sounds);
       }
     }
   }, [storeSettings]);
@@ -3107,6 +3123,11 @@ export default function AdminPage({
               />
             </label>
           </div>
+
+          <SoundSettingsPanel
+            initialSoundsMap={customSoundsMap}
+            onSaved={onRefreshData}
+          />
 
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
             <div>
