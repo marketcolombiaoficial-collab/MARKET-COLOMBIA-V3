@@ -7,6 +7,7 @@ import {
   setSoundVolume,
   getSoundVolume,
 } from './utils/uiSounds';
+import { startBlockWatcher } from './utils/userAccessGuard';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import HomePage from './pages/HomePage';
@@ -22,6 +23,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [user, setUser] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [blockedAccountInfo, setBlockedAccountInfo] = useState(null);
 
   const applyStoreSettings = useCallback((settingsRow) => {
     if (!settingsRow) return;
@@ -106,6 +108,30 @@ export default function App() {
     return () => authListener.subscription.unsubscribe();
   }, [refreshUnreadNotifications]);
 
+  // Vigila cada 5 segundos si el usuario con sesión activa es bloqueado
+  useEffect(() => {
+    if (!user?.email) return;
+
+    const stopWatcher = startBlockWatcher({
+      email: user.email,
+      intervalMs: 5000,
+      onStatusChange: async (status) => {
+        if (status.blocked) {
+          setBlockedAccountInfo({
+            email: user.email,
+            reason: status.reason,
+            blockedAt: status.blockedAt,
+          });
+          await supabase.auth.signOut();
+          setUser(null);
+          setUnreadNotifications(0);
+        }
+      },
+    });
+
+    return stopWatcher;
+  }, [user?.email]);
+
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     setUser(null);
@@ -124,6 +150,37 @@ export default function App() {
       />
 
       <main className="flex-1">
+        {blockedAccountInfo && (
+          <div className="max-w-xl mx-auto mt-6 px-4">
+            <div className="bg-white border border-red-200 rounded-3xl p-5 shadow space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-[#D94F4F]">
+                  Cuenta bloqueada
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setBlockedAccountInfo(null)}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800"
+                >
+                  Cerrar aviso
+                </button>
+              </div>
+              <p className="text-xs text-slate-700">
+                La cuenta <strong>{blockedAccountInfo.email}</strong> fue bloqueada.
+              </p>
+              <p className="text-xs text-red-900 bg-red-50 p-2.5 rounded-xl border border-red-200">
+                <strong>Motivo:</strong> {blockedAccountInfo.reason}
+              </p>
+              {blockedAccountInfo.blockedAt && (
+                <p className="text-[11px] text-slate-500">
+                  Fecha de bloqueo:{' '}
+                  {new Date(blockedAccountInfo.blockedAt).toLocaleString('es-CO')}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         <Routes>
           <Route
             path="/"
