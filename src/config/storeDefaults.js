@@ -8,6 +8,8 @@ export const STORE_DEFAULTS = {
   contact_email: 'marketcolombia.oficial@gmail.com',
 };
 
+export const SHIPPING_MODES = [];
+
 export const ORDER_STATUSES = [
   'Nuevo',
   'En preparación',
