@@ -4,6 +4,7 @@ import { Star, Store, PackageCheck, PackageX, Heart } from 'lucide-react';
 import { formatCOP } from '../utils/formatCOP';
 import { supabase } from '../lib/supabaseClient';
 import CustomProductBadge from './CustomProductBadge';
+import ProductPriceBadge from './ProductPriceBadge';
 
 export default function ProductCard({ product, categoryName, user }) {
   const [isFavorite, setIsFavorite] = useState(false);
@@ -162,14 +163,15 @@ export default function ProductCard({ product, categoryName, user }) {
             )}
           </div>
 
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <p className="text-xl font-extrabold text-[#123B5D]">
               {formatCOP(product.price)}
             </p>
-            <p className="text-[11px] text-emerald-700 font-medium">
-              Precio fijo real
-            </p>
+            <ProductPriceBadge product={product} />
           </div>
+          <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
+            Precio fijo real
+          </p>
         </div>
       </div>
 
