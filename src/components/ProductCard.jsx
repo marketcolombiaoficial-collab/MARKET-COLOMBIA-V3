@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, Truck, Globe, Store, PackageCheck, PackageX, Heart } from 'lucide-react';
+import { Star, Store, PackageCheck, PackageX, Heart } from 'lucide-react';
 import { formatCOP } from '../utils/formatCOP';
 import { supabase } from '../lib/supabaseClient';
 
@@ -16,7 +16,6 @@ export default function ProductCard({ product, categoryName, user }) {
 
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const rating = Number(product.rating_override || 5).toFixed(1);
-  const isCol = product.shipping_type === 'Envío Col';
 
   useEffect(() => {
     let active = true;
@@ -110,17 +109,6 @@ export default function ProductCard({ product, categoryName, user }) {
             loading="lazy"
           />
 
-          <span
-            className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 shadow-sm ${
-              isCol
-                ? 'bg-emerald-600 text-white'
-                : 'bg-[#123B5D] text-[#F2C14E]'
-            }`}
-          >
-            {isCol ? <Truck className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
-            {product.shipping_type} · Gratis
-          </span>
-
           <button
             type="button"
             onClick={handleToggleFavorite}
@@ -169,7 +157,7 @@ export default function ProductCard({ product, categoryName, user }) {
               {formatCOP(product.price)}
             </p>
             <p className="text-[11px] text-emerald-700 font-medium">
-              Precio fijo real · {product.shipping_type} gratis
+              Precio fijo real
             </p>
           </div>
         </div>
