@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP } from '../utils/formatCOP';
+import {
+  syncUserSessionAndCheckBlock,
+  startBlockWatcher,
+} from '../utils/userAccessGuard';
 
 const TIMELINE_STEPS = ['Nuevo', 'En preparación', 'Enviado', 'Entregado'];
 
@@ -41,6 +45,46 @@ async function postBuyerSecurity(payload) {
   }
 }
 
+function BlockedAccountScreen({ blockInfo, onUnlocked }) {
+  useEffect(() => {
+    if (!blockInfo?.email) return;
+    const stop = startBlockWatcher({
+      email: blockInfo.email,
+      intervalMs: 5000,
+      onStatusChange: (status) => {
+        if (!status.blocked && typeof onUnlocked === 'function') {
+          onUnlocked();
+        }
+      },
+    });
+    return stop;
+  }, [blockInfo?.email, onUnlocked]);
+
+  return (
+    <div className="max-w-md mx-auto my-12 px-4">
+      <div className="bg-white border border-red-200 rounded-3xl p-6 shadow space-y-3 text-center">
+        <h2 className="text-xl font-extrabold text-[#D94F4F]">Cuenta bloqueada</h2>
+        <p className="text-sm text-slate-700">
+          La cuenta <strong>{blockInfo?.email}</strong> se encuentra bloqueada.
+        </p>
+        <p className="text-xs bg-red-50 text-red-900 p-3 rounded-2xl border border-red-200">
+          <strong>Motivo:</strong> {blockInfo?.reason || 'Infracción registrada'}
+        </p>
+        {blockInfo?.blockedAt && (
+          <p className="text-xs text-slate-500">
+            <strong>Fecha de bloqueo:</strong>{' '}
+            {new Date(blockInfo.blockedAt).toLocaleString('es-CO')}
+          </p>
+        )}
+        <p className="text-[11px] text-slate-400 pt-1">
+          Verificando estado cada 5 segundos: si se retira el bloqueo, podrás volver a iniciar
+          sesión automáticamente.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function ProfilePage({ user, products, storeSettings, onNotificationsUpdated }) {
   const [activeSection, setActiveSection] = useState('orders');
   const [orders, setOrders] = useState([]);
@@ -50,6 +94,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [blockedAccount, setBlockedAccount] = useState(null);
 
   // Autenticación y gestión de contraseña con Supabase Auth
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup' | 'recovery'
@@ -140,6 +185,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
 
   useEffect(() => {
     if (user?.email) {
+      setBlockedAccount(null);
       setAddrFullName(
         user.user_metadata?.full_name ||
           user.user_metadata?.name ||
@@ -166,7 +212,10 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   }, [buyerEmail, orders, onNotificationsUpdated]);
 
   useEffect(() => {
-    if (activeSection === 'notifications' && orders.some((o) => o.last_status_seen_by_buyer === false)) {
+    if (
+      activeSection === 'notifications' &&
+      orders.some((o) => o.last_status_seen_by_buyer === false)
+    ) {
       markNotificationsAsRead();
     }
   }, [activeSection, orders, markNotificationsAsRead]);
@@ -220,24 +269,26 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     e.preventDefault();
     setErrorMsg('');
     setStatusMsg('');
+    setBlockedAccount(null);
 
     const cleanEmail = authEmail.trim().toLowerCase();
     const cleanName = authName.trim() || cleanEmail.split('@')[0];
+    const enteredSecret = authPassword;
 
     if (authMode === 'recovery') {
       await handleForgotPassword(cleanEmail);
       return;
     }
 
-    if (!cleanEmail || !authPassword) {
+    if (!cleanEmail || !enteredSecret) {
       setErrorMsg('Ingresa tu correo y contraseña.');
       return;
     }
-    if (authPassword.length < 8) {
+    if (enteredSecret.length < 8) {
       setErrorMsg('La contraseña debe tener al menos 8 caracteres.');
       return;
     }
-    if (authMode === 'signup' && authPassword !== authRepeatPassword) {
+    if (authMode === 'signup' && enteredSecret !== authRepeatPassword) {
       setErrorMsg('Las contraseñas no coinciden.');
       return;
     }
@@ -247,7 +298,7 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     if (authMode === 'signup') {
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
-        password: authPassword,
+        password: enteredSecret,
         options: {
           data: {
             full_name: cleanName,
@@ -269,8 +320,11 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
               ...(data?.user?.id ? { id: data.user.id } : {}),
               email: cleanEmail,
               full_name: cleanName,
-              client_access_key: authPassword,
+              client_access_key: enteredSecret,
               password_updated_at: nowIso,
+              last_login_at: data?.session ? nowIso : null,
+              last_seen_at: nowIso,
+              created_at: nowIso,
             },
           ],
           { onConflict: 'email' }
@@ -306,20 +360,42 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
         setStatusMsg('Cuenta creada e iniciaste sesión correctamente.');
       }
     } else {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
-        password: authPassword,
+        password: enteredSecret,
       });
-      setAuthLoading(false);
 
       if (error) {
+        setAuthLoading(false);
         setErrorMsg('No se pudo iniciar sesión: ' + error.message);
+        return;
+      }
+
+      const signedEmail = (data?.user?.email || cleanEmail).toLowerCase();
+      const accessCheck = await syncUserSessionAndCheckBlock({
+        email: signedEmail,
+        userId: data?.user?.id || null,
+        enteredPassword: enteredSecret,
+        isNewLogin: true,
+      });
+
+      setAuthLoading(false);
+
+      if (accessCheck.blocked) {
+        await supabase.auth.signOut();
+        setAuthPassword('');
+        setBlockedAccount({
+          email: signedEmail,
+          reason: accessCheck.reason,
+          blockedAt: accessCheck.blockedAt,
+        });
         return;
       }
 
       await postBuyerSecurity({
         action: 'log_event',
-        email: cleanEmail,
+        user_id: data?.user?.id || null,
+        email: signedEmail,
         event_type: 'login',
         details: 'Inicio de sesión desde perfil',
       });
@@ -530,6 +606,21 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     setStatusMsg('Forma de pago eliminada.');
     loadBuyerData();
   };
+
+  if (blockedAccount) {
+    return (
+      <BlockedAccountScreen
+        blockInfo={blockedAccount}
+        onUnlocked={() => {
+          setBlockedAccount(null);
+          setAuthMode('login');
+          setStatusMsg(
+            'Tu cuenta ya fue desbloqueada. Ingresa tu correo y contraseña para entrar.'
+          );
+        }}
+      />
+    );
+  }
 
   if (!user) {
     return (
