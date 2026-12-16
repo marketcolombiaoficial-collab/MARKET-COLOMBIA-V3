@@ -2,6 +2,12 @@ import React, { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { formatCOP } from "../utils/formatCOP";
 
+function normalizeIntegerStars(val) {
+  const num = Math.round(Number(val));
+  if (!Number.isFinite(num)) return 5;
+  return Math.min(5, Math.max(1, num));
+}
+
 export default function SellerProfileModal({
   sellerName,
   sellerId,
@@ -10,6 +16,8 @@ export default function SellerProfileModal({
 }) {
   const [seller, setSeller] = useState(null);
   const [reviews, setReviews] = useState([]);
+  const [ordersCount, setOrdersCount] = useState(0);
+  const [returnsCount, setReturnsCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -37,13 +45,11 @@ export default function SellerProfileModal({
         sellerRow = data || null;
       }
 
+      const targetName = (sellerRow?.name || sellerName || "").trim();
       const matchedProducts = products.filter((p) => {
         if (sellerRow?.id && p.seller_id === sellerRow.id) return true;
         const pSeller = (p.seller_name || "").trim().toLowerCase();
-        const targetName = (sellerRow?.name || sellerName || "")
-          .trim()
-          .toLowerCase();
-        return targetName && pSeller === targetName;
+        return targetName && pSeller === targetName.toLowerCase();
       });
 
       const productIds = matchedProducts.map((p) => p.id).filter(Boolean);
@@ -57,6 +63,24 @@ export default function SellerProfileModal({
         loadedReviews = revData || [];
       }
 
+      let totalOrders = Number(sellerRow?.completed_orders_count) || 0;
+      let totalReturns = Number(sellerRow?.returns_count) || 0;
+
+      if (targetName) {
+        const { data: ordData } = await supabase
+          .from("orders")
+          .select("id, quantity, status, return_status, seller_name")
+          .ilike("seller_name", targetName);
+
+        if (Array.isArray(ordData) && ordData.length > 0) {
+          totalOrders = ordData.reduce(
+            (acc, o) => acc + (Number(o.quantity) || 1),
+            0
+          );
+          totalReturns = ordData.filter((o) => Boolean(o.return_status)).length;
+        }
+      }
+
       if (!active) return;
       setSeller(
         sellerRow || {
@@ -66,13 +90,17 @@ export default function SellerProfileModal({
           shipping_zones: "Cobertura nacional en Colombia",
           tenure_label: "Tienda activa",
           is_verified: false,
-          rating_stars: 5.0,
+          rating_stars: 5,
           penalty_reason: "",
+          penalty_history: [],
           completed_orders_count: 0,
+          returns_count: 0,
           extra_metrics_note: "",
         }
       );
       setReviews(loadedReviews);
+      setOrdersCount(totalOrders);
+      setReturnsCount(totalReturns);
       setLoading(false);
     }
 
@@ -89,10 +117,16 @@ export default function SellerProfileModal({
     return targetName && pSeller === targetName;
   });
 
-  const totalSalesUnits = linkedProducts.reduce(
+  const sellerStars = normalizeIntegerStars(seller?.rating_stars ?? 5);
+  const totalStockUnits = linkedProducts.reduce(
+    (sum, item) => sum + (Number(item.stock_quantity) || 0),
+    0
+  );
+  const productMonthlySalesSum = linkedProducts.reduce(
     (sum, item) => sum + (Number(item.monthly_sales_count) || 0),
     0
   );
+  const accumulatedSales = Math.max(ordersCount, productMonthlySalesSum);
 
   const avgReviewRating =
     reviews.length > 0
@@ -100,7 +134,21 @@ export default function SellerProfileModal({
           reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) /
           reviews.length
         ).toFixed(1)
-      : Number(seller?.rating_stars ?? 5.0).toFixed(1);
+      : "—";
+
+  const penaltyHistory = Array.isArray(seller?.penalty_history)
+    ? seller.penalty_history
+    : seller?.penalty_reason
+    ? [
+        {
+          id: "legacy-penalty",
+          date: seller.penalty_updated_at || null,
+          from_stars: null,
+          to_stars: sellerStars,
+          reason: seller.penalty_reason,
+        },
+      ]
+    : [];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
@@ -120,14 +168,18 @@ export default function SellerProfileModal({
                 <h2 className="text-xl font-extrabold text-[#123B5D]">
                   {seller?.name || sellerName}
                 </h2>
-                {seller?.is_verified && (
-                  <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                    Tienda verificada
-                  </span>
-                )}
+                <span
+                  className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
+                    seller?.is_verified
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  {seller?.is_verified ? "Estado: Verificada" : "Estado: Activa"}
+                </span>
               </div>
-              <p className="text-xs font-bold text-slate-700 mt-0.5">
-                Reputación: {Number(seller?.rating_stars ?? 5.0).toFixed(1)} ★ ·{" "}
+              <p className="text-xs font-bold text-slate-800 mt-0.5">
+                Reputación del vendedor: {sellerStars} ★ ·{" "}
                 {seller?.tenure_label || "Tienda activa"}
               </p>
               {seller?.shipping_zones && (
@@ -149,7 +201,7 @@ export default function SellerProfileModal({
 
         {loading ? (
           <p className="text-xs text-slate-500 py-6 text-center">
-            Cargando métricas y reseñas del vendedor...
+            Cargando métricas, faltas y reseñas del vendedor...
           </p>
         ) : (
           <>
@@ -159,47 +211,46 @@ export default function SellerProfileModal({
               </p>
             )}
 
-            {seller?.penalty_reason && (
-              <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900">
-                <strong>Aviso de moderación del administrador:</strong>{" "}
-                {seller.penalty_reason}
-              </div>
-            )}
-
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
                 <span className="text-[11px] font-bold text-slate-500 block">
-                  Ventas sumadas
+                  Promedio reseñas
                 </span>
                 <p className="text-base font-extrabold text-[#123B5D]">
-                  {totalSalesUnits} und.
+                  {avgReviewRating} {avgReviewRating !== "—" ? "★" : ""}
+                </p>
+                <span className="text-[10px] text-slate-500">
+                  {reviews.length} reseñas
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                <span className="text-[11px] font-bold text-slate-500 block">
+                  Ventas acumuladas
+                </span>
+                <p className="text-base font-extrabold text-[#123B5D]">
+                  {accumulatedSales} und.
+                </p>
+                <span className="text-[10px] text-slate-500">
+                  {linkedProducts.length} productos
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                <span className="text-[11px] font-bold text-slate-500 block">
+                  Devoluciones
+                </span>
+                <p className="text-base font-extrabold text-[#123B5D]">
+                  {returnsCount}
                 </p>
               </div>
 
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
                 <span className="text-[11px] font-bold text-slate-500 block">
-                  Productos vinculados
+                  Stock total
                 </span>
                 <p className="text-base font-extrabold text-[#123B5D]">
-                  {linkedProducts.length}
-                </p>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                <span className="text-[11px] font-bold text-slate-500 block">
-                  Calificación reseñas
-                </span>
-                <p className="text-base font-extrabold text-[#123B5D]">
-                  {avgReviewRating} ★
-                </p>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                <span className="text-[11px] font-bold text-slate-500 block">
-                  Pedidos completados
-                </span>
-                <p className="text-base font-extrabold text-[#123B5D]">
-                  {Number(seller?.completed_orders_count) || 0}
+                  {totalStockUnits} und.
                 </p>
               </div>
             </div>
@@ -210,16 +261,45 @@ export default function SellerProfileModal({
               </p>
             )}
 
+            <div className="p-4 rounded-2xl bg-red-50/70 border border-red-200 space-y-2">
+              <h3 className="text-xs font-extrabold uppercase text-red-900">
+                Historial de faltas ({penaltyHistory.length})
+              </h3>
+              {penaltyHistory.length === 0 ? (
+                <p className="text-xs text-red-800/80">
+                  Sin faltas registradas por administración.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                  {penaltyHistory.map((item, idx) => (
+                    <div
+                      key={item.id || idx}
+                      className="bg-white rounded-xl border border-red-200 p-2.5 text-xs"
+                    >
+                      <p className="font-bold text-red-900">
+                        {item.from_stars ? `${item.from_stars} ★ → ` : ""}
+                        {item.to_stars ?? sellerStars} ★
+                        {item.date
+                          ? ` · ${new Date(item.date).toLocaleDateString("es-CO")}`
+                          : ""}
+                      </p>
+                      <p className="text-slate-700 mt-0.5">{item.reason}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2">
               <h3 className="text-sm font-extrabold text-slate-900">
-                Productos de este vendedor ({linkedProducts.length})
+                Productos vinculados ({linkedProducts.length})
               </h3>
               {linkedProducts.length === 0 ? (
                 <p className="text-xs text-slate-500">
                   Aún no hay productos vinculados a este vendedor.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-40 overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-44 overflow-y-auto pr-1">
                   {linkedProducts.map((p) => (
                     <div
                       key={p.id}
@@ -236,7 +316,7 @@ export default function SellerProfileModal({
                       <div className="min-w-0">
                         <p className="font-bold text-slate-900 truncate">{p.title}</p>
                         <p className="font-extrabold text-[#123B5D]">
-                          {formatCOP(p.price)}
+                          {formatCOP(p.price)} · Stock: {Number(p.stock_quantity) || 0}
                         </p>
                       </div>
                     </div>
