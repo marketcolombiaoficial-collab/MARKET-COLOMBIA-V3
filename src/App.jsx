@@ -2,6 +2,11 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { supabase } from './lib/supabaseClient';
 import { STORE_DEFAULTS } from './config/storeDefaults';
+import {
+  setGlobalCustomSounds,
+  setSoundVolume,
+  getSoundVolume,
+} from './utils/uiSounds';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import HomePage from './pages/HomePage';
@@ -18,6 +23,14 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
+  const applyStoreSettings = useCallback((settingsRow) => {
+    if (!settingsRow) return;
+    setStoreSettings({ ...STORE_DEFAULTS, ...settingsRow });
+    if (settingsRow.custom_sounds && typeof settingsRow.custom_sounds === 'object') {
+      setGlobalCustomSounds(settingsRow.custom_sounds, { overwriteLocal: true });
+    }
+  }, []);
+
   const loadStoreData = useCallback(async () => {
     setLoading(true);
     const [prodRes, catRes, setRes] = await Promise.all([
@@ -29,10 +42,10 @@ export default function App() {
     setProducts(prodRes.data || []);
     setCategories(catRes.data || []);
     if (setRes.data) {
-      setStoreSettings(setRes.data);
+      applyStoreSettings(setRes.data);
     }
     setLoading(false);
-  }, []);
+  }, [applyStoreSettings]);
 
   const refreshUnreadNotifications = useCallback(async (currentUser) => {
     const email = currentUser?.email;
@@ -50,8 +63,34 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setSoundVolume(getSoundVolume());
     loadStoreData();
   }, [loadStoreData]);
+
+  // Sincroniza cambios de store_settings (incluyendo custom_sounds) en tiempo real para todos los dispositivos
+  useEffect(() => {
+    const channel = supabase
+      .channel('app_store_settings_realtime')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'store_settings',
+          filter: 'id=eq.1',
+        },
+        (payload) => {
+          if (payload?.new) {
+            applyStoreSettings(payload.new);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [applyStoreSettings]);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
