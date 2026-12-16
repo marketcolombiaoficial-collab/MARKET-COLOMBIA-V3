@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Star, Store, PackageCheck, PackageX, Heart } from 'lucide-react';
-import { formatCOP } from '../utils/formatCOP';
 import { supabase } from '../lib/supabaseClient';
 import CustomProductBadge from './CustomProductBadge';
 import ProductPriceBadge from './ProductPriceBadge';
@@ -163,10 +162,7 @@ export default function ProductCard({ product, categoryName, user }) {
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <p className="text-xl font-extrabold text-[#123B5D]">
-              {formatCOP(product.price)}
-            </p>
+          <div className="mt-3">
             <ProductPriceBadge product={product} />
           </div>
           <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
