@@ -69,7 +69,7 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
 
   useEffect(() => {
     if (initialSoundsMap && typeof initialSoundsMap === 'object') {
-      const merged = setGlobalCustomSounds(initialSoundsMap);
+      const merged = setGlobalCustomSounds(initialSoundsMap, { overwriteLocal: true });
       setSavedMap(merged);
       if (!hasUnsavedChanges) {
         setDraftMap(merged);
@@ -211,15 +211,15 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
       }
 
       if (dbError) {
-        setStatusText('Guardado en este equipo, pero revisa Supabase: ' + dbError.message);
-      } else {
-        setStatusText('Guardado y sincronizado para todos los dispositivos.');
+        setStatusText('Error guardando en Supabase: ' + dbError.message);
+        return;
       }
 
       const committed = replaceAllCustomSounds(draftMap);
       setSavedMap(committed);
       setDraftMap(committed);
       setHasUnsavedChanges(false);
+      setStatusText('Guardado y sincronizado para todos los dispositivos.');
 
       if (typeof onSaved === 'function') {
         onSaved(committed);
@@ -282,7 +282,6 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         </div>
       </div>
 
-      {/* Reproductor: segundos, pausa y amplificación hasta 200% */}
       <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -381,7 +380,6 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         </div>
       </div>
 
-      {/* Lista de eventos */}
       <div className="space-y-2.5">
         {SOUND_EVENTS.map((ev) => {
           const draftEntry = draftMap[ev.key];
