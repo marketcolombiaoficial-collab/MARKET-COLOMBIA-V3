@@ -339,5 +339,3 @@ export default function HomePage({
     </div>
   );
 }
-
-¿Continuamos ahora con **Bloque 3** (precios tachados, porcentaje de descuento y ahorro visible en las tarjetas) o quieres pasar a **Bloque 4** (reputación de vendedores y estrellas)?
