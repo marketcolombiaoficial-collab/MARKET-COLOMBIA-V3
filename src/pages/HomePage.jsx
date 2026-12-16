@@ -3,6 +3,16 @@ import { SlidersHorizontal, ArrowUpDown, ShieldCheck, X } from 'lucide-react';
 import ProductCard from '../components/ProductCard';
 import { playSoftSound } from '../utils/uiSounds';
 
+function cleanStoreText(text = '') {
+  return String(text || '')
+    .replace(/env[ií]o\s*col\s*(y\s*)?/gi, '')
+    .replace(/env[ií]o\s*international\s*(y\s*)?/gi, '')
+    .replace(/\bgratis\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+\./g, '.')
+    .trim();
+}
+
 function FiltersContent({
   selectedCategory,
   setSelectedCategory,
@@ -185,21 +195,31 @@ export default function HomePage({
     onClearFilters: clearFilters,
   };
 
+  const sloganText = cleanStoreText(
+    storeSettings?.slogan || 'De Colombia para todo el mundo.'
+  );
+  const heroTitleText = cleanStoreText(
+    storeSettings?.hero_title ||
+      'Compra directo, seguro y a precios reales en toda Colombia'
+  );
+  const heroSubtitleText = cleanStoreText(
+    storeSettings?.hero_subtitle ||
+      'Catálogo seleccionado con precios claros en COP. Sin descuentos falsos ni precios inflados.'
+  );
+
   return (
     <div>
       <section className="bg-gradient-to-r from-[#123B5D] via-[#174b75] to-[#0C2942] text-white">
         <div className="max-w-7xl mx-auto px-4 py-8 md:py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="max-w-2xl">
             <span className="inline-block bg-[#F2C14E] text-[#123B5D] text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wide mb-3">
-              {storeSettings?.slogan || 'De Colombia para todo el mundo.'}
+              {sloganText}
             </span>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold leading-tight">
-              {storeSettings?.hero_title ||
-                'Compra directo, seguro y a precios reales en toda Colombia'}
+              {heroTitleText}
             </h1>
             <p className="text-sm sm:text-base text-slate-200 mt-2.5">
-              {storeSettings?.hero_subtitle ||
-                'Catálogo seleccionado con precios claros en COP y sin descuentos falsos ni precios inflados.'}
+              {heroSubtitleText}
             </p>
           </div>
 
