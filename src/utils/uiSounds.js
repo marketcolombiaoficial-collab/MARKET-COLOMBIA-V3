@@ -1,6 +1,6 @@
 const SOUND_ENABLED_KEY = 'mc_sound_enabled_v1';
 const CUSTOM_SOUNDS_KEY = 'mc_custom_sounds_v1';
-const SOUND_VOLUME_KEY = 'mc_sound_volume_v1'; // 0 a 2 (0% a 200%)
+const SOUND_VOLUME_KEY = 'mc_sound_volume_v1';
 export const MAX_SOUND_DURATION_SEC = 30;
 export const MAX_SOUND_GAIN = 2.0; // 200%
 
@@ -18,7 +18,7 @@ function notifyListeners() {
     try {
       fn(snapshot);
     } catch {
-      // Ignorar errores de suscriptores
+      // Ignorar
     }
   });
 }
@@ -82,7 +82,7 @@ export function setSoundEnabled(enabled) {
 }
 
 export function getSoundVolume() {
-  if (typeof window === 'undefined') return 1.0; // 100% por defecto
+  if (typeof window === 'undefined') return 1.0;
   try {
     const raw = window.localStorage.getItem(SOUND_VOLUME_KEY);
     const num = raw === null ? 1.0 : Number(raw);
@@ -102,7 +102,6 @@ function applyGainToGraph(gainValue) {
     }
   }
   if (activeAudioElement) {
-    // Mantener el audio base a 1.0 y amplificar mediante GainNode hasta 2.0 (200%)
     activeAudioElement.volume = 1.0;
   }
 }
@@ -140,7 +139,6 @@ function ensureAudioGraph(audioEl) {
       gainNode = audioCtx.createGain();
       gainNode.connect(audioCtx.destination);
     }
-    // Solo se puede crear un MediaElementSourceNode por elemento <audio>
     if (mediaSourceNode && mediaSourceNode._boundAudio === audioEl) {
       applyGainToGraph(getSoundVolume());
       return;
@@ -159,7 +157,6 @@ function ensureAudioGraph(audioEl) {
     audioEl.volume = 1.0;
     applyGainToGraph(getSoundVolume());
   } catch {
-    // Fallback si el navegador bloquea el grafo WebAudio
     audioEl.volume = Math.min(1, getSoundVolume());
   }
 }
@@ -171,7 +168,6 @@ export function getCustomSoundsMap() {
 
 export const getCustomSounds = getCustomSoundsMap;
 
-// Sincroniza mapa desde Supabase: si remoteMap tiene datos válidos, prevalece para que otros dispositivos (ej. celular) reciban los cambios
 export function setGlobalCustomSounds(soundsMap, { overwriteLocal = false } = {}) {
   const incoming = safeParseMap(soundsMap);
   const localMap = overwriteLocal ? {} : readStorageMap();
@@ -301,7 +297,6 @@ export function seekSound(seconds) {
   notifyListeners();
 }
 
-// Permite reproducir un borrador aún no guardado pasando draftEntry
 export function playOrResumeSound(eventKey = 'tap', draftEntry = null) {
   if (!isSoundEnabled() || typeof window === 'undefined') return Promise.resolve(false);
 
@@ -311,9 +306,9 @@ export function playOrResumeSound(eventKey = 'tap', draftEntry = null) {
   if (!src) {
     pauseSound();
     try {
-      const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtxClass) {
-        const ctx = new AudioCtxClass();
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        const ctx = new AudioContextClass();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
