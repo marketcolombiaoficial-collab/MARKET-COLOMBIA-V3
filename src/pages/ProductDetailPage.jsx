@@ -84,17 +84,6 @@ function getYoutubeEmbedUrl(rawUrl) {
   return '';
 }
 
-function isDirectVideoUrl(rawUrl) {
-  if (!rawUrl) return false;
-  const clean = rawUrl.trim().toLowerCase().split('?')[0];
-  return (
-    clean.endsWith('.mp4') ||
-    clean.endsWith('.webm') ||
-    clean.endsWith('.ogg') ||
-    clean.endsWith('.mov')
-  );
-}
-
 function normalizeVariantEntries(rawVariants, rawModelImages, imagesList) {
   const modelImageMap =
     rawModelImages && typeof rawModelImages === 'object' && !Array.isArray(rawModelImages)
@@ -475,7 +464,15 @@ export default function ProductDetailPage({ products, categories, user }) {
 
   const category = categories.find((c) => c.id === product.category_id);
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
-  const ratingValue = Number(product.rating_override || 5).toFixed(1);
+
+  const hasReviews = Array.isArray(reviews) && reviews.length > 0;
+  const computedReviewsAvg = hasReviews
+    ? reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / reviews.length
+    : null;
+  const ratingValue = Number(
+    computedReviewsAvg !== null ? computedReviewsAvg : product.rating_override || 5
+  ).toFixed(1);
+
   const isCol = product.shipping_type === 'Envío Col';
   const offerDetails = getPriceOfferDetails(product);
 
@@ -946,7 +943,10 @@ export default function ProductDetailPage({ products, categories, user }) {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setOpenSellerModal(true)}
+                  onClick={() => {
+                    setOpenSellerModal(true);
+                    playSoftSound('tap');
+                  }}
                   className="text-xs font-extrabold text-[#123B5D] underline hover:text-[#0C2942]"
                 >
                   Ver perfil
