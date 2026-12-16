@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Bell,
@@ -409,6 +408,7 @@ export default function AdminPage({
     id: null,
     title: '',
     price: '',
+    compare_at_price: '',
     category_id: '',
     status: 'published',
     is_available: true,
@@ -1087,6 +1087,10 @@ export default function AdminPage({
     const payload = {
       title: (productForm.title || '').trim() || 'Producto Market Colombia',
       price: Number(productForm.price) || 0,
+      compare_at_price:
+        Number(productForm.compare_at_price) > 0
+          ? Number(productForm.compare_at_price)
+          : null,
       category_id: productForm.category_id || null,
       status: productForm.status,
       is_available: Boolean(productForm.is_available),
@@ -1157,6 +1161,7 @@ export default function AdminPage({
       id: prod.id,
       title: prod.title || '',
       price: prod.price ?? '',
+      compare_at_price: prod.compare_at_price ?? '',
       category_id: prod.category_id || '',
       status: prod.status || 'published',
       is_available: prod.is_available ?? true,
@@ -1199,6 +1204,7 @@ export default function AdminPage({
       id: null,
       title: prod.title || '',
       price: prod.price ?? '',
+      compare_at_price: prod.compare_at_price ?? '',
       category_id: prod.category_id || '',
       status: 'published',
       is_available: prod.is_available ?? true,
@@ -2098,6 +2104,22 @@ export default function AdminPage({
                     min="0"
                     value={productForm.price}
                     onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Precio anterior / oferta (opcional)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Ej: 120000 (solo si está en oferta)"
+                    value={productForm.compare_at_price}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, compare_at_price: e.target.value })
+                    }
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
