@@ -19,20 +19,16 @@ export default function ProductCard({ product, categoryName, user }) {
 
   useEffect(() => {
     let active = true;
-
     async function syncEmail() {
       if (user?.email) {
         if (active) setResolvedEmail(user.email.toLowerCase());
         return;
       }
-
       const { data } = await supabase.auth.getSession();
       const sessionEmail = data?.session?.user?.email?.toLowerCase() || '';
       if (active) setResolvedEmail(sessionEmail);
     }
-
     syncEmail();
-
     return () => {
       active = false;
     };
@@ -40,13 +36,11 @@ export default function ProductCard({ product, categoryName, user }) {
 
   useEffect(() => {
     let active = true;
-
     async function checkFavorite() {
       if (!resolvedEmail || !product?.id) {
         if (active) setIsFavorite(false);
         return;
       }
-
       const { data } = await supabase
         .from('buyer_favorites')
         .select('id')
@@ -56,9 +50,7 @@ export default function ProductCard({ product, categoryName, user }) {
 
       if (active) setIsFavorite(Boolean(data));
     }
-
     checkFavorite();
-
     return () => {
       active = false;
     };
