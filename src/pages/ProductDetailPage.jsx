@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
+import { getPriceOfferDetails } from '../utils/priceFormatting';
 import { playSoftSound } from '../utils/uiSounds';
 import SellerProfileModal from '../components/SellerProfileModal';
 
@@ -476,6 +477,7 @@ export default function ProductDetailPage({ products, categories, user }) {
   const isInStock = product.is_available && Number(product.stock_quantity) > 0;
   const ratingValue = Number(product.rating_override || 5).toFixed(1);
   const isCol = product.shipping_type === 'Envío Col';
+  const offerDetails = getPriceOfferDetails(product);
 
   const videoUrl = (product.video_url || '').trim();
   const youtubeEmbedUrl = getYoutubeEmbedUrl(videoUrl);
@@ -992,12 +994,32 @@ export default function ProductDetailPage({ products, categories, user }) {
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="text-xs font-semibold text-slate-500 block">
-                Precio fijo en pesos colombianos
-              </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500">
+                  {offerDetails.hasDiscount
+                    ? 'Precio en oferta en pesos colombianos'
+                    : 'Precio fijo en pesos colombianos'}
+                </span>
+                {offerDetails.hasDiscount && (
+                  <span className="text-xs font-extrabold bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                    -{offerDetails.discountPercent}% OFF · Ahorras {offerDetails.formattedSavings}
+                  </span>
+                )}
+              </div>
+
+              {offerDetails.hasDiscount && (
+                <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                  <span>Antes:</span>
+                  <span className="line-through font-bold text-slate-400">
+                    {offerDetails.formattedCompare}
+                  </span>
+                </div>
+              )}
+
               <p className="text-3xl sm:text-4xl font-black text-[#123B5D] mt-0.5">
-                {formatCOP(product.price)}
+                {offerDetails.formattedCurrent}
               </p>
+
               <div className="mt-2.5 flex items-center gap-2 text-xs font-bold">
                 <span
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${
