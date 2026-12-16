@@ -1,4 +1,6 @@
+
 import React, { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { formatCOP } from "../utils/formatCOP";
 
@@ -19,6 +21,16 @@ export default function SellerProfileModal({
   const [ordersCount, setOrdersCount] = useState(0);
   const [returnsCount, setReturnsCount] = useState(0);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (e.key === "Escape" && typeof onClose === "function") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     let active = true;
@@ -150,66 +162,74 @@ export default function SellerProfileModal({
       ]
     : [];
 
+  const displayName = seller?.name || sellerName || "Market Colombia Oficial";
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl border border-slate-200 max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8">
-        <div className="flex items-start justify-between gap-4 border-b pb-4">
-          <div className="flex items-center gap-4">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-3xl border border-slate-200 max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8 relative"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-4 min-w-0">
             <img
               src={
                 seller?.avatar_url ||
                 "https://placehold.co/96x96/e2e8f0/123B5D?text=Tienda"
               }
-              alt={seller?.name || "Vendedor"}
-              className="w-16 h-16 rounded-2xl object-cover border bg-slate-100 shrink-0"
+              alt={displayName}
+              className="w-16 h-16 rounded-2xl object-cover border border-slate-200 bg-slate-100 shrink-0"
             />
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-extrabold text-[#123B5D]">
-                  {seller?.name || sellerName}
+                <h2 className="text-xl font-extrabold text-[#123B5D] truncate">
+                  {displayName}
                 </h2>
                 <span
-                  className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
+                  className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full shrink-0 ${
                     seller?.is_verified
                       ? "bg-emerald-100 text-emerald-800"
                       : "bg-slate-100 text-slate-700"
                   }`}
                 >
-                  {seller?.is_verified ? "Estado: Verificada" : "Estado: Activa"}
+                  {seller?.is_verified ? "Tienda verificada" : "Tienda activa"}
                 </span>
               </div>
-              <p className="text-xs font-bold text-slate-800 mt-0.5">
+              <p className="text-xs font-bold text-slate-800 mt-1">
                 Reputación del vendedor: {sellerStars} ★ ·{" "}
                 {seller?.tenure_label || "Tienda activa"}
               </p>
-              {seller?.shipping_zones && (
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Despacho: {seller.shipping_zones}
-                </p>
-              )}
+              <p className="text-xs text-slate-500 mt-0.5">
+                Zonas de despacho:{" "}
+                {seller?.shipping_zones || "Cobertura nacional en Colombia"}
+              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-800"
+            aria-label="Cerrar perfil del vendedor"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-900 shrink-0 border border-slate-300"
           >
-            Cerrar
+            <X className="w-4 h-4" />
+            <span>Salir</span>
           </button>
         </div>
 
         {loading ? (
           <p className="text-xs text-slate-500 py-6 text-center">
-            Cargando métricas, faltas y reseñas del vendedor...
+            Cargando información, métricas, faltas y reseñas del vendedor...
           </p>
         ) : (
           <>
-            {seller?.description && (
-              <p className="text-xs sm:text-sm text-slate-700 bg-slate-50 p-3.5 rounded-2xl">
-                {seller.description}
-              </p>
-            )}
+            <p className="text-xs sm:text-sm text-slate-700 bg-slate-50 border border-slate-200 p-3.5 rounded-2xl">
+              {seller?.description ||
+                "Tienda registrada en Market Colombia con seguimiento de pedidos, reseñas y reputación."}
+            </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
