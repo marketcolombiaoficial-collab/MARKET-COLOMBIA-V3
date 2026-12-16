@@ -4,11 +4,9 @@ export const STORE_DEFAULTS = {
   sub_slogan: 'Buenos precios, productos reales.',
   hero_title: 'Compra directo, seguro y a precios reales en toda Colombia',
   hero_subtitle:
-    'Catálogo seleccionado con Envío Col y Envío International gratis. Sin descuentos falsos ni precios inflados.',
+    'Catálogo seleccionado con precios claros en COP. Sin descuentos falsos ni precios inflados.',
   contact_email: 'marketcolombia.oficial@gmail.com',
 };
-
-export const SHIPPING_MODES = ['Envío Col', 'Envío International'];
 
 export const ORDER_STATUSES = [
   'Nuevo',
