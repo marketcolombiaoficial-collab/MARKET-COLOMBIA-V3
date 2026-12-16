@@ -2095,6 +2095,39 @@ export default function AdminPage({
                         direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
                         {buyerFilteredFavorites.length} favoritos
                       </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5 text-[11px] text-slate-600">
+                        <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                          <span className="font-bold text-slate-400 uppercase block">
+                            Cuenta creada
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {activeBuyerProfile?.created_at
+                              ? new Date(activeBuyerProfile.created_at).toLocaleString('es-CO')
+                              : 'Sin registro'}
+                          </span>
+                        </div>
+                        <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                          <span className="font-bold text-slate-400 uppercase block">
+                            Último inicio de sesión
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {activeBuyerProfile?.last_login_at
+                              ? new Date(activeBuyerProfile.last_login_at).toLocaleString('es-CO')
+                              : 'Sin registro'}
+                          </span>
+                        </div>
+                        <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                          <span className="font-bold text-slate-400 uppercase block">
+                            Última conexión
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {activeBuyerProfile?.last_seen_at
+                              ? new Date(activeBuyerProfile.last_seen_at).toLocaleString('es-CO')
+                              : 'Sin registro'}
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
                     <span
