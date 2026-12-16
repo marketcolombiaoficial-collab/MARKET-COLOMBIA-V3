@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Star, Store, PackageCheck, PackageX, Heart } from 'lucide-react';
 import { formatCOP } from '../utils/formatCOP';
 import { supabase } from '../lib/supabaseClient';
+import CustomProductBadge from './CustomProductBadge';
 
 export default function ProductCard({ product, categoryName, user }) {
   const [isFavorite, setIsFavorite] = useState(false);
@@ -108,6 +109,15 @@ export default function ProductCard({ product, categoryName, user }) {
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
           />
+
+          <div className="absolute top-2.5 left-2.5 max-w-[75%]">
+            <CustomProductBadge
+              text={product.custom_badge_text}
+              bgColor={product.custom_badge_bg || '#123B5D'}
+              textColor={product.custom_badge_color || '#FFFFFF'}
+              glow={product.custom_badge_glow || 'soft'}
+            />
+          </div>
 
           <button
             type="button"
