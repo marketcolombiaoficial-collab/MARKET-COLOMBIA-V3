@@ -1,7 +1,29 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 
-const STAR_OPTIONS = [1, 2, 3, 4, 5];
+function clampIntStars(val) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return 5;
+  return Math.min(5, Math.max(1, n));
+}
+
+function getPenaltyHistory(seller) {
+  if (Array.isArray(seller?.penalty_history) && seller.penalty_history.length > 0) {
+    return seller.penalty_history;
+  }
+  if (seller?.penalty_reason && String(seller.penalty_reason).trim()) {
+    return [
+      {
+        id: `legacy-${seller.id || Date.now()}`,
+        date: seller.penalty_updated_at || seller.updated_at || new Date().toISOString(),
+        previous_stars: 5,
+        new_stars: clampIntStars(seller.rating_stars ?? 5),
+        reason: String(seller.penalty_reason).trim(),
+      },
+    ];
+  }
+  return [];
+}
 
 const EMPTY_SELLER = {
   id: null,
@@ -29,16 +51,6 @@ function makeSlug(text) {
     .replace(/^-+|-+$/g, "");
 }
 
-function normalizeIntegerStars(val) {
-  const num = Math.round(Number(val));
-  if (!Number.isFinite(num)) return 5;
-  return Math.min(5, Math.max(1, num));
-}
-
-function normalizePenaltyHistory(raw) {
-  return Array.isArray(raw) ? raw : [];
-}
-
 export default function SellerProfilePanel({ onSellersChanged }) {
   const [sellers, setSellers] = useState([]);
   const [form, setForm] = useState(EMPTY_SELLER);
@@ -63,7 +75,8 @@ export default function SellerProfilePanel({ onSellersChanged }) {
   }
 
   function handleSelectSeller(seller) {
-    const stars = normalizeIntegerStars(seller.rating_stars ?? 5);
+    const stars = clampIntStars(seller.rating_stars ?? 5);
+    const history = getPenaltyHistory(seller);
     setPreviousStars(stars);
     setForm({
       id: seller.id,
@@ -76,7 +89,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       is_verified: Boolean(seller.is_verified),
       rating_stars: stars,
       penalty_reason: "",
-      penalty_history: normalizePenaltyHistory(seller.penalty_history),
+      penalty_history: history,
       completed_orders_count: Number(seller.completed_orders_count ?? 0),
       returns_count: Number(seller.returns_count ?? 0),
       extra_metrics_note: seller.extra_metrics_note || "",
@@ -88,56 +101,6 @@ export default function SellerProfilePanel({ onSellersChanged }) {
     setForm(EMPTY_SELLER);
     setPreviousStars(5);
     setMessage("");
-  }
-
-  function handleAdjustStarsDelta(delta) {
-    setForm((prev) => ({
-      ...prev,
-      rating_stars: normalizeIntegerStars(Number(prev.rating_stars) + delta),
-    }));
-  }
-
-  async function handleRemovePenalty(indexToRemove) {
-    const updatedHistory = normalizePenaltyHistory(form.penalty_history).filter(
-      (_, idx) => idx !== indexToRemove
-    );
-    const nextLatestReason = updatedHistory[0]?.reason || "";
-
-    setForm((prev) => ({
-      ...prev,
-      penalty_history: updatedHistory,
-      penalty_reason: nextLatestReason,
-    }));
-
-    if (!form.id) {
-      setMessage("Falta quitada del borrador.");
-      return;
-    }
-
-    setSaving(true);
-    setMessage("");
-
-    const { error } = await supabase
-      .from("sellers")
-      .update({
-        penalty_history: updatedHistory,
-        penalty_reason: nextLatestReason,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", form.id);
-
-    setSaving(false);
-
-    if (error) {
-      setMessage(`No se pudo quitar la falta: ${error.message}`);
-      return;
-    }
-
-    setMessage("Falta quitada del historial del vendedor.");
-    await loadSellers();
-    if (typeof onSellersChanged === "function") {
-      onSellersChanged();
-    }
   }
 
   async function handleAvatarFileUpload(e) {
@@ -175,6 +138,49 @@ export default function SellerProfilePanel({ onSellersChanged }) {
     }
   }
 
+  async function handleRemovePenalty(penaltyId) {
+    const currentHistory = Array.isArray(form.penalty_history)
+      ? form.penalty_history
+      : [];
+    const nextHistory = currentHistory.filter(
+      (item) => String(item.id) !== String(penaltyId)
+    );
+    const latestRemaining = nextHistory[0] || null;
+
+    setForm((prev) => ({
+      ...prev,
+      penalty_history: nextHistory,
+      penalty_reason: latestRemaining ? latestRemaining.reason : "",
+    }));
+
+    if (form.id) {
+      const { error } = await supabase
+        .from("sellers")
+        .update({
+          penalty_history: nextHistory,
+          penalty_reason: latestRemaining ? latestRemaining.reason : null,
+          penalty_updated_at: latestRemaining
+            ? latestRemaining.date
+            : new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", form.id);
+
+      if (error) {
+        setMessage(`Error al quitar la falta: ${error.message}`);
+        return;
+      }
+
+      setMessage("Falta eliminada del historial del vendedor.");
+      await loadSellers();
+      if (typeof onSellersChanged === "function") {
+        onSellersChanged();
+      }
+    } else {
+      setMessage("Falta quitada del formulario.");
+    }
+  }
+
   async function handleSaveSeller(e) {
     e.preventDefault();
     setMessage("");
@@ -185,29 +191,29 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       return;
     }
 
-    const nextStars = normalizeIntegerStars(form.rating_stars);
+    const nextStars = clampIntStars(form.rating_stars);
     const loweredStars = Boolean(form.id) && nextStars < previousStars;
     const cleanReason = (form.penalty_reason || "").trim();
 
     if (loweredStars && !cleanReason) {
       setMessage(
-        "El motivo es obligatorio cada vez que se descuentan estrellas."
+        `Debes ingresar un motivo obligatorio para bajar las estrellas de ${previousStars} a ${nextStars}.`
       );
       return;
     }
 
     setSaving(true);
 
-    const nowIso = new Date().toISOString();
-    const existingHistory = normalizePenaltyHistory(form.penalty_history);
+    const existingHistory = Array.isArray(form.penalty_history)
+      ? form.penalty_history
+      : [];
     const nextHistory = loweredStars
       ? [
           {
-            id: `falt-${Date.now()}`,
-            date: nowIso,
-            from_stars: previousStars,
-            to_stars: nextStars,
-            delta: nextStars - previousStars,
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            date: new Date().toISOString(),
+            previous_stars: previousStars,
+            new_stars: nextStars,
             reason: cleanReason,
           },
           ...existingHistory,
@@ -219,7 +225,9 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       ? baseSlug
       : `${baseSlug}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const payloadFull = {
+    const latestReason = nextHistory[0]?.reason || null;
+
+    const payload = {
       name: cleanName,
       slug: finalSlug,
       avatar_url: form.avatar_url || "",
@@ -228,52 +236,26 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       tenure_label: (form.tenure_label || "").trim() || "1 año en la tienda",
       is_verified: Boolean(form.is_verified),
       rating_stars: nextStars,
-      penalty_reason: loweredStars ? cleanReason : nextHistory[0]?.reason || "",
-      penalty_updated_at: loweredStars ? nowIso : undefined,
       penalty_history: nextHistory,
+      penalty_reason: latestReason,
+      penalty_updated_at: loweredStars
+        ? new Date().toISOString()
+        : latestReason
+        ? nextHistory[0]?.date
+        : null,
       completed_orders_count: Math.max(0, Number(form.completed_orders_count) || 0),
       returns_count: Math.max(0, Number(form.returns_count) || 0),
       extra_metrics_note: (form.extra_metrics_note || "").trim(),
-      updated_at: nowIso,
+      updated_at: new Date().toISOString(),
     };
-
-    Object.keys(payloadFull).forEach((key) => {
-      if (payloadFull[key] === undefined) delete payloadFull[key];
-    });
 
     let error;
     if (form.id) {
-      const res = await supabase.from("sellers").update(payloadFull).eq("id", form.id);
+      const res = await supabase.from("sellers").update(payload).eq("id", form.id);
       error = res.error;
     } else {
-      const res = await supabase.from("sellers").insert([payloadFull]);
+      const res = await supabase.from("sellers").insert([payload]);
       error = res.error;
-    }
-
-    if (
-      error &&
-      (String(error.message || "").includes("schema cache") ||
-        String(error.message || "").includes("column"))
-    ) {
-      const {
-        penalty_history,
-        penalty_updated_at,
-        completed_orders_count,
-        returns_count,
-        extra_metrics_note,
-        ...payloadFallback
-      } = payloadFull;
-
-      if (form.id) {
-        const retryRes = await supabase
-          .from("sellers")
-          .update(payloadFallback)
-          .eq("id", form.id);
-        error = retryRes.error;
-      } else {
-        const retryRes = await supabase.from("sellers").insert([payloadFallback]);
-        error = retryRes.error;
-      }
     }
 
     setSaving(false);
@@ -284,8 +266,8 @@ export default function SellerProfilePanel({ onSellersChanged }) {
 
     setMessage(
       form.id
-        ? `Perfil de "${cleanName}" actualizado (${nextStars} ★).`
-        : `Vendedor "${cleanName}" creado correctamente (${nextStars} ★).`
+        ? `Perfil de "${cleanName}" actualizado.`
+        : `Vendedor "${cleanName}" creado correctamente.`
     );
     setPreviousStars(nextStars);
     setForm((prev) => ({
@@ -295,13 +277,15 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       penalty_history: nextHistory,
     }));
     await loadSellers();
+    if (!form.id) {
+      setForm(EMPTY_SELLER);
+    }
     if (typeof onSellersChanged === "function") {
       onSellersChanged();
     }
   }
 
-  const isLoweringStars =
-    Boolean(form.id) && normalizeIntegerStars(form.rating_stars) < previousStars;
+  const isLoweringStars = Boolean(form.id) && clampIntStars(form.rating_stars) < previousStars;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -336,7 +320,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
             <input
               type="text"
               required
-              placeholder="Ej: Electronic Arts"
+              placeholder="Ej: Market Colombia"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -391,9 +375,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
               />
               <label className="inline-flex items-center gap-2 bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
                 <span>
-                  {uploadingAvatar
-                    ? "Subiendo archivo..."
-                    : "Seleccionar archivo de imagen"}
+                  {uploadingAvatar ? "Subiendo archivo..." : "Seleccionar archivo de imagen"}
                 </span>
                 <input
                   type="file"
@@ -414,132 +396,109 @@ export default function SellerProfilePanel({ onSellersChanged }) {
             </div>
           </div>
 
-          <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-extrabold text-[#123B5D]">
-                Estrellas del vendedor (enteras: 1, 2, 3, 4 o 5)
-              </label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleAdjustStarsDelta(-1)}
-                  className="px-2.5 py-1 rounded-lg bg-red-100 hover:bg-red-200 text-[#D94F4F] text-xs font-extrabold"
-                >
-                  -1 ★
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAdjustStarsDelta(1)}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-extrabold"
-                >
-                  +1 ★
-                </button>
-              </div>
-            </div>
+          <label className="block text-xs font-bold text-slate-700">
+            Reputación / Estrellas (1 a 5 enteros — control admin)
+            <select
+              value={clampIntStars(form.rating_stars)}
+              onChange={(e) =>
+                setForm({ ...form, rating_stars: clampIntStars(e.target.value) })
+              }
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-bold"
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n} {n === 1 ? "estrella" : "estrellas"} ({n} ★)
+                </option>
+              ))}
+            </select>
+          </label>
 
-            <div className="grid grid-cols-5 gap-2">
-              {STAR_OPTIONS.map((num) => {
-                const active = normalizeIntegerStars(form.rating_stars) === num;
-                return (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={() =>
-                      setForm((prev) => ({ ...prev, rating_stars: num }))
-                    }
-                    className={`py-2 rounded-xl text-xs font-extrabold border transition ${
-                      active
-                        ? "bg-[#123B5D] text-[#F2C14E] border-[#123B5D]"
-                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
-                    }`}
-                  >
-                    {num} ★
-                  </button>
-                );
-              })}
-            </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs font-bold text-slate-700">
+              Pedidos completados
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={form.completed_orders_count}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    completed_orders_count: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                  })
+                }
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
-                Motivo del descuento de estrellas{" "}
-                {isLoweringStars
-                  ? "(OBLIGATORIO)"
-                  : "(opcional si no descuentas)"}
-              </label>
+            <label className="block text-xs font-bold text-slate-700">
+              Devoluciones
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={form.returns_count}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    returns_count: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                  })
+                }
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+
+          {isLoweringStars && (
+            <label className="block text-xs font-bold text-red-800 sm:col-span-2">
+              Motivo obligatorio al bajar de {previousStars} a {clampIntStars(form.rating_stars)} estrellas *
               <input
                 type="text"
-                required={isLoweringStars}
-                placeholder="Ej: Envió producto diferente o demora sin avisar"
+                required
+                placeholder="Ej: Reporte de caja vacía, demora injustificada o envío indebido"
                 value={form.penalty_reason}
-                onChange={(e) =>
-                  setForm({ ...form, penalty_reason: e.target.value })
-                }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                onChange={(e) => setForm({ ...form, penalty_reason: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-red-300 bg-red-50/40 px-3 py-2 text-sm"
               />
-            </div>
+            </label>
+          )}
 
-            {form.penalty_history.length > 0 && (
-              <div className="pt-2 border-t border-amber-200/80 space-y-1.5">
-                <span className="text-[11px] font-extrabold uppercase text-amber-900 block">
-                  Historial de faltas ({form.penalty_history.length})
-                </span>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                  {form.penalty_history.map((item, idx) => (
-                    <div
-                      key={item.id || idx}
-                      className="bg-white rounded-xl border border-amber-200 px-3 py-2 text-xs flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900">
-                          {item.from_stars ? `${item.from_stars} ★ → ` : ""}
-                          {item.to_stars ?? form.rating_stars} ★
-                          {item.date
-                            ? ` · ${new Date(item.date).toLocaleDateString("es-CO")}`
-                            : ""}
-                        </p>
-                        <p className="text-slate-600">{item.reason}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePenalty(idx)}
-                        className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[#D94F4F] font-extrabold text-[11px] shrink-0"
-                      >
-                        Quitar
-                      </button>
+          {/* Historial de faltas acumulativo + quitar falta */}
+          <div className="sm:col-span-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <span className="block text-xs font-extrabold text-slate-800">
+              Historial de faltas del vendedor ({(form.penalty_history || []).length})
+            </span>
+            {(form.penalty_history || []).length === 0 ? (
+              <p className="text-xs text-slate-500">Sin faltas registradas.</p>
+            ) : (
+              <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                {(form.penalty_history || []).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-white border border-red-200 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-red-900">
+                        {clampIntStars(item.previous_stars ?? 5)} ★ →{" "}
+                        {clampIntStars(item.new_stars ?? 5)} ★ ·{" "}
+                        {item.date
+                          ? new Date(item.date).toLocaleDateString("es-CO")
+                          : "Registro"}
+                      </p>
+                      <p className="text-slate-700 break-words">{item.reason}</p>
                     </div>
-                  ))}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePenalty(item.id)}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200"
+                    >
+                      Quitar falta
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Pedidos completados
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={form.completed_orders_count}
-              onChange={(e) =>
-                setForm({ ...form, completed_orders_count: e.target.value })
-              }
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </label>
-
-          <label className="block text-xs font-bold text-slate-700">
-            Devoluciones registradas
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={form.returns_count}
-              onChange={(e) =>
-                setForm({ ...form, returns_count: e.target.value })
-              }
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </label>
 
           <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
             Métrica o nota adicional del vendedor (opcional)
@@ -558,9 +517,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
             <input
               type="checkbox"
               checked={Boolean(form.is_verified)}
-              onChange={(e) =>
-                setForm({ ...form, is_verified: e.target.checked })
-              }
+              onChange={(e) => setForm({ ...form, is_verified: e.target.checked })}
             />
             Tienda verificada (sello oficial de verificación)
           </label>
@@ -571,11 +528,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
           disabled={saving}
           className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow"
         >
-          {saving
-            ? "Guardando..."
-            : form.id
-            ? "Guardar cambios del vendedor"
-            : "Crear vendedor"}
+          {saving ? "Guardando..." : form.id ? "Guardar cambios del vendedor" : "Crear vendedor"}
         </button>
       </form>
 
@@ -584,8 +537,8 @@ export default function SellerProfilePanel({ onSellersChanged }) {
           Vendedores registrados ({sellers.length})
         </h3>
         {sellers.map((s) => {
-          const stars = normalizeIntegerStars(s.rating_stars ?? 5);
-          const historyCount = normalizePenaltyHistory(s.penalty_history).length;
+          const sStars = clampIntStars(s.rating_stars ?? 5);
+          const sHistory = getPenaltyHistory(s);
           return (
             <div
               key={s.id}
@@ -611,19 +564,16 @@ export default function SellerProfilePanel({ onSellersChanged }) {
                     )}
                   </p>
                   <p className="text-xs font-bold text-[#123B5D]">
-                    {stars} ★ · {s.tenure_label || "Tienda"}
+                    {sStars} ★ · {s.tenure_label || "Tienda"}
                   </p>
-                  {historyCount > 0 && (
+                  {sHistory.length > 0 && (
                     <p className="text-[11px] text-red-700 truncate">
-                      Faltas: {historyCount} · Último:{" "}
-                      {s.penalty_reason || "Registrada"}
+                      Faltas ({sHistory.length}): {sHistory[0].reason}
                     </p>
                   )}
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#123B5D] shrink-0">
-                Editar
-              </span>
+              <span className="text-xs font-bold text-[#123B5D] shrink-0">Editar</span>
             </div>
           );
         })}
