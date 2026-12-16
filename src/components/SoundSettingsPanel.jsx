@@ -1,24 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import {
   Volume2,
-  Volume1,
   Upload,
   RotateCcw,
   Play,
   Pause,
   Minus,
   Plus,
+  Save,
 } from 'lucide-react';
 import {
   MAX_SOUND_DURATION_SEC,
+  MAX_SOUND_GAIN,
   isSoundEnabled,
   setSoundEnabled,
   getSoundVolume,
   setSoundVolume,
   getCustomSoundsMap,
   setGlobalCustomSounds,
-  saveCustomSoundEntry,
-  clearAllCustomSounds,
+  replaceAllCustomSounds,
   validateAudioDuration,
   subscribeSoundPlayer,
   playOrResumeSound,
@@ -41,7 +41,10 @@ function formatSec(sec) {
 
 export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = null }) {
   const [enabled, setEnabled] = useState(() => isSoundEnabled());
-  const [customMap, setCustomMap] = useState(() => getCustomSoundsMap());
+  const [savedMap, setSavedMap] = useState(() => getCustomSoundsMap());
+  const [draftMap, setDraftMap] = useState(() => getCustomSoundsMap());
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const [selectedSlot, setSelectedSlot] = useState('tap');
@@ -67,25 +70,12 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
   useEffect(() => {
     if (initialSoundsMap && typeof initialSoundsMap === 'object') {
       const merged = setGlobalCustomSounds(initialSoundsMap);
-      setCustomMap(merged);
-    }
-  }, [initialSoundsMap]);
-
-  const syncSoundsToStore = async (nextMap) => {
-    setCustomMap(nextMap);
-    setGlobalCustomSounds(nextMap);
-    try {
-      await supabase
-        .from('store_settings')
-        .update({ custom_sounds: nextMap, updated_at: new Date().toISOString() })
-        .eq('id', 1);
-      if (typeof onSaved === 'function') {
-        onSaved();
+      setSavedMap(merged);
+      if (!hasUnsavedChanges) {
+        setDraftMap(merged);
       }
-    } catch {
-      // Mantiene guardado local si la columna aún no existe
     }
-  };
+  }, [initialSoundsMap, hasUnsavedChanges]);
 
   const handleToggle = (checked) => {
     setSoundEnabled(checked);
@@ -105,14 +95,20 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
       setStatusText('Activa los sonidos para reproducir.');
       return;
     }
-    const started = await playOrResumeSound(kind);
-    const entry = customMap[kind];
-    const hasCustom = Boolean(typeof entry === 'string' ? entry : entry?.url);
+    const candidateEntry = draftMap[kind] || savedMap[kind];
+    const hasCustom = Boolean(
+      typeof candidateEntry === 'string' ? candidateEntry : candidateEntry?.url
+    );
+    const started = await playOrResumeSound(kind, candidateEntry);
     if (!hasCustom) {
       setStatusText('Reproduciendo tono base.');
       return;
     }
-    setStatusText(started ? 'Reproduciendo audio...' : 'Reproducción pausada o pendiente.');
+    setStatusText(
+      started
+        ? `Reproduciendo (${Math.round(player.volume * 100)}% amplificación)...`
+        : 'Reproducción pausada o pendiente.'
+    );
   };
 
   const handlePause = () => {
@@ -122,7 +118,7 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
 
   const handleChangeVolume = (nextVal) => {
     const updated = setSoundVolume(nextVal);
-    setStatusText(`Volumen: ${Math.round(updated * 100)}%.`);
+    setStatusText(`Nivel de sonido: ${Math.round(updated * 100)}%.`);
   };
 
   const handleSeekBar = (e) => {
@@ -165,11 +161,15 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         duration,
         updatedAt: new Date().toISOString(),
       };
-      const nextMap = saveCustomSoundEntry(kind, soundPayload);
-      await syncSoundsToStore(nextMap);
+
+      const nextDraft = { ...draftMap, [kind]: soundPayload };
+      setDraftMap(nextDraft);
+      setHasUnsavedChanges(true);
       setSelectedSlot(kind);
-      setStatusText(`Guardado (${formatSec(duration)}).`);
-      await playOrResumeSound(kind);
+      setStatusText(
+        `Adjuntado (${formatSec(duration)}). Pulsa "Guardar" para aplicarlo en todos los dispositivos.`
+      );
+      await playOrResumeSound(kind, soundPayload);
     } catch (err) {
       setStatusText(err?.message || 'No se pudo adjuntar el audio.');
     } finally {
@@ -177,27 +177,74 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
     }
   };
 
-  const handleResetOne = async (kind) => {
+  const handleResetOneDraft = (kind) => {
     pauseSound();
-    const nextMap = saveCustomSoundEntry(kind, null);
-    await syncSoundsToStore(nextMap);
-    setStatusText('Efecto restaurado por defecto.');
-    playSoftSound(kind);
+    const nextDraft = { ...draftMap };
+    delete nextDraft[kind];
+    setDraftMap(nextDraft);
+    setHasUnsavedChanges(true);
+    setStatusText('Cambio a por defecto listo. Pulsa "Guardar" para confirmar.');
   };
 
-  const handleResetAll = async () => {
-    pauseSound();
-    const emptyMap = clearAllCustomSounds();
-    await syncSoundsToStore(emptyMap);
-    setStatusText('Todos los sonidos volvieron a por defecto.');
-    playSoftSound('success');
+  const handleSaveChanges = async () => {
+    setIsSaving(true);
+    setStatusText('Guardando en la tienda...');
+    try {
+      const { data: existingRow } = await supabase
+        .from('store_settings')
+        .select('id')
+        .eq('id', 1)
+        .maybeSingle();
+
+      let dbError = null;
+      if (existingRow) {
+        const res = await supabase
+          .from('store_settings')
+          .update({ custom_sounds: draftMap, updated_at: new Date().toISOString() })
+          .eq('id', 1);
+        dbError = res.error;
+      } else {
+        const res = await supabase
+          .from('store_settings')
+          .insert({ id: 1, custom_sounds: draftMap, updated_at: new Date().toISOString() });
+        dbError = res.error;
+      }
+
+      if (dbError) {
+        setStatusText('Guardado en este equipo, pero revisa Supabase: ' + dbError.message);
+      } else {
+        setStatusText('Guardado y sincronizado para todos los dispositivos.');
+      }
+
+      const committed = replaceAllCustomSounds(draftMap);
+      setSavedMap(committed);
+      setDraftMap(committed);
+      setHasUnsavedChanges(false);
+
+      if (typeof onSaved === 'function') {
+        onSaved(committed);
+      }
+    } catch (err) {
+      setStatusText('Error al guardar: ' + (err?.message || 'revisa conexión'));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const activeEntry = customMap[selectedSlot];
+  const handleResetAllDraft = () => {
+    pauseSound();
+    setDraftMap({});
+    setHasUnsavedChanges(true);
+    setStatusText('Marcado todo por defecto. Pulsa "Guardar" para confirmar.');
+  };
+
+  const activeEntry = draftMap[selectedSlot] || savedMap[selectedSlot];
   const fallbackDuration =
     typeof activeEntry === 'object' && activeEntry?.duration ? Number(activeEntry.duration) : 0;
-  const maxSecondsForBar = player.duration > 0 ? player.duration : fallbackDuration || MAX_SOUND_DURATION_SEC;
+  const maxSecondsForBar =
+    player.duration > 0 ? player.duration : fallbackDuration || MAX_SOUND_DURATION_SEC;
   const currentSecForBar = Math.min(maxSecondsForBar, player.currentTime || 0);
+  const volumePercent = Math.round((player.volume || 0) * 100);
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -208,21 +255,34 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
             {MAX_SOUND_DURATION_SEC} s)
           </h2>
           <p className="text-xs text-slate-500">
-            Adjunta tus sonidos, prueba, pausa, ajusta el volumen y mira los segundos en la barra.
+            Prueba, pausa, amplifica hasta {Math.round(MAX_SOUND_GAIN * 100)}% y pulsa{' '}
+            <strong>Guardar</strong> para publicar en todos los dispositivos.
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => handleToggle(e.target.checked)}
-          />
-          <span>{enabled ? 'Activados' : 'Silenciados'}</span>
-        </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSaveChanges}
+            disabled={isSaving || !hasUnsavedChanges}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] disabled:opacity-40 text-white text-xs font-extrabold shadow-sm cursor-pointer"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{isSaving ? 'Guardando...' : hasUnsavedChanges ? 'Guardar' : 'Guardado'}</span>
+          </button>
+
+          <label className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => handleToggle(e.target.checked)}
+            />
+            <span>{enabled ? 'Activados' : 'Silenciados'}</span>
+          </label>
+        </div>
       </div>
 
-      {/* Barra de tiempo en segundos y control de volumen */}
+      {/* Reproductor: segundos, pausa y amplificación hasta 200% */}
       <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -269,13 +329,13 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-200/70">
-          <div className="flex items-center gap-1.5">
-            <Volume1 className="w-4 h-4 text-slate-600" />
-            <span className="font-bold text-slate-700">Volumen:</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Volume2 className="w-4 h-4 text-slate-600" />
+            <span className="font-bold text-slate-700">Amplificación:</span>
             <button
               type="button"
               onClick={() => handleChangeVolume(player.volume - 0.1)}
-              aria-label="Bajar volumen"
+              aria-label="Reducir volumen"
               className="p-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800"
             >
               <Minus className="w-3.5 h-3.5" />
@@ -283,23 +343,37 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
             <input
               type="range"
               min={0}
-              max={1}
+              max={MAX_SOUND_GAIN}
               step={0.05}
               value={player.volume}
               onChange={(e) => handleChangeVolume(Number(e.target.value))}
-              aria-label="Control deslizante de volumen"
-              className="w-28 accent-[#123B5D] cursor-pointer"
+              aria-label="Amplificación de volumen de 0% a 200%"
+              className="w-32 accent-[#123B5D] cursor-pointer"
             />
             <button
               type="button"
               onClick={() => handleChangeVolume(player.volume + 0.1)}
-              aria-label="Subir volumen"
+              aria-label="Ampliar volumen"
               className="p-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
-            <span className="font-mono text-[11px] text-slate-700 w-10 text-right">
-              {Math.round(player.volume * 100)}%
+            <button
+              type="button"
+              onClick={() => handleChangeVolume(1.0)}
+              className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600"
+            >
+              100%
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChangeVolume(2.0)}
+              className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-[#123B5D]"
+            >
+              200%
+            </button>
+            <span className="font-mono text-[11px] font-bold text-[#123B5D] w-12 text-right">
+              {volumePercent}%
             </span>
           </div>
 
@@ -307,12 +381,19 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         </div>
       </div>
 
-      {/* Lista de eventos de sonido */}
+      {/* Lista de eventos */}
       <div className="space-y-2.5">
         {SOUND_EVENTS.map((ev) => {
-          const entry = customMap[ev.key];
-          const hasCustom = Boolean(typeof entry === 'string' ? entry : entry?.url);
+          const draftEntry = draftMap[ev.key];
+          const committedEntry = savedMap[ev.key];
+          const activeSound = draftEntry || committedEntry;
+          const hasCustom = Boolean(
+            typeof activeSound === 'string' ? activeSound : activeSound?.url
+          );
+          const isPending =
+            JSON.stringify(draftEntry || null) !== JSON.stringify(committedEntry || null);
           const isThisPlaying = player.isPlaying && player.eventKey === ev.key;
+
           return (
             <div
               key={ev.key}
@@ -321,9 +402,16 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
               <div>
                 <p className="font-bold text-slate-900">{ev.label}</p>
                 <p className="text-[11px] text-slate-500">
-                  Estado: <strong>{hasCustom ? 'Archivo personalizado' : 'Por defecto'}</strong>
-                  {typeof entry === 'object' && entry?.duration
-                    ? ` · ${formatSec(entry.duration)}`
+                  Estado:{' '}
+                  <strong>
+                    {hasCustom
+                      ? isPending
+                        ? 'Listo para guardar (borrador)'
+                        : 'Guardado'
+                      : 'Por defecto'}
+                  </strong>
+                  {typeof activeSound === 'object' && activeSound?.duration
+                    ? ` · ${formatSec(activeSound.duration)}`
                     : ''}
                 </p>
               </div>
@@ -360,7 +448,7 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
                 {hasCustom && (
                   <button
                     type="button"
-                    onClick={() => handleResetOne(ev.key)}
+                    onClick={() => handleResetOneDraft(ev.key)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold"
                   >
                     <RotateCcw className="w-3 h-3" /> Por defecto
@@ -372,14 +460,14 @@ export default function SoundSettingsPanel({ initialSoundsMap = null, onSaved = 
         })}
       </div>
 
-      {Object.keys(customMap).length > 0 && (
+      {Object.keys(draftMap).length > 0 && (
         <div className="flex justify-end pt-1">
           <button
             type="button"
-            onClick={handleResetAll}
+            onClick={handleResetAllDraft}
             className="text-xs font-bold text-[#D94F4F] hover:underline"
           >
-            Restaurar todos por defecto
+            Restaurar todos por defecto (luego pulsa Guardar)
           </button>
         </div>
       )}
