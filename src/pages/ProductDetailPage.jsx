@@ -993,34 +993,36 @@ export default function ProductDetailPage({ products, categories, user }) {
               )}
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-500">
-                  {offerDetails.hasDiscount
-                    ? 'Precio en oferta en pesos colombianos'
-                    : 'Precio fijo en pesos colombianos'}
-                </span>
-                {offerDetails.hasDiscount && (
-                  <span className="text-xs font-extrabold bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full">
-                    -{offerDetails.discountPercent}% OFF · Ahorras {offerDetails.formattedSavings}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-3xl sm:text-4xl font-black text-[#123B5D] leading-none">
+                    {offerDetails.formattedCurrent}
                   </span>
+                  {offerDetails.hasDiscount && offerDetails.formattedCompare && (
+                    <span className="text-sm sm:text-base font-semibold text-slate-400 line-through">
+                      {offerDetails.formattedCompare}
+                    </span>
+                  )}
+                </div>
+
+                {offerDetails.hasDiscount && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-xs font-extrabold">
+                      -{offerDetails.discountPercent}%
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                      Ahorra {offerDetails.formattedSavings}
+                    </span>
+                  </div>
                 )}
               </div>
 
-              {offerDetails.hasDiscount && (
-                <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                  <span>Antes:</span>
-                  <span className="line-through font-bold text-slate-400">
-                    {offerDetails.formattedCompare}
-                  </span>
-                </div>
-              )}
-
-              <p className="text-3xl sm:text-4xl font-black text-[#123B5D] mt-0.5">
-                {offerDetails.formattedCurrent}
+              <p className="text-[11px] font-medium text-slate-500">
+                Precio en pesos colombianos (COP)
               </p>
 
-              <div className="mt-2.5 flex items-center gap-2 text-xs font-bold">
+              <div className="pt-1 flex items-center gap-2 text-xs font-bold">
                 <span
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${
                     isCol
