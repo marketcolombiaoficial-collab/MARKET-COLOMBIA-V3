@@ -31,6 +31,8 @@ import {
   Inbox,
   Volume2,
   Sparkles,
+  Ban,
+  Unlock,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -54,6 +56,7 @@ const STORAGE_2FA_ENABLED_KEY = 'mc_admin_2fa_enabled_v1';
 const STORAGE_2FA_PIN_KEY = 'mc_admin_2fa_pin_v1';
 const STORAGE_GUIDES_LIBRARY_KEY = 'mc_custom_guides_library_v1';
 const MAILBOX_STORAGE_KEY = 'mc_store_mailbox_v1';
+const BLOCKED_USERS_LOCAL_KEY = 'mc_blocked_users_fallback_v1';
 
 function normalizeEmail(val) {
   return (val || '').trim().toLowerCase();
@@ -96,6 +99,24 @@ function loadTwoFactorPin() {
     return /^\d{4,6}$/.test(clean) ? clean : DEFAULT_ADMIN_PIN;
   } catch {
     return DEFAULT_ADMIN_PIN;
+  }
+}
+
+function loadBlockedUsersLocal() {
+  try {
+    const raw = localStorage.getItem(BLOCKED_USERS_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBlockedUsersLocal(mapObj) {
+  try {
+    localStorage.setItem(BLOCKED_USERS_LOCAL_KEY, JSON.stringify(mapObj));
+  } catch {
+    // Ignorar errores de almacenamiento local
   }
 }
 
@@ -401,6 +422,9 @@ export default function AdminPage({
   const [buyerPayments, setBuyerPayments] = useState([]);
   const [buyerFavorites, setBuyerFavorites] = useState([]);
   const [selectedBuyerEmail, setSelectedBuyerEmail] = useState('');
+  const [blockedUsersFallback, setBlockedUsersFallback] = useState(() => loadBlockedUsersLocal());
+  const [blockReasonInput, setBlockReasonInput] = useState('');
+  const [savingUserBlock, setSavingUserBlock] = useState(false);
 
   const [returnDrafts, setReturnDrafts] = useState({});
 
@@ -669,6 +693,156 @@ export default function AdminPage({
     }
     loadReviewsForProduct();
   }, [reviewProductId, isPanelUnlocked]);
+
+  const uniqueEmails = Array.from(
+    new Set(
+      [
+        ...orders.map((o) => o.buyer_email),
+        ...buyerAddresses.map((a) => a.buyer_email),
+        ...buyerPayments.map((p) => p.buyer_email),
+        ...buyerFavorites.map((f) => f.buyer_email),
+        ...buyerProfiles.map((pr) => pr.email),
+      ]
+        .filter(Boolean)
+        .map((e) => e.toLowerCase())
+    )
+  );
+
+  const activeBuyerFilter = selectedBuyerEmail || uniqueEmails[0] || '';
+  const activeBuyerProfile = buyerProfiles.find(
+    (pr) => (pr.email || '').toLowerCase() === activeBuyerFilter
+  );
+  const localFallbackRecord = activeBuyerFilter
+    ? blockedUsersFallback[activeBuyerFilter]
+    : null;
+
+  const isActiveBuyerBlocked = Boolean(
+    activeBuyerProfile?.is_blocked ?? localFallbackRecord?.is_blocked
+  );
+  const activeBlockedReason =
+    activeBuyerProfile?.blocked_reason || localFallbackRecord?.blocked_reason || '';
+  const activeBlockedAt =
+    activeBuyerProfile?.blocked_at || localFallbackRecord?.blocked_at || '';
+
+  useEffect(() => {
+    setBlockReasonInput(activeBlockedReason || '');
+  }, [activeBuyerFilter, activeBlockedReason]);
+
+  const handleToggleUserBlock = async (shouldBlock) => {
+    if (!activeBuyerFilter) return;
+    if (activeBuyerFilter === LEAD_ADMIN_EMAIL) {
+      setFeedbackMsg('La cuenta líder principal de Market Colombia no puede bloquearse.');
+      return;
+    }
+
+    const cleanReason = blockReasonInput.trim();
+    if (shouldBlock && !cleanReason) {
+      setFeedbackMsg('Escribe el motivo de la infracción antes de bloquear al usuario.');
+      return;
+    }
+
+    setSavingUserBlock(true);
+    const nowIso = new Date().toISOString();
+    const nextBlockPayload = shouldBlock
+      ? {
+          is_blocked: true,
+          blocked_reason: cleanReason,
+          blocked_at: nowIso,
+        }
+      : {
+          is_blocked: false,
+          blocked_reason: null,
+          blocked_at: null,
+        };
+
+    let dbUpdated = false;
+    let dbErrorMsg = '';
+
+    try {
+      if (activeBuyerProfile?.id) {
+        const { error } = await supabase
+          .from('profiles')
+          .update(nextBlockPayload)
+          .eq('id', activeBuyerProfile.id);
+        if (!error) {
+          dbUpdated = true;
+        } else {
+          dbErrorMsg = error.message;
+        }
+      } else {
+        const { error } = await supabase
+          .from('profiles')
+          .upsert([{ email: activeBuyerFilter, ...nextBlockPayload }], {
+            onConflict: 'email',
+          });
+        if (!error) {
+          dbUpdated = true;
+        } else {
+          dbErrorMsg = error.message;
+        }
+      }
+    } catch (err) {
+      dbErrorMsg = err?.message || 'Error de conexión';
+    }
+
+    setBuyerProfiles((prev) => {
+      const exists = prev.some(
+        (pr) => (pr.email || '').toLowerCase() === activeBuyerFilter
+      );
+      if (exists) {
+        return prev.map((pr) =>
+          (pr.email || '').toLowerCase() === activeBuyerFilter
+            ? { ...pr, ...nextBlockPayload }
+            : pr
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `local-${activeBuyerFilter}`,
+          email: activeBuyerFilter,
+          ...nextBlockPayload,
+        },
+      ];
+    });
+
+    setBlockedUsersFallback((prev) => {
+      const nextMap = { ...prev };
+      if (shouldBlock) {
+        nextMap[activeBuyerFilter] = {
+          ...nextBlockPayload,
+          email: activeBuyerFilter,
+        };
+      } else {
+        delete nextMap[activeBuyerFilter];
+      }
+      saveBlockedUsersLocal(nextMap);
+      return nextMap;
+    });
+
+    if (!shouldBlock) {
+      setBlockReasonInput('');
+    }
+
+    setSavingUserBlock(false);
+    playSoftSound(shouldBlock ? 'tap' : 'success');
+
+    if (dbUpdated) {
+      setFeedbackMsg(
+        shouldBlock
+          ? `Usuario ${activeBuyerFilter} bloqueado (${new Date(nowIso).toLocaleString('es-CO')}).`
+          : `Bloqueo retirado para ${activeBuyerFilter}.`
+      );
+    } else {
+      setFeedbackMsg(
+        shouldBlock
+          ? `Usuario ${activeBuyerFilter} marcado como bloqueado en este navegador${
+              dbErrorMsg ? ` (ejecuta el SQL en Supabase para sincronizar: ${dbErrorMsg})` : ''
+            }.`
+          : `Bloqueo retirado para ${activeBuyerFilter} en este navegador.`
+      );
+    }
+  };
 
   const handleToggleSoundPreference = (checked) => {
     setSoundEnabled(checked);
@@ -1528,24 +1702,6 @@ export default function AdminPage({
     );
   }
 
-  const uniqueEmails = Array.from(
-    new Set(
-      [
-        ...orders.map((o) => o.buyer_email),
-        ...buyerAddresses.map((a) => a.buyer_email),
-        ...buyerPayments.map((p) => p.buyer_email),
-        ...buyerFavorites.map((f) => f.buyer_email),
-        ...buyerProfiles.map((pr) => pr.email),
-      ]
-        .filter(Boolean)
-        .map((e) => e.toLowerCase())
-    )
-  );
-
-  const activeBuyerFilter = selectedBuyerEmail || uniqueEmails[0] || '';
-  const activeBuyerProfile = buyerProfiles.find(
-    (pr) => (pr.email || '').toLowerCase() === activeBuyerFilter
-  );
   const buyerFilteredOrders = orders.filter(
     (o) => (o.buyer_email || '').toLowerCase() === activeBuyerFilter
   );
@@ -1877,20 +2033,38 @@ export default function AdminPage({
               </p>
             ) : (
               <div className="space-y-1.5">
-                {uniqueEmails.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setSelectedBuyerEmail(em)}
-                    className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition truncate ${
-                      activeBuyerFilter === em
-                        ? 'bg-[#123B5D] text-white'
-                        : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
+                {uniqueEmails.map((em) => {
+                  const prof = buyerProfiles.find(
+                    (pr) => (pr.email || '').toLowerCase() === em
+                  );
+                  const fb = blockedUsersFallback[em];
+                  const blockedRow = Boolean(prof?.is_blocked ?? fb?.is_blocked);
+                  return (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setSelectedBuyerEmail(em)}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-between gap-2 ${
+                        activeBuyerFilter === em
+                          ? 'bg-[#123B5D] text-white'
+                          : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="truncate">{em}</span>
+                      {blockedRow && (
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 font-extrabold ${
+                            activeBuyerFilter === em
+                              ? 'bg-red-500 text-white'
+                              : 'bg-red-100 text-[#D94F4F]'
+                          }`}
+                        >
+                          Bloqueado
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1902,24 +2076,87 @@ export default function AdminPage({
               </div>
             ) : (
               <>
-                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase text-slate-400">
-                      Perfil inspeccionado
-                    </span>
-                    <h3 className="text-lg font-extrabold text-[#123B5D] break-all">
-                      {activeBuyerFilter}
-                    </h3>
-                    {activeBuyerProfile?.full_name && (
-                      <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                        Nombre: {activeBuyerProfile.full_name}
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase text-slate-400">
+                        Perfil inspeccionado
+                      </span>
+                      <h3 className="text-lg font-extrabold text-[#123B5D] break-all">
+                        {activeBuyerFilter}
+                      </h3>
+                      {activeBuyerProfile?.full_name && (
+                        <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                          Nombre: {activeBuyerProfile.full_name}
+                        </p>
+                      )}
+                      <p className="text-xs text-slate-500 mt-1">
+                        {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
+                        direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
+                        {buyerFilteredFavorites.length} favoritos
                       </p>
+                    </div>
+
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full border ${
+                        isActiveBuyerBlocked
+                          ? 'bg-red-50 text-[#D94F4F] border-red-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      {isActiveBuyerBlocked ? 'Cuenta bloqueada' : 'Cuenta activa'}
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-3">
+                    <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
+                      <Ban className="w-4 h-4 text-[#D94F4F]" /> Bloqueo por infracción (motivo y fecha)
+                    </h4>
+
+                    {isActiveBuyerBlocked && (
+                      <div className="bg-white p-3 rounded-xl border border-red-200 text-xs space-y-1">
+                        <p className="font-extrabold text-[#D94F4F]">
+                          Bloqueado desde:{' '}
+                          {activeBlockedAt
+                            ? new Date(activeBlockedAt).toLocaleString('es-CO')
+                            : 'Fecha registrada'}
+                        </p>
+                        <p className="text-slate-700">
+                          <strong>Motivo:</strong> {activeBlockedReason || 'Infracción registrada'}
+                        </p>
+                      </div>
                     )}
-                    <p className="text-xs text-slate-500 mt-1">
-                      {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
-                      direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
-                      {buyerFilteredFavorites.length} favoritos
-                    </p>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        placeholder="Motivo de infracción o fraude (obligatorio para bloquear)..."
+                        value={blockReasonInput}
+                        onChange={(e) => setBlockReasonInput(e.target.value)}
+                        className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                      />
+                      {!isActiveBuyerBlocked ? (
+                        <button
+                          type="button"
+                          disabled={savingUserBlock}
+                          onClick={() => handleToggleUserBlock(true)}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#D94F4F] hover:bg-red-700 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          {savingUserBlock ? 'Bloqueando...' : 'Bloquear usuario'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={savingUserBlock}
+                          onClick={() => handleToggleUserBlock(false)}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          {savingUserBlock ? 'Desbloqueando...' : 'Desbloquear usuario'}
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="pt-3 border-t border-slate-100">
