@@ -474,6 +474,7 @@ export default function AdminPage({
 
   const [reviewProductId, setReviewProductId] = useState('');
   const [productReviewsList, setProductReviewsList] = useState([]);
+  const [editingReviewId, setEditingReviewId] = useState(null);
   const [reviewAuthor, setReviewAuthor] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewBadge, setReviewBadge] = useState('Compra verificada');
@@ -482,6 +483,7 @@ export default function AdminPage({
   const [reviewAttachments, setReviewAttachments] = useState([]);
   const [reviewExtraLink, setReviewExtraLink] = useState('');
   const [uploadingReviewFiles, setUploadingReviewFiles] = useState(false);
+  const [savingReview, setSavingReview] = useState(false);
 
   const [settingsForm, setSettingsForm] = useState({
     store_name: 'Market Colombia',
@@ -681,18 +683,21 @@ export default function AdminPage({
     }
   }, [products, reviewProductId]);
 
+  const loadReviewsForProduct = useCallback(async (targetProductId) => {
+    if (!targetProductId) return;
+    const { data } = await supabase
+      .from('product_reviews')
+      .select('*')
+      .eq('product_id', targetProductId)
+      .order('review_date', { ascending: false });
+    setProductReviewsList(data || []);
+  }, []);
+
   useEffect(() => {
-    async function loadReviewsForProduct() {
-      if (!reviewProductId || !isPanelUnlocked) return;
-      const { data } = await supabase
-        .from('product_reviews')
-        .select('*')
-        .eq('product_id', reviewProductId)
-        .order('review_date', { ascending: false });
-      setProductReviewsList(data || []);
-    }
-    loadReviewsForProduct();
-  }, [reviewProductId, isPanelUnlocked]);
+    if (!reviewProductId || !isPanelUnlocked) return;
+    setEditingReviewId(null);
+    loadReviewsForProduct(reviewProductId);
+  }, [reviewProductId, isPanelUnlocked, loadReviewsForProduct]);
 
   const uniqueEmails = Array.from(
     new Set(
@@ -1443,6 +1448,37 @@ export default function AdminPage({
     onRefreshData();
   };
 
+  const resetReviewForm = () => {
+    setEditingReviewId(null);
+    setReviewAuthor('');
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewDate(new Date().toISOString().split('T')[0]);
+    setReviewAttachments([]);
+    setReviewExtraLink('');
+    setReviewBadge('Compra verificada');
+  };
+
+  const handleStartEditReview = (rev) => {
+    setEditingReviewId(rev.id);
+    if (rev.product_id && rev.product_id !== reviewProductId) {
+      setReviewProductId(rev.product_id);
+    }
+    setReviewAuthor(rev.author_name || '');
+    setReviewRating(Number(rev.rating) || 5);
+    setReviewBadge(rev.badge_label || 'Compra verificada');
+    setReviewComment(rev.comment || '');
+    setReviewDate(
+      rev.review_date
+        ? String(rev.review_date).slice(0, 10)
+        : new Date().toISOString().split('T')[0]
+    );
+    setReviewAttachments(parseReviewAttachments(rev));
+    setReviewExtraLink('');
+    setFeedbackMsg(`Editando reseña de ${rev.author_name || 'comprador'}.`);
+    playSoftSound('edit');
+  };
+
   const handleAdminReviewUpload = async (e, onlyPhotos = false) => {
     const files = Array.from(e.target.files || []).filter((f) =>
       onlyPhotos ? f.type.startsWith('image/') : true
@@ -1483,9 +1519,12 @@ export default function AdminPage({
     playSoftSound('tap');
   };
 
-  const handleAddReview = async (e) => {
+  const handleSaveReview = async (e) => {
     e.preventDefault();
     if (!reviewProductId || !reviewAuthor.trim() || !reviewComment.trim()) return;
+
+    setSavingReview(true);
+    setFeedbackMsg('');
 
     const baseRow = {
       product_id: reviewProductId,
@@ -1495,37 +1534,58 @@ export default function AdminPage({
       review_date: reviewDate,
     };
 
-    const { error } = await supabase.from('product_reviews').insert([
-      {
-        ...baseRow,
-        badge_label: reviewBadge,
-        attachments: reviewAttachments,
-      },
-    ]);
+    const extendedRow = {
+      ...baseRow,
+      badge_label: reviewBadge,
+      attachments: reviewAttachments,
+    };
 
-    if (error) {
-      await supabase.from('product_reviews').insert([baseRow]);
+    let saveError = null;
+    if (editingReviewId) {
+      const { error } = await supabase
+        .from('product_reviews')
+        .update(extendedRow)
+        .eq('id', editingReviewId);
+
+      if (error) {
+        const fallbackRes = await supabase
+          .from('product_reviews')
+          .update(baseRow)
+          .eq('id', editingReviewId);
+        saveError = fallbackRes.error;
+      }
+    } else {
+      const { error } = await supabase.from('product_reviews').insert([extendedRow]);
+      if (error) {
+        const fallbackRes = await supabase.from('product_reviews').insert([baseRow]);
+        saveError = fallbackRes.error;
+      }
     }
 
-    setReviewAuthor('');
-    setReviewComment('');
-    setReviewAttachments([]);
-    setReviewExtraLink('');
-    setReviewBadge('Compra verificada');
-    playSoftSound('success');
+    setSavingReview(false);
 
-    const { data } = await supabase
-      .from('product_reviews')
-      .select('*')
-      .eq('product_id', reviewProductId)
-      .order('review_date', { ascending: false });
-    setProductReviewsList(data || []);
+    if (saveError) {
+      setFeedbackMsg('No se pudo guardar la reseña: ' + saveError.message);
+      return;
+    }
+
+    const wasEditing = Boolean(editingReviewId);
+    resetReviewForm();
+    playSoftSound('success');
+    setFeedbackMsg(
+      wasEditing ? 'Reseña actualizada correctamente.' : 'Reseña publicada con éxito.'
+    );
+    await loadReviewsForProduct(reviewProductId);
   };
 
   const handleDeleteReview = async (id) => {
     await supabase.from('product_reviews').delete().eq('id', id);
+    if (editingReviewId === id) {
+      resetReviewForm();
+    }
     setProductReviewsList((prev) => prev.filter((r) => r.id !== id));
     playSoftSound('tap');
+    setFeedbackMsg('Reseña eliminada.');
   };
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
@@ -3147,12 +3207,23 @@ export default function AdminPage({
       {activeTab === 'reviews' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <form
-            onSubmit={handleAddReview}
+            onSubmit={handleSaveReview}
             className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
           >
-            <h2 className="text-lg font-extrabold text-[#123B5D]">
-              Agregar y moderar reseñas
-            </h2>
+            <div className="flex items-center justify-between gap-2 border-b pb-3">
+              <h2 className="text-lg font-extrabold text-[#123B5D]">
+                {editingReviewId ? 'Editar reseña existente' : 'Agregar y moderar reseñas'}
+              </h2>
+              {editingReviewId && (
+                <button
+                  type="button"
+                  onClick={resetReviewForm}
+                  className="text-xs text-[#D94F4F] font-bold hover:underline"
+                >
+                  Cancelar edición
+                </button>
+              )}
+            </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Producto</label>
@@ -3305,9 +3376,14 @@ export default function AdminPage({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-[#123B5D] text-white font-extrabold text-sm"
+              disabled={savingReview}
+              className="w-full py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] disabled:opacity-50 text-white font-extrabold text-sm"
             >
-              Publicar reseña
+              {savingReview
+                ? 'Guardando reseña...'
+                : editingReviewId
+                ? 'Guardar cambios de la reseña'
+                : 'Publicar reseña'}
             </button>
           </form>
 
@@ -3317,10 +3393,15 @@ export default function AdminPage({
             </h2>
             {productReviewsList.map((r) => {
               const atts = parseReviewAttachments(r);
+              const isBeingEdited = editingReviewId === r.id;
               return (
                 <div
                   key={r.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 flex items-start justify-between gap-3"
+                  className={`bg-white rounded-2xl border p-4 flex items-start justify-between gap-3 transition ${
+                    isBeingEdited
+                      ? 'border-[#123B5D] ring-2 ring-[#123B5D]/20'
+                      : 'border-slate-200'
+                  }`}
                 >
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -3330,6 +3411,11 @@ export default function AdminPage({
                       {r.badge_label && (
                         <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                           {r.badge_label}
+                        </span>
+                      )}
+                      {isBeingEdited && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                          Editando ahora
                         </span>
                       )}
                     </div>
@@ -3371,13 +3457,24 @@ export default function AdminPage({
                       </div>
                     )}
                   </div>
-                  <button
-                    onClick={() => handleDeleteReview(r.id)}
-                    title="Eliminar reseña"
-                    className="p-1.5 rounded-lg bg-red-50 text-[#D94F4F] shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditReview(r)}
+                      title="Editar reseña"
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteReview(r.id)}
+                      title="Eliminar reseña"
+                      className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[#D94F4F]"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               );
             })}
