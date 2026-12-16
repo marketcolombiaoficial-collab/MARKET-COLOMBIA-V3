@@ -1,10 +1,14 @@
 const SOUND_ENABLED_KEY = 'mc_sound_enabled_v1';
 const CUSTOM_SOUNDS_KEY = 'mc_custom_sounds_v1';
-const SOUND_VOLUME_KEY = 'mc_sound_volume_v1';
+const SOUND_VOLUME_KEY = 'mc_sound_volume_v1'; // 0 a 2 (0% a 200%)
 export const MAX_SOUND_DURATION_SEC = 30;
+export const MAX_SOUND_GAIN = 2.0; // 200%
 
 let activeAudioElement = null;
 let activeEventKey = '';
+let audioCtx = null;
+let gainNode = null;
+let mediaSourceNode = null;
 let globalCustomSounds = {};
 let listeners = new Set();
 
@@ -78,19 +82,33 @@ export function setSoundEnabled(enabled) {
 }
 
 export function getSoundVolume() {
-  if (typeof window === 'undefined') return 0.7;
+  if (typeof window === 'undefined') return 1.0; // 100% por defecto
   try {
     const raw = window.localStorage.getItem(SOUND_VOLUME_KEY);
-    const num = raw === null ? 0.7 : Number(raw);
-    if (Number.isNaN(num)) return 0.7;
-    return Math.min(1, Math.max(0, num));
+    const num = raw === null ? 1.0 : Number(raw);
+    if (Number.isNaN(num)) return 1.0;
+    return Math.min(MAX_SOUND_GAIN, Math.max(0, num));
   } catch {
-    return 0.7;
+    return 1.0;
+  }
+}
+
+function applyGainToGraph(gainValue) {
+  if (gainNode && audioCtx) {
+    try {
+      gainNode.gain.setValueAtTime(gainValue, audioCtx.currentTime);
+    } catch {
+      // Ignorar
+    }
+  }
+  if (activeAudioElement) {
+    // Mantener el audio base a 1.0 y amplificar mediante GainNode hasta 2.0 (200%)
+    activeAudioElement.volume = 1.0;
   }
 }
 
 export function setSoundVolume(vol) {
-  const clamped = Math.min(1, Math.max(0, Number(vol) || 0));
+  const clamped = Math.min(MAX_SOUND_GAIN, Math.max(0, Number(vol) || 0));
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(SOUND_VOLUME_KEY, String(clamped));
@@ -98,11 +116,52 @@ export function setSoundVolume(vol) {
       // Ignorar
     }
   }
-  if (activeAudioElement) {
-    activeAudioElement.volume = clamped;
-  }
+  applyGainToGraph(clamped);
   notifyListeners();
   return clamped;
+}
+
+function ensureAudioGraph(audioEl) {
+  if (typeof window === 'undefined') return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    audioEl.volume = Math.min(1, getSoundVolume());
+    return;
+  }
+
+  try {
+    if (!audioCtx) {
+      audioCtx = new AudioContextClass();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    if (!gainNode) {
+      gainNode = audioCtx.createGain();
+      gainNode.connect(audioCtx.destination);
+    }
+    // Solo se puede crear un MediaElementSourceNode por elemento <audio>
+    if (mediaSourceNode && mediaSourceNode._boundAudio === audioEl) {
+      applyGainToGraph(getSoundVolume());
+      return;
+    }
+    if (mediaSourceNode) {
+      try {
+        mediaSourceNode.disconnect();
+      } catch {
+        // Ignorar
+      }
+    }
+    const source = audioCtx.createMediaElementSource(audioEl);
+    source._boundAudio = audioEl;
+    source.connect(gainNode);
+    mediaSourceNode = source;
+    audioEl.volume = 1.0;
+    applyGainToGraph(getSoundVolume());
+  } catch {
+    // Fallback si el navegador bloquea el grafo WebAudio
+    audioEl.volume = Math.min(1, getSoundVolume());
+  }
 }
 
 export function getCustomSoundsMap() {
@@ -112,10 +171,11 @@ export function getCustomSoundsMap() {
 
 export const getCustomSounds = getCustomSoundsMap;
 
-export function setGlobalCustomSounds(soundsMap) {
+// Sincroniza mapa desde Supabase: si remoteMap tiene datos válidos, prevalece para que otros dispositivos (ej. celular) reciban los cambios
+export function setGlobalCustomSounds(soundsMap, { overwriteLocal = false } = {}) {
   const incoming = safeParseMap(soundsMap);
-  const localMap = readStorageMap();
-  const merged = { ...incoming, ...localMap };
+  const localMap = overwriteLocal ? {} : readStorageMap();
+  const merged = overwriteLocal ? incoming : { ...localMap, ...incoming };
   globalCustomSounds = merged;
   writeStorageMap(merged);
   notifyListeners();
@@ -134,6 +194,14 @@ export function saveCustomSoundEntry(eventKey, soundData) {
   writeStorageMap(next);
   notifyListeners();
   return next;
+}
+
+export function replaceAllCustomSounds(nextMap) {
+  const clean = safeParseMap(nextMap);
+  globalCustomSounds = clean;
+  writeStorageMap(clean);
+  notifyListeners();
+  return clean;
 }
 
 export function clearAllCustomSounds() {
@@ -233,25 +301,26 @@ export function seekSound(seconds) {
   notifyListeners();
 }
 
-export function playOrResumeSound(eventKey = 'tap') {
+// Permite reproducir un borrador aún no guardado pasando draftEntry
+export function playOrResumeSound(eventKey = 'tap', draftEntry = null) {
   if (!isSoundEnabled() || typeof window === 'undefined') return Promise.resolve(false);
 
-  const entry = getCustomSoundsMap()[eventKey];
+  const entry = draftEntry || getCustomSoundsMap()[eventKey];
   const src = typeof entry === 'string' ? entry : entry?.url;
 
   if (!src) {
     pauseSound();
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
+      const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtxClass) {
+        const ctx = new AudioCtxClass();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
         const freqMap = { tap: 520, edit: 587.33, success: 659.25 };
         osc.frequency.setValueAtTime(freqMap[eventKey] || 520, ctx.currentTime);
         const vol = getSoundVolume();
-        gain.gain.setValueAtTime(Math.max(0.005, 0.06 * vol), ctx.currentTime);
+        gain.gain.setValueAtTime(Math.max(0.005, 0.05 * vol), ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -265,14 +334,13 @@ export function playOrResumeSound(eventKey = 'tap') {
     return Promise.resolve(false);
   }
 
-  // Si ya existe el mismo audio cargado y está pausado, reanuda desde el segundo exacto
   if (
     activeAudioElement &&
     activeEventKey === eventKey &&
     activeAudioElement.src === src &&
     activeAudioElement.paused
   ) {
-    activeAudioElement.volume = getSoundVolume();
+    ensureAudioGraph(activeAudioElement);
     notifyListeners();
     return activeAudioElement
       .play()
@@ -286,8 +354,7 @@ export function playOrResumeSound(eventKey = 'tap') {
       });
   }
 
-  // Detiene cualquier otro audio anterior
-  if (activeAudioElement && activeAudioElement !== null) {
+  if (activeAudioElement) {
     try {
       activeAudioElement.pause();
     } catch {
@@ -296,9 +363,11 @@ export function playOrResumeSound(eventKey = 'tap') {
   }
 
   const audio = new Audio(src);
-  audio.volume = getSoundVolume();
+  audio.crossOrigin = 'anonymous';
   activeAudioElement = audio;
   activeEventKey = eventKey;
+
+  ensureAudioGraph(audio);
 
   audio.onloadedmetadata = () => notifyListeners();
   audio.ontimeupdate = () => notifyListeners();
