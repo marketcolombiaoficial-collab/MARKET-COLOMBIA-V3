@@ -97,6 +97,49 @@ export default function SellerProfilePanel({ onSellersChanged }) {
     }));
   }
 
+  async function handleRemovePenalty(indexToRemove) {
+    const updatedHistory = normalizePenaltyHistory(form.penalty_history).filter(
+      (_, idx) => idx !== indexToRemove
+    );
+    const nextLatestReason = updatedHistory[0]?.reason || "";
+
+    setForm((prev) => ({
+      ...prev,
+      penalty_history: updatedHistory,
+      penalty_reason: nextLatestReason,
+    }));
+
+    if (!form.id) {
+      setMessage("Falta quitada del borrador.");
+      return;
+    }
+
+    setSaving(true);
+    setMessage("");
+
+    const { error } = await supabase
+      .from("sellers")
+      .update({
+        penalty_history: updatedHistory,
+        penalty_reason: nextLatestReason,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", form.id);
+
+    setSaving(false);
+
+    if (error) {
+      setMessage(`No se pudo quitar la falta: ${error.message}`);
+      return;
+    }
+
+    setMessage("Falta quitada del historial del vendedor.");
+    await loadSellers();
+    if (typeof onSellersChanged === "function") {
+      onSellersChanged();
+    }
+  }
+
   async function handleAvatarFileUpload(e) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -148,7 +191,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
 
     if (loweredStars && !cleanReason) {
       setMessage(
-        "El motivo es obligatorio cada vez que se descuentan estrellas (ej: incumplimiento o producto incompleto)."
+        "El motivo es obligatorio cada vez que se descuentan estrellas."
       );
       return;
     }
@@ -176,7 +219,7 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       ? baseSlug
       : `${baseSlug}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const payload = {
+    const payloadFull = {
       name: cleanName,
       slug: finalSlug,
       avatar_url: form.avatar_url || "",
@@ -194,17 +237,43 @@ export default function SellerProfilePanel({ onSellersChanged }) {
       updated_at: nowIso,
     };
 
-    Object.keys(payload).forEach((key) => {
-      if (payload[key] === undefined) delete payload[key];
+    Object.keys(payloadFull).forEach((key) => {
+      if (payloadFull[key] === undefined) delete payloadFull[key];
     });
 
     let error;
     if (form.id) {
-      const res = await supabase.from("sellers").update(payload).eq("id", form.id);
+      const res = await supabase.from("sellers").update(payloadFull).eq("id", form.id);
       error = res.error;
     } else {
-      const res = await supabase.from("sellers").insert([payload]);
+      const res = await supabase.from("sellers").insert([payloadFull]);
       error = res.error;
+    }
+
+    if (
+      error &&
+      (String(error.message || "").includes("schema cache") ||
+        String(error.message || "").includes("column"))
+    ) {
+      const {
+        penalty_history,
+        penalty_updated_at,
+        completed_orders_count,
+        returns_count,
+        extra_metrics_note,
+        ...payloadFallback
+      } = payloadFull;
+
+      if (form.id) {
+        const retryRes = await supabase
+          .from("sellers")
+          .update(payloadFallback)
+          .eq("id", form.id);
+        error = retryRes.error;
+      } else {
+        const retryRes = await supabase.from("sellers").insert([payloadFallback]);
+        error = retryRes.error;
+      }
     }
 
     setSaving(false);
@@ -231,7 +300,8 @@ export default function SellerProfilePanel({ onSellersChanged }) {
     }
   }
 
-  const isLoweringStars = Boolean(form.id) && normalizeIntegerStars(form.rating_stars) < previousStars;
+  const isLoweringStars =
+    Boolean(form.id) && normalizeIntegerStars(form.rating_stars) < previousStars;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -321,7 +391,9 @@ export default function SellerProfilePanel({ onSellersChanged }) {
               />
               <label className="inline-flex items-center gap-2 bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
                 <span>
-                  {uploadingAvatar ? "Subiendo archivo..." : "Seleccionar archivo de imagen"}
+                  {uploadingAvatar
+                    ? "Subiendo archivo..."
+                    : "Seleccionar archivo de imagen"}
                 </span>
                 <input
                   type="file"
@@ -372,7 +444,9 @@ export default function SellerProfilePanel({ onSellersChanged }) {
                   <button
                     key={num}
                     type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, rating_stars: num }))}
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, rating_stars: num }))
+                    }
                     className={`py-2 rounded-xl text-xs font-extrabold border transition ${
                       active
                         ? "bg-[#123B5D] text-[#F2C14E] border-[#123B5D]"
@@ -388,14 +462,18 @@ export default function SellerProfilePanel({ onSellersChanged }) {
             <div>
               <label className="block text-xs font-bold text-slate-800 mb-1">
                 Motivo del descuento de estrellas{" "}
-                {isLoweringStars ? "(OBLIGATORIO)" : "(opcional si no descuentas)"}
+                {isLoweringStars
+                  ? "(OBLIGATORIO)"
+                  : "(opcional si no descuentas)"}
               </label>
               <input
                 type="text"
                 required={isLoweringStars}
                 placeholder="Ej: Envió producto diferente o demora sin avisar"
                 value={form.penalty_reason}
-                onChange={(e) => setForm({ ...form, penalty_reason: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, penalty_reason: e.target.value })
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
               />
             </div>
@@ -403,19 +481,31 @@ export default function SellerProfilePanel({ onSellersChanged }) {
             {form.penalty_history.length > 0 && (
               <div className="pt-2 border-t border-amber-200/80 space-y-1.5">
                 <span className="text-[11px] font-extrabold uppercase text-amber-900 block">
-                  Historial de faltas guardado ({form.penalty_history.length})
+                  Historial de faltas ({form.penalty_history.length})
                 </span>
-                <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
+                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
                   {form.penalty_history.map((item, idx) => (
                     <div
                       key={item.id || idx}
-                      className="bg-white rounded-xl border border-amber-200 px-3 py-2 text-xs"
+                      className="bg-white rounded-xl border border-amber-200 px-3 py-2 text-xs flex items-start justify-between gap-2"
                     >
-                      <p className="font-bold text-slate-900">
-                        {item.from_stars} ★ → {item.to_stars} ★
-                        {item.date ? ` · ${new Date(item.date).toLocaleDateString("es-CO")}` : ""}
-                      </p>
-                      <p className="text-slate-600">{item.reason}</p>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900">
+                          {item.from_stars ? `${item.from_stars} ★ → ` : ""}
+                          {item.to_stars ?? form.rating_stars} ★
+                          {item.date
+                            ? ` · ${new Date(item.date).toLocaleDateString("es-CO")}`
+                            : ""}
+                        </p>
+                        <p className="text-slate-600">{item.reason}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePenalty(idx)}
+                        className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[#D94F4F] font-extrabold text-[11px] shrink-0"
+                      >
+                        Quitar
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -444,7 +534,9 @@ export default function SellerProfilePanel({ onSellersChanged }) {
               min="0"
               step="1"
               value={form.returns_count}
-              onChange={(e) => setForm({ ...form, returns_count: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, returns_count: e.target.value })
+              }
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </label>
@@ -466,7 +558,9 @@ export default function SellerProfilePanel({ onSellersChanged }) {
             <input
               type="checkbox"
               checked={Boolean(form.is_verified)}
-              onChange={(e) => setForm({ ...form, is_verified: e.target.checked })}
+              onChange={(e) =>
+                setForm({ ...form, is_verified: e.target.checked })
+              }
             />
             Tienda verificada (sello oficial de verificación)
           </label>
@@ -477,7 +571,11 @@ export default function SellerProfilePanel({ onSellersChanged }) {
           disabled={saving}
           className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow"
         >
-          {saving ? "Guardando..." : form.id ? "Guardar cambios del vendedor" : "Crear vendedor"}
+          {saving
+            ? "Guardando..."
+            : form.id
+            ? "Guardar cambios del vendedor"
+            : "Crear vendedor"}
         </button>
       </form>
 
@@ -517,12 +615,15 @@ export default function SellerProfilePanel({ onSellersChanged }) {
                   </p>
                   {historyCount > 0 && (
                     <p className="text-[11px] text-red-700 truncate">
-                      Faltas: {historyCount} · Último: {s.penalty_reason || "Registrada"}
+                      Faltas: {historyCount} · Último:{" "}
+                      {s.penalty_reason || "Registrada"}
                     </p>
                   )}
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#123B5D] shrink-0">Editar</span>
+              <span className="text-xs font-bold text-[#123B5D] shrink-0">
+                Editar
+              </span>
             </div>
           );
         })}
