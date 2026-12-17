@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { SlidersHorizontal, ArrowUpDown, ShieldCheck, X } from 'lucide-react';
 import ProductCard from '../components/ProductCard';
+import RecentlyVisitedSection from '../components/RecentlyVisitedSection';
 import { playSoftSound } from '../utils/uiSounds';
 
 function cleanStoreText(text = '') {
@@ -354,6 +355,10 @@ export default function HomePage({
               </div>
             )}
           </div>
+        </div>
+
+        <div className="mt-10 pb-4">
+          <RecentlyVisitedSection />
         </div>
       </section>
     </div>
