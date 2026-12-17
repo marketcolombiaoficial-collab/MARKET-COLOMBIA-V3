@@ -30,36 +30,9 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
 import { getPriceOfferDetails } from '../utils/priceFormatting';
+import { recordVisitedProduct } from '../utils/recentlyVisited';
 import { playSoftSound } from '../utils/uiSounds';
 import SellerProfileModal from '../components/SellerProfileModal';
-
-const RECENT_PRODUCTS_KEY = 'mc_recently_visited_v1';
-
-function saveRecentlyVisitedProduct(prod) {
-  if (!prod?.id || !prod?.slug) return;
-  try {
-    const raw = localStorage.getItem(RECENT_PRODUCTS_KEY);
-    const current = Array.isArray(raw ? JSON.parse(raw) : []) ? JSON.parse(raw) : [];
-    const entry = {
-      id: prod.id,
-      slug: prod.slug,
-      title: prod.title || 'Producto',
-      price: Number(prod.price) || 0,
-      image:
-        (Array.isArray(prod.images) && prod.images[0]) ||
-        'https://placehold.co/300x300/e2e8f0/123B5D?text=MC',
-      seller_name: prod.seller_name || 'Market Colombia Oficial',
-      visited_at: new Date().toISOString(),
-    };
-    const filtered = current.filter(
-      (item) => item.id !== entry.id && item.slug !== entry.slug
-    );
-    const next = [entry, ...filtered].slice(0, 12);
-    localStorage.setItem(RECENT_PRODUCTS_KEY, JSON.stringify(next));
-  } catch {
-    // Ignorar errores de almacenamiento
-  }
-}
 
 function getYoutubeEmbedUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -228,7 +201,7 @@ function parseReviewAttachments(rev) {
 
 export default function ProductDetailPage({ products, categories, user }) {
   const { slug } = useParams();
-  const product = products.find((p) => p.slug === slug);
+  const product = products.find((p) => p.slug === slug || String(p.id) === slug);
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [customPreviewImage, setCustomPreviewImage] = useState('');
@@ -291,7 +264,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     setEditingReviewId(null);
 
     if (product) {
-      saveRecentlyVisitedProduct(product);
+      recordVisitedProduct(product);
     }
 
     const imagesList =
