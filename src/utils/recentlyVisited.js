@@ -10,26 +10,31 @@ export function getRecentlyVisitedProducts() {
     if (!Array.isArray(parsed)) return [];
 
     return parsed
-      .filter((item) => item && (item.id || item.slug))
-      .map((item) => ({
-        id: item.id || item.slug,
-        slug: item.slug || String(item.id),
-        title: item.title || 'Producto',
-        price: Number(item.price) || 0,
-        image:
-          item.image ||
-          'https://placehold.co/300x300/e2e8f0/123B5D?text=Market+Colombia',
-        seller_name: item.seller_name || 'Market Colombia Oficial',
-        shipping_type: item.shipping_type || 'Envío Col',
-        visited_at: item.visited_at || new Date().toISOString(),
-      }));
+      .filter((item) => item && (item.id || item.slug || item.product_id))
+      .map((item) => {
+        const cleanId = item.id || item.product_id || item.slug;
+        const cleanSlug = item.slug || String(cleanId);
+        return {
+          id: cleanId,
+          slug: cleanSlug,
+          title: item.title || item.product_name || 'Producto',
+          price: Number(item.price ?? item.product_price) || 0,
+          image:
+            item.image ||
+            'https://placehold.co/300x300/e2e8f0/123B5D?text=Market+Colombia',
+          seller_name: item.seller_name || 'Market Colombia Oficial',
+          shipping_type: item.shipping_type || 'Envío Col',
+          visited_at: item.visited_at || new Date().toISOString(),
+        };
+      });
   } catch {
     return [];
   }
 }
 
 export function recordVisitedProduct(product) {
-  if (!product || (!product.id && !product.slug)) {
+  const rawId = product?.id || product?.product_id || product?.slug;
+  if (!product || !rawId) {
     return getRecentlyVisitedProducts();
   }
 
@@ -38,8 +43,8 @@ export function recordVisitedProduct(product) {
       return [];
     }
 
-    const itemId = product.id || product.slug;
-    const itemSlug = product.slug || String(product.id);
+    const itemId = rawId;
+    const itemSlug = product.slug || String(rawId);
     const firstImage =
       (Array.isArray(product.images) && product.images[0]) ||
       product.image_url ||
@@ -49,8 +54,8 @@ export function recordVisitedProduct(product) {
     const newEntry = {
       id: itemId,
       slug: itemSlug,
-      title: product.title || 'Producto',
-      price: Number(product.price) || 0,
+      title: product.title || product.product_name || 'Producto',
+      price: Number(product.price ?? product.product_price) || 0,
       image: firstImage,
       seller_name: product.seller_name || 'Market Colombia Oficial',
       shipping_type: product.shipping_type || 'Envío Col',
