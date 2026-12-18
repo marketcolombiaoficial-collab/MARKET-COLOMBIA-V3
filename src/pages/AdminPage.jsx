@@ -425,6 +425,8 @@ export default function AdminPage({
   const [blockedUsersFallback, setBlockedUsersFallback] = useState(() => loadBlockedUsersLocal());
   const [blockReasonInput, setBlockReasonInput] = useState('');
   const [savingUserBlock, setSavingUserBlock] = useState(false);
+  const [generatingSupportLink, setGeneratingSupportLink] = useState(false);
+  const [lastSupportLink, setLastSupportLink] = useState('');
 
   const [returnDrafts, setReturnDrafts] = useState({});
 
@@ -731,7 +733,48 @@ export default function AdminPage({
 
   useEffect(() => {
     setBlockReasonInput(activeBlockedReason || '');
+    setLastSupportLink('');
   }, [activeBuyerFilter, activeBlockedReason]);
+
+  const handleGenerateSupportLink = async () => {
+    if (!activeBuyerFilter || !session?.access_token) return;
+    setGeneratingSupportLink(true);
+    setFeedbackMsg('');
+    setLastSupportLink('');
+
+    try {
+      const res = await fetch('/api/support-link', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          targetEmail: activeBuyerFilter,
+          targetUserId: activeBuyerProfile?.id || null,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data?.actionLink) {
+        setFeedbackMsg(data?.error || 'No se pudo generar el enlace temporal.');
+        return;
+      }
+
+      setLastSupportLink(data.actionLink);
+      playSoftSound('success');
+      setFeedbackMsg(
+        `Enlace temporal generado para ${activeBuyerFilter} (registrado en auditoría).`
+      );
+      window.open(data.actionLink, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setFeedbackMsg(
+        'Error al contactar /api/support-link: ' + (err?.message || 'red')
+      );
+    } finally {
+      setGeneratingSupportLink(false);
+    }
+  };
 
   const handleToggleUserBlock = async (shouldBlock) => {
     if (!activeBuyerFilter) return;
@@ -2190,16 +2233,45 @@ export default function AdminPage({
                       </div>
                     </div>
 
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full border ${
-                        isActiveBuyerBlocked
-                          ? 'bg-red-50 text-[#D94F4F] border-red-200'
-                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      }`}
-                    >
-                      {isActiveBuyerBlocked ? 'Cuenta bloqueada' : 'Cuenta activa'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={generatingSupportLink}
+                        onClick={handleGenerateSupportLink}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] disabled:opacity-50 text-white text-xs font-extrabold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        {generatingSupportLink
+                          ? 'Generando enlace...'
+                          : 'Abrir cuenta (enlace temporal)'}
+                      </button>
+
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full border ${
+                          isActiveBuyerBlocked
+                            ? 'bg-red-50 text-[#D94F4F] border-red-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {isActiveBuyerBlocked ? 'Cuenta bloqueada' : 'Cuenta activa'}
+                      </span>
+                    </div>
                   </div>
+
+                  {lastSupportLink && (
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-600 font-semibold">
+                        Enlace de un solo uso listo:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard?.writeText(lastSupportLink)}
+                        className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-[#123B5D] hover:bg-slate-100"
+                      >
+                        Copiar enlace
+                      </button>
+                    </div>
+                  )}
 
                   <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-3">
                     <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
