@@ -8,6 +8,7 @@ import {
   getSoundVolume,
 } from './utils/uiSounds';
 import { startBlockWatcher } from './utils/userAccessGuard';
+import { syncClientTelemetry } from './utils/clientTelemetry';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import HomePage from './pages/HomePage';
@@ -107,6 +108,12 @@ export default function App() {
     });
     return () => authListener.subscription.unsubscribe();
   }, [refreshUnreadNotifications]);
+
+  // Sincroniza telemetría de red y dispositivo (IP aproximada, ubicación y User-Agent) en sesión activa
+  useEffect(() => {
+    if (!user?.id) return;
+    syncClientTelemetry();
+  }, [user?.id]);
 
   // Vigila cada 5 segundos si el usuario con sesión activa es bloqueado
   useEffect(() => {
