@@ -33,6 +33,8 @@ import {
   Sparkles,
   Ban,
   Unlock,
+  Globe,
+  Monitor,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -2272,6 +2274,57 @@ export default function AdminPage({
                       </button>
                     </div>
                   )}
+
+                  {/* Bloque 2 — Telemetría y dispositivo del cliente */}
+                  <div className="p-4 rounded-2xl bg-sky-50/60 border border-sky-200 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
+                        <Monitor className="w-4 h-4" /> Telemetría y dispositivo (español)
+                      </h4>
+                      <span className="text-[11px] text-slate-500">
+                        {activeBuyerProfile?.telemetry_updated_at
+                          ? `Actualizado: ${new Date(
+                              activeBuyerProfile.telemetry_updated_at
+                            ).toLocaleString('es-CO')}`
+                          : 'Sin telemetría registrada aún'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="bg-white px-3 py-2 rounded-xl border border-sky-100">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                          Dispositivo / Navegador
+                        </span>
+                        <span className="font-bold text-slate-800">
+                          {activeBuyerProfile?.last_device_summary || 'No registrado'}
+                        </span>
+                      </div>
+
+                      <div className="bg-white px-3 py-2 rounded-xl border border-sky-100">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+                          <Globe className="w-3 h-3" /> Ubicación aproximada
+                        </span>
+                        <span className="font-bold text-slate-800">
+                          {activeBuyerProfile?.last_country_city || 'No registrada'}
+                        </span>
+                      </div>
+
+                      <div className="bg-white px-3 py-2 rounded-xl border border-sky-100">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                          IP de red
+                        </span>
+                        <span className="font-mono font-bold text-slate-800">
+                          {activeBuyerProfile?.last_ip || 'No registrada'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {activeBuyerProfile?.last_user_agent && (
+                      <p className="text-[11px] text-slate-600 bg-white/80 px-3 py-1.5 rounded-xl border border-sky-100 break-all">
+                        <strong>User-Agent:</strong> {activeBuyerProfile.last_user_agent}
+                      </p>
+                    )}
+                  </div>
 
                   <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-3">
                     <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
