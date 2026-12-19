@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Search,
   ShoppingBag,
+  ShoppingCart,
   Truck,
   Globe,
   UserCheck,
@@ -18,6 +19,7 @@ export default function Navbar({
   onSignOut,
   storeSettings,
   unreadNotifications = 0,
+  cartCount = 0,
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -56,6 +58,19 @@ export default function Navbar({
 
             {/* Acceso rápido en móvil */}
             <div className="flex md:hidden items-center gap-1.5">
+              <Link
+                to="/perfil?tab=cart"
+                title="Mi carrito"
+                className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+              >
+                <ShoppingCart className="w-4 h-4 text-[#F2C14E]" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-[#F2C14E] text-[#123B5D] text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center">
+                    {cartCount > 9 ? '9+' : cartCount}
+                  </span>
+                )}
+              </Link>
+
               <Link
                 to="/perfil"
                 title="Mi perfil"
@@ -114,6 +129,19 @@ export default function Navbar({
           {/* Acceso en escritorio */}
           <div className="hidden md:flex items-center gap-2.5">
             <Link
+              to="/perfil?tab=cart"
+              className="relative inline-flex items-center gap-2 bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] px-3 py-2 rounded-xl text-xs font-extrabold transition shadow-sm"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>Carrito</span>
+              {cartCount > 0 && (
+                <span className="bg-[#123B5D] text-[#F2C14E] text-[10px] font-black px-1.5 py-0.5 rounded-full">
+                  {cartCount > 99 ? '99+' : cartCount}
+                </span>
+              )}
+            </Link>
+
+            <Link
               to="/perfil"
               className="relative inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 px-3 py-2 rounded-xl text-xs font-bold transition"
             >
@@ -156,6 +184,9 @@ export default function Navbar({
             <div className="flex items-center gap-4">
               <Link to="/" className="hover:text-[#F2C14E] font-medium transition">
                 Inicio y Catálogo
+              </Link>
+              <Link to="/perfil?tab=cart" className="hover:text-[#F2C14E] font-bold transition text-[#F2C14E]">
+                Carrito{cartCount > 0 ? ` (${cartCount})` : ''}
               </Link>
               <Link to="/perfil" className="hover:text-[#F2C14E] font-medium transition">
                 Mi Perfil y Pedidos
