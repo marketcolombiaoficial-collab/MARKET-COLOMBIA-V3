@@ -26,6 +26,7 @@ import {
   ExternalLink,
   Edit3,
   X,
+  ShoppingCart,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
@@ -199,7 +200,13 @@ function parseReviewAttachments(rev) {
     .filter(Boolean);
 }
 
-export default function ProductDetailPage({ products, categories, user }) {
+export default function ProductDetailPage({
+  products,
+  categories,
+  user,
+  cartItems = [],
+  onAddToCart,
+}) {
   const { slug } = useParams();
   const product = products.find((p) => p.slug === slug || String(p.id) === slug);
 
@@ -250,6 +257,7 @@ export default function ProductDetailPage({ products, categories, user }) {
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [cartAddedNotice, setCartAddedNotice] = useState('');
 
   useEffect(() => {
     setSelectedImageIdx(0);
@@ -260,6 +268,7 @@ export default function ProductDetailPage({ products, categories, user }) {
     setOpenSellerModal(false);
     setQuantity(1);
     setReviewMsg('');
+    setCartAddedNotice('');
     setShowReviewForm(false);
     setEditingReviewId(null);
 
@@ -497,6 +506,70 @@ export default function ProductDetailPage({ products, categories, user }) {
     setSelectedImageIdx(index);
     setCustomPreviewImage('');
     playSoftSound('tap');
+  };
+
+  const handleAddCurrentToCart = () => {
+    if (!isInStock) return;
+    const qtyToAdd = Math.max(1, Math.min(Number(quantity) || 1, Number(product.stock_quantity) || 1));
+
+    if (typeof onAddToCart === 'function') {
+      onAddToCart({
+        productId: product.id,
+        slug: product.slug,
+        title: product.title,
+        image: mainImageSrc,
+        sellerName: product.seller_name || 'Market Colombia Oficial',
+        shippingType: product.shipping_type || 'Envío Col',
+        variant: selectedVariant || '',
+        submodel: selectedSubmodel || '',
+        unitPrice: Number(product.price) || 0,
+        quantity: qtyToAdd,
+      });
+    } else {
+      try {
+        const key = 'mc_cart_items_v1';
+        const raw = localStorage.getItem(key);
+        const list = raw ? JSON.parse(raw) : [];
+        const safeList = Array.isArray(list) ? list : [];
+        const lineKey = [
+          String(product.id),
+          String(selectedVariant || '').toLowerCase(),
+          String(selectedSubmodel || '').toLowerCase(),
+        ].join('__');
+        const idx = safeList.findIndex((i) => i.lineKey === lineKey);
+        if (idx >= 0) {
+          safeList[idx] = {
+            ...safeList[idx],
+            quantity: (Number(safeList[idx].quantity) || 0) + qtyToAdd,
+          };
+        } else {
+          safeList.push({
+            lineKey,
+            productId: product.id,
+            slug: product.slug,
+            title: product.title,
+            image: mainImageSrc,
+            sellerName: product.seller_name || 'Market Colombia Oficial',
+            shippingType: product.shipping_type || 'Envío Col',
+            variant: selectedVariant || '',
+            submodel: selectedSubmodel || '',
+            unitPrice: Number(product.price) || 0,
+            quantity: qtyToAdd,
+            addedAt: new Date().toISOString(),
+          });
+        }
+        localStorage.setItem(key, JSON.stringify(safeList));
+      } catch {
+        // Ignorar errores de almacenamiento local
+      }
+    }
+
+    setCartAddedNotice(
+      `Agregado al carrito: ${product.title}${
+        combinedVariantLabel ? ` (${combinedVariantLabel})` : ''
+      } × ${qtyToAdd}.`
+    );
+    playSoftSound('success');
   };
 
   const uploadPhotosToStorage = async (fileList) => {
@@ -786,6 +859,10 @@ export default function ProductDetailPage({ products, categories, user }) {
     setShowReviewForm(true);
     playSoftSound('success');
   };
+
+  const currentCartCount = Array.isArray(cartItems)
+    ? cartItems.reduce((acc, item) => acc + (Number(item.quantity) || 0), 0)
+    : 0;
 
   return (
     <div className="max-w-6xl mx-auto px-4 pt-6 pb-12">
@@ -1129,18 +1206,48 @@ export default function ProductDetailPage({ products, categories, user }) {
 
           <div className="pt-2 space-y-3">
             {!checkoutOpen ? (
-              <button
-                type="button"
-                disabled={!isInStock}
-                onClick={handleStartBuy}
-                className={`w-full py-3.5 px-6 rounded-2xl font-extrabold text-base shadow-md transition ${
-                  isInStock
-                    ? 'bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D]'
-                    : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                }`}
-              >
-                {isInStock ? 'Comprar ahora' : 'Producto agotado'}
-              </button>
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!isInStock}
+                    onClick={handleAddCurrentToCart}
+                    className={`w-full py-3.5 px-4 rounded-2xl font-extrabold text-sm border-2 flex items-center justify-center gap-2 transition ${
+                      isInStock
+                        ? 'border-[#123B5D] bg-white hover:bg-slate-50 text-[#123B5D]'
+                        : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>Agregar al carrito</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!isInStock}
+                    onClick={handleStartBuy}
+                    className={`w-full py-3.5 px-5 rounded-2xl font-extrabold text-sm sm:text-base shadow-md transition ${
+                      isInStock
+                        ? 'bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D]'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {isInStock ? 'Comprar ahora' : 'Producto agotado'}
+                  </button>
+                </div>
+
+                {cartAddedNotice && (
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{cartAddedNotice}</span>
+                    <Link
+                      to="/perfil?tab=cart"
+                      className="font-extrabold text-[#123B5D] underline"
+                    >
+                      Ir al carrito{currentCartCount > 0 ? ` (${currentCartCount})` : ''}
+                    </Link>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="p-4 sm:p-5 rounded-2xl border-2 border-[#123B5D] bg-slate-50 space-y-4">
                 <div className="flex items-center justify-between">
