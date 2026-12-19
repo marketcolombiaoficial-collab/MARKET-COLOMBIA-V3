@@ -1832,7 +1832,18 @@ export default function AdminPage({
   const filteredMailboxItems = mailboxItems.filter((m) => {
     const q = mailboxSearch.trim().toLowerCase();
     if (!q) return true;
-    return [m.kind, m.sender_name, m.sender_email, m.status, m.message]
+    return [
+      m.kind,
+      m.subject,
+      m.title,
+      m.topic,
+      m.sender_name,
+      m.buyer_name,
+      m.sender_email,
+      m.buyer_email,
+      m.status,
+      m.message,
+    ]
       .filter(Boolean)
       .some((field) => String(field).toLowerCase().includes(q));
   });
@@ -3628,7 +3639,7 @@ export default function AdminPage({
                 type="text"
                 value={mailboxSearch}
                 onChange={(e) => setMailboxSearch(e.target.value)}
-                placeholder="Buscar por correo, tipo o mensaje..."
+                placeholder="Buscar por asunto, correo, tipo o mensaje..."
                 className="w-60 rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
               />
               <button
@@ -3649,64 +3660,75 @@ export default function AdminPage({
             </div>
           ) : (
             <div className="space-y-3">
-              {filteredMailboxItems.map((m) => (
-                <div
-                  key={m.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-start justify-between gap-4"
-                >
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-[#123B5D]">
-                        {m.kind || 'Sugerencia'}
-                      </span>
-                      <span className="text-xs font-bold text-slate-900">
-                        {m.sender_name || 'Visitante'}
-                      </span>
-                      {m.sender_email && (
-                        <span className="text-xs text-slate-500">({m.sender_email})</span>
-                      )}
-                      <span
-                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                          m.status === 'Resuelto'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-amber-50 text-amber-800'
-                        }`}
-                      >
-                        {m.status || 'Nuevo'}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-700 pt-1">{m.message}</p>
-                    {m.created_at && (
-                      <p className="text-[11px] text-slate-400">
-                        {new Date(m.created_at).toLocaleString('es-CO')}
+              {filteredMailboxItems.map((m) => {
+                const subjectText =
+                  m?.subject || m?.title || m?.topic || 'Sin asunto';
+                const senderLabel =
+                  m?.sender_name || m?.buyer_name || 'Visitante';
+                const emailLabel =
+                  m?.sender_email || m?.buyer_email || '';
+                return (
+                  <div
+                    key={m.id}
+                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-start justify-between gap-4"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-[#123B5D]">
+                          {m.kind || 'Sugerencia'}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900">
+                          {senderLabel}
+                        </span>
+                        {emailLabel && (
+                          <span className="text-xs text-slate-500">({emailLabel})</span>
+                        )}
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                            m.status === 'Resuelto'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {m.status || 'Nuevo'}
+                        </span>
+                      </div>
+                      <p className="text-sm font-extrabold text-[#123B5D] pt-1">
+                        Asunto: {subjectText}
                       </p>
-                    )}
-                  </div>
+                      <p className="text-sm text-slate-700">{m.message}</p>
+                      {m.created_at && (
+                        <p className="text-[11px] text-slate-400">
+                          {new Date(m.created_at).toLocaleString('es-CO')}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleUpdateMailboxStatus(
-                          m.id,
-                          m.status === 'Resuelto' ? 'Nuevo' : 'Resuelto'
-                        )
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
-                    >
-                      {m.status === 'Resuelto' ? 'Marcar nuevo' : 'Marcar resuelto'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMailboxItem(m.id)}
-                      title="Eliminar mensaje"
-                      className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateMailboxStatus(
+                            m.id,
+                            m.status === 'Resuelto' ? 'Nuevo' : 'Resuelto'
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                      >
+                        {m.status === 'Resuelto' ? 'Marcar nuevo' : 'Marcar resuelto'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMailboxItem(m.id)}
+                        title="Eliminar mensaje"
+                        className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
