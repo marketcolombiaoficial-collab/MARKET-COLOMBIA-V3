@@ -413,6 +413,7 @@ export default function AdminPage({
   const [sellersList, setSellersList] = useState([]);
 
   const [mailboxItems, setMailboxItems] = useState(() => loadMailboxLocal());
+  const [mailboxSearch, setMailboxSearch] = useState('');
 
   const [guidesLibrary, setGuidesLibrary] = useState(() => loadGuidesLibraryFromLocal());
   const [guideDraftId, setGuideDraftId] = useState(null);
@@ -525,8 +526,9 @@ export default function AdminPage({
         .from('store_feedback')
         .select('*')
         .order('created_at', { ascending: false });
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         setMailboxItems(data);
+        saveMailboxLocal(data);
         return;
       }
     } catch {
@@ -922,6 +924,7 @@ export default function AdminPage({
       // Ignorar si no existe en DB
     }
     playSoftSound('tap');
+    setFeedbackMsg(`Aviso marcado como "${nextStatus}".`);
   };
 
   const handleDeleteMailboxItem = async (itemId) => {
@@ -934,6 +937,7 @@ export default function AdminPage({
       // Ignorar si no existe en DB
     }
     playSoftSound('tap');
+    setFeedbackMsg('Aviso eliminado del buzón.');
   };
 
   const handleSaveGuideToLibrary = async (e) => {
@@ -1825,6 +1829,13 @@ export default function AdminPage({
 
   const returnRequestsCount = orders.filter((o) => Boolean(o.return_status)).length;
   const openMailboxCount = mailboxItems.filter((m) => m.status !== 'Resuelto').length;
+  const filteredMailboxItems = mailboxItems.filter((m) => {
+    const q = mailboxSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [m.kind, m.sender_name, m.sender_email, m.status, m.message]
+      .filter(Boolean)
+      .some((field) => String(field).toLowerCase().includes(q));
+  });
   const previewUrlList = parseUrlLines(productForm.imageUrlsText);
   const activeFormImages =
     productForm.imageMode === 'url' ? previewUrlList : productForm.images;
@@ -2275,7 +2286,6 @@ export default function AdminPage({
                     </div>
                   )}
 
-                  {/* Bloque 2 — Telemetría y dispositivo del cliente */}
                   <div className="p-4 rounded-2xl bg-sky-50/60 border border-sky-200 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
@@ -3609,26 +3619,37 @@ export default function AdminPage({
 
       {activeTab === 'mailbox' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-extrabold text-slate-900">
-              Buzón de sugerencias y avisos ({mailboxItems.length})
+              Buzón de sugerencias y avisos ({filteredMailboxItems.length}/{mailboxItems.length})
             </h2>
-            <button
-              type="button"
-              onClick={fetchMailbox}
-              className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
-            >
-              Actualizar buzón
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={mailboxSearch}
+                onChange={(e) => setMailboxSearch(e.target.value)}
+                placeholder="Buscar por correo, tipo o mensaje..."
+                className="w-60 rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
+              />
+              <button
+                type="button"
+                onClick={fetchMailbox}
+                className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
+              >
+                Actualizar buzón
+              </button>
+            </div>
           </div>
 
-          {mailboxItems.length === 0 ? (
+          {filteredMailboxItems.length === 0 ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
-              Aún no hay sugerencias ni avisos en el buzón.
+              {mailboxItems.length === 0
+                ? 'Aún no hay sugerencias ni avisos en el buzón.'
+                : 'No hay avisos que coincidan con la búsqueda.'}
             </div>
           ) : (
             <div className="space-y-3">
-              {mailboxItems.map((m) => (
+              {filteredMailboxItems.map((m) => (
                 <div
                   key={m.id}
                   className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-start justify-between gap-4"
