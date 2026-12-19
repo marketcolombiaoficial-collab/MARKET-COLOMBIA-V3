@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Bell,
   Package,
@@ -15,9 +15,15 @@ import {
   PackageCheck,
   KeyRound,
   MailCheck,
+  ShoppingCart,
+  MessageSquare,
+  Settings,
+  FileCheck2,
+  LogOut,
+  AlertTriangle,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
-import { formatCOP } from '../utils/formatCOP';
+import { formatCOP, generateOrderCode } from '../utils/formatCOP';
 import {
   syncUserSessionAndCheckBlock,
   startBlockWatcher,
@@ -85,16 +91,43 @@ function BlockedAccountScreen({ blockInfo, onUnlocked }) {
   );
 }
 
-export default function ProfilePage({ user, products, storeSettings, onNotificationsUpdated }) {
+export default function ProfilePage({
+  user,
+  products = [],
+  storeSettings,
+  onNotificationsUpdated,
+  cartItems = [],
+  onUpdateCartItemQty,
+  onRemoveCartItem,
+  onClearCart,
+}) {
+  const location = useLocation();
   const [activeSection, setActiveSection] = useState('orders');
   const [orders, setOrders] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [addresses, setAddresses] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
+  const [deliveryProofs, setDeliveryProofs] = useState([]);
+  const [feedbackMessages, setFeedbackMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [blockedAccount, setBlockedAccount] = useState(null);
+
+  // Carrito / Checkout multi-fila (Bloque 6)
+  const [cartAddress, setCartAddress] = useState('');
+  const [cartPhone, setCartPhone] = useState('');
+  const [cartNotes, setCartNotes] = useState('');
+  const [cartPaymentMethod, setCartPaymentMethod] = useState('Pago en casa');
+  const [submittingCartOrder, setSubmittingCartOrder] = useState(false);
+
+  // Buzón hacia /admin (Bloque 6)
+  const [feedbackSubject, setFeedbackSubject] = useState('');
+  const [feedbackBody, setFeedbackBody] = useState('');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+
+  // Ajustes locales de interfaz
+  const [soundEnabledLocal, setSoundEnabledLocal] = useState(true);
 
   // Autenticación y gestión de contraseña con Supabase Auth
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup' | 'recovery'
@@ -128,6 +161,25 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
   const [payDefault, setPayDefault] = useState(true);
 
   const buyerEmail = user?.email?.toLowerCase() || '';
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const requestedTab = params.get('tab');
+    const validTabs = [
+      'cart',
+      'orders',
+      'notifications',
+      'returns',
+      'addresses',
+      'favorites',
+      'mailbox_proofs',
+      'payments_help',
+      'settings',
+    ];
+    if (requestedTab && validTabs.includes(requestedTab)) {
+      setActiveSection(requestedTab);
+    }
+  }, [location.search]);
 
   const loadBuyerData = useCallback(async () => {
     if (!buyerEmail) return;
@@ -163,12 +215,52 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
       setErrorMsg('No se pudieron cargar tus pedidos: ' + ordRes.error.message);
     }
 
-    setOrders(ordRes.data || []);
+    const loadedOrders = ordRes.data || [];
+    const loadedAddresses = addrRes.data || [];
+    setOrders(loadedOrders);
     setFavorites(favRes.data || []);
-    setAddresses(addrRes.data || []);
+    setAddresses(loadedAddresses);
     setPaymentMethods(payRes.data || []);
+
+    if (loadedAddresses.length > 0 && !cartAddress) {
+      const def = loadedAddresses.find((a) => a.is_default) || loadedAddresses[0];
+      setCartAddress(
+        def.city_department ? `${def.address_line} (${def.city_department})` : def.address_line
+      );
+      if (def.phone) setCartPhone(def.phone);
+    }
+
+    // Actas / comprobantes de entrega (si la tabla existe en Supabase)
+    try {
+      const orderCodes = loadedOrders.map((o) => o.order_code).filter(Boolean);
+      if (orderCodes.length > 0) {
+        const { data: proofs } = await supabase
+          .from('delivery_proofs')
+          .select('*')
+          .in('order_code', orderCodes)
+          .order('created_at', { ascending: false });
+        setDeliveryProofs(proofs || []);
+      } else {
+        setDeliveryProofs([]);
+      }
+    } catch {
+      setDeliveryProofs([]);
+    }
+
+    // Buzón del comprador hacia /admin (si la tabla existe en Supabase)
+    try {
+      const { data: msgs } = await supabase
+        .from('store_feedback')
+        .select('*')
+        .ilike('buyer_email', buyerEmail)
+        .order('created_at', { ascending: false });
+      setFeedbackMessages(msgs || []);
+    } catch {
+      setFeedbackMessages([]);
+    }
+
     setLoading(false);
-  }, [buyerEmail]);
+  }, [buyerEmail, cartAddress]);
 
   useEffect(() => {
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
@@ -607,6 +699,146 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     loadBuyerData();
   };
 
+  const handleConfirmCartCheckout = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+
+    if (!Array.isArray(cartItems) || cartItems.length === 0) {
+      setErrorMsg('Tu carrito está vacío.');
+      return;
+    }
+    if (!cartAddress.trim() || !cartPhone.trim()) {
+      setErrorMsg('Completa dirección y teléfono verificados antes de confirmar el pedido.');
+      return;
+    }
+
+    const enrichedRows = cartItems.map((row) => {
+      const prod = products.find((p) => String(p.id) === String(row.productId));
+      const available = prod ? Boolean(prod.is_available) && Number(prod.stock_quantity) > 0 : true;
+      const stockLimit = prod ? Number(prod.stock_quantity) || 0 : Number(row.quantity) || 1;
+      const unitPrice = prod ? Number(prod.price) || 0 : Number(row.unitPrice) || 0;
+      const outOfStock = !available || Number(row.quantity) > stockLimit;
+      return {
+        ...row,
+        product: prod || null,
+        unitPrice,
+        stockLimit,
+        outOfStock,
+      };
+    });
+
+    if (enrichedRows.some((r) => r.outOfStock)) {
+      setErrorMsg(
+        'Hay una o más filas agotadas o sin stock suficiente. Retira o ajusta esa fila sin perder el resto del carrito.'
+      );
+      return;
+    }
+
+    setSubmittingCartOrder(true);
+    const sharedOrderCode = generateOrderCode();
+    const buyerName =
+      user.user_metadata?.full_name ||
+      user.user_metadata?.name ||
+      user.email?.split('@')[0] ||
+      'Comprador Market Colombia';
+
+    const orderPayloads = enrichedRows.map((row) => ({
+      order_code: sharedOrderCode,
+      product_id: row.productId,
+      product_name: row.title,
+      product_price: row.unitPrice * (Number(row.quantity) || 1),
+      selected_variant: [row.variant, row.submodel].filter(Boolean).join(' · ') || null,
+      quantity: Number(row.quantity) || 1,
+      seller_name: row.sellerName || 'Market Colombia Oficial',
+      shipping_type: row.shippingType || 'Envío Col',
+      buyer_name: buyerName,
+      buyer_email: user.email,
+      delivery_address: `${cartAddress.trim()} · Tel: ${cartPhone.trim()}`,
+      delivery_notes: cartNotes.trim() || null,
+      payment_method: cartPaymentMethod,
+      status: 'Nuevo',
+      last_status_seen_by_buyer: false,
+    }));
+
+    const { error } = await supabase.from('orders').insert(orderPayloads);
+    setSubmittingCartOrder(false);
+
+    if (error) {
+      setErrorMsg('No se pudo confirmar el pedido del carrito: ' + error.message);
+      return;
+    }
+
+    if (typeof onClearCart === 'function') {
+      onClearCart();
+    }
+    setStatusMsg(
+      `¡Pedido ${sharedOrderCode} confirmado con ${orderPayloads.length} fila(s)! Ya puedes verlo en Mis pedidos.`
+    );
+    setActiveSection('orders');
+    loadBuyerData();
+  };
+
+  const handleSendFeedbackToAdmin = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+
+    if (!feedbackSubject.trim() || !feedbackBody.trim()) {
+      setErrorMsg('Escribe el asunto y el mensaje para enviar al buzón de administración.');
+      return;
+    }
+
+    setSendingFeedback(true);
+    const { error } = await supabase.from('store_feedback').insert([
+      {
+        buyer_email: user.email.toLowerCase(),
+        buyer_name:
+          user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          user.email.split('@')[0],
+        subject: feedbackSubject.trim(),
+        message: feedbackBody.trim(),
+        status: 'Pendiente',
+      },
+    ]);
+    setSendingFeedback(false);
+
+    if (error) {
+      setErrorMsg('No se pudo enviar tu mensaje al buzón: ' + error.message);
+      return;
+    }
+
+    setFeedbackSubject('');
+    setFeedbackBody('');
+    setStatusMsg('Mensaje enviado al buzón de Market Colombia.');
+    loadBuyerData();
+  };
+
+  const handleMarkProofViewed = async (proofId) => {
+    try {
+      await supabase
+        .from('delivery_proofs')
+        .update({ viewed_at: new Date().toISOString(), status: 'Vista por el comprador' })
+        .eq('id', proofId);
+      setDeliveryProofs((prev) =>
+        prev.map((p) =>
+          p.id === proofId
+            ? { ...p, viewed_at: new Date().toISOString(), status: 'Vista por el comprador' }
+            : p
+        )
+      );
+      if (onNotificationsUpdated) onNotificationsUpdated();
+    } catch {
+      // Ignorar si no aplica
+    }
+  };
+
+  const handleSignOutFromSettings = async () => {
+    await supabase.auth.signOut();
+    setStatusMsg('Sesión cerrada en este dispositivo.');
+  };
+
   if (blockedAccount) {
     return (
       <BlockedAccountScreen
@@ -841,7 +1073,13 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     }))
     .filter((item) => Boolean(item.product));
 
+  const cartTotalCOP = (cartItems || []).reduce(
+    (sum, item) => sum + (Number(item.unitPrice) || 0) * (Number(item.quantity) || 0),
+    0
+  );
+
   const sections = [
+    { id: 'cart', label: 'Carrito', icon: ShoppingCart, badge: cartItems.length },
     { id: 'orders', label: 'Mis pedidos', icon: Package, badge: orders.length },
     {
       id: 'notifications',
@@ -852,7 +1090,9 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
     { id: 'returns', label: 'Devoluciones y reembolsos', icon: RotateCcw },
     { id: 'addresses', label: 'Direcciones guardadas', icon: MapPin, badge: addresses.length },
     { id: 'favorites', label: 'Favoritos y deseos', icon: Heart, badge: favoriteProducts.length },
+    { id: 'mailbox_proofs', label: 'Buzón y Actas', icon: MessageSquare, badge: deliveryProofs.length || null },
     { id: 'payments_help', label: 'Pagos, Seguridad y Ayuda', icon: CreditCard },
+    { id: 'settings', label: 'Ajustes', icon: Settings },
   ];
 
   return (
@@ -930,6 +1170,222 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
         </div>
       ) : (
         <>
+          {activeSection === 'cart' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-[#123B5D]">
+                      Carrito multi-producto ({cartItems.length} fila(s))
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Cada variante o subvariante mantiene su fila independiente con validación de stock.
+                    </p>
+                  </div>
+                  {cartItems.length > 0 && typeof onClearCart === 'function' && (
+                    <button
+                      type="button"
+                      onClick={onClearCart}
+                      className="text-xs font-bold text-[#D94F4F] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-xl"
+                    >
+                      Vaciar carrito
+                    </button>
+                  )}
+                </div>
+
+                {cartItems.length === 0 ? (
+                  <div className="py-10 text-center space-y-3">
+                    <p className="text-sm text-slate-600 font-semibold">
+                      Tu carrito está vacío.
+                    </p>
+                    <Link
+                      to="/"
+                      className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2.5 rounded-xl"
+                    >
+                      Ir al catálogo
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {cartItems.map((row) => {
+                      const prod = products.find((p) => String(p.id) === String(row.productId));
+                      const stockLimit = prod ? Number(prod.stock_quantity) || 0 : 99;
+                      const isRowOutOfStock = prod
+                        ? !prod.is_available || stockLimit <= 0 || Number(row.quantity) > stockLimit
+                        : false;
+                      const rowSubtotal = (Number(row.unitPrice) || 0) * (Number(row.quantity) || 0);
+
+                      return (
+                        <div
+                          key={row.lineKey}
+                          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                            isRowOutOfStock
+                              ? 'border-red-300 bg-red-50/40'
+                              : 'border-slate-200 bg-slate-50/50'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <img
+                              src={
+                                row.image ||
+                                prod?.images?.[0] ||
+                                'https://placehold.co/100x100/e2e8f0/123B5D?text=MC'
+                              }
+                              alt={row.title}
+                              className="w-16 h-16 rounded-xl object-cover bg-white border border-slate-200 shrink-0"
+                            />
+                            <div className="space-y-1">
+                              <p className="font-extrabold text-sm text-slate-900">{row.title}</p>
+                              <p className="text-xs text-slate-600">
+                                Variante: <strong>{row.variant || 'Estándar'}</strong>
+                                {row.submodel ? ` · Submodelo/Talla: ${row.submodel}` : ''}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {row.shippingType || 'Envío Col'} · Unitario: {formatCOP(row.unitPrice)}
+                              </p>
+                              {isRowOutOfStock && (
+                                <p className="text-xs font-bold text-[#D94F4F] inline-flex items-center gap-1">
+                                  <AlertTriangle className="w-3.5 h-3.5" />
+                                  Fila agotada o excede stock ({stockLimit} disp.). No bloquea el resto.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between sm:justify-end gap-3">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateCartItemQty &&
+                                  onUpdateCartItemQty(row.lineKey, (Number(row.quantity) || 1) - 1)
+                                }
+                                className="w-8 h-8 rounded-lg bg-white border border-slate-300 font-extrabold text-slate-800"
+                              >
+                                -
+                              </button>
+                              <span className="w-8 text-center text-sm font-extrabold">
+                                {row.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateCartItemQty &&
+                                  onUpdateCartItemQty(row.lineKey, (Number(row.quantity) || 1) + 1)
+                                }
+                                className="w-8 h-8 rounded-lg bg-white border border-slate-300 font-extrabold text-slate-800"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            <div className="text-right min-w-[95px]">
+                              <p className="text-sm font-black text-[#123B5D]">
+                                {formatCOP(rowSubtotal)}
+                              </p>
+                            </div>
+
+                            {typeof onRemoveCartItem === 'function' && (
+                              <button
+                                type="button"
+                                onClick={() => onRemoveCartItem(row.lineKey)}
+                                className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                                title="Quitar fila"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <form
+                onSubmit={handleConfirmCartCheckout}
+                className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
+              >
+                <h3 className="text-lg font-extrabold text-[#123B5D]">Resumen y confirmación</h3>
+                <div className="bg-slate-50 rounded-2xl p-4 space-y-1.5 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Total del pedido:</span>
+                    <strong className="text-[#123B5D] font-black">{formatCOP(cartTotalCOP)}</strong>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {cartTotalCOP >= 500000
+                      ? 'Pedido de alto valor (>= 500.000 COP): sujeto a revisión y acta de entrega.'
+                      : 'Envío según modalidad del producto.'}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Dirección de entrega *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={cartAddress}
+                    onChange={(e) => setCartAddress(e.target.value)}
+                    placeholder="Calle / Carrera, barrio, ciudad"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Teléfono de contacto *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={cartPhone}
+                    onChange={(e) => setCartPhone(e.target.value)}
+                    placeholder="Ej: 300 000 0000"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Forma de pago
+                  </label>
+                  <select
+                    value={cartPaymentMethod}
+                    onChange={(e) => setCartPaymentMethod(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                  >
+                    <option value="Pago en casa">Pago en casa</option>
+                    <option value="Tarjeta">Tarjeta</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Notas de entrega
+                  </label>
+                  <textarea
+                    rows="2"
+                    value={cartNotes}
+                    onChange={(e) => setCartNotes(e.target.value)}
+                    placeholder="Horario, portería o referencias"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingCartOrder || cartItems.length === 0}
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm disabled:opacity-50"
+                >
+                  {submittingCartOrder ? 'Confirmando...' : 'Confirmar pedido del carrito'}
+                </button>
+              </form>
+            </div>
+          )}
+
           {activeSection === 'orders' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -1484,6 +1940,118 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
             </div>
           )}
 
+          {activeSection === 'mailbox_proofs' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              <form
+                onSubmit={handleSendFeedbackToAdmin}
+                className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
+              >
+                <h2 className="text-lg font-extrabold text-[#123B5D]">
+                  Buzón directo hacia Administración
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Envía dudas, novedades o comentarios al equipo de Market Colombia.
+                </p>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Asunto *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={feedbackSubject}
+                    onChange={(e) => setFeedbackSubject(e.target.value)}
+                    placeholder="Ej: Consulta sobre mi paquete o entrega"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Mensaje *
+                  </label>
+                  <textarea
+                    rows="4"
+                    required
+                    value={feedbackBody}
+                    onChange={(e) => setFeedbackBody(e.target.value)}
+                    placeholder="Escribe tu mensaje..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={sendingFeedback}
+                  className="w-full py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm disabled:opacity-50"
+                >
+                  {sendingFeedback ? 'Enviando...' : 'Enviar al buzón'}
+                </button>
+
+                {feedbackMessages.length > 0 && (
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <p className="text-xs font-extrabold text-slate-700">Mensajes enviados</p>
+                    {feedbackMessages.map((m) => (
+                      <div key={m.id} className="p-3 rounded-xl bg-slate-50 text-xs space-y-1">
+                        <p className="font-bold text-slate-900">{m.subject}</p>
+                        <p className="text-slate-600">{m.message}</p>
+                        {m.admin_reply && (
+                          <p className="text-[#123B5D] font-semibold">
+                            Respuesta admin: {m.admin_reply}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </form>
+
+              <div className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit">
+                <div className="flex items-center gap-2">
+                  <FileCheck2 className="w-5 h-5 text-[#123B5D]" />
+                  <h2 className="text-lg font-extrabold text-[#123B5D]">
+                    Actas y comprobantes de entrega
+                  </h2>
+                </div>
+                {deliveryProofs.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    Aún no hay actas o comprobantes de entrega cargados para tus pedidos.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {deliveryProofs.map((proof) => (
+                      <div
+                        key={proof.id}
+                        className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-[#123B5D]">
+                            Pedido {proof.order_code}
+                          </span>
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            {proof.viewed_at ? 'Vista por el comprador' : proof.status || 'Enviada'}
+                          </span>
+                        </div>
+                        {proof.image_url && (
+                          <a
+                            href={proof.image_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={() => handleMarkProofViewed(proof.id)}
+                            className="inline-block text-xs font-bold text-[#123B5D] underline"
+                          >
+                            Abrir acta en imagen
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeSection === 'payments_help' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <div className="lg:col-span-6 space-y-5">
@@ -1665,6 +2233,53 @@ export default function ProfilePage({ user, products, storeSettings, onNotificat
                     solicitud desde la pestaña de devoluciones y reembolsos.
                   </p>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'settings' && (
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm max-w-2xl space-y-5">
+              <div>
+                <h2 className="text-xl font-extrabold text-[#123B5D]">Ajustes de cuenta</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Gestiona tu sesión, contraseña y preferencias locales sin exponer credenciales.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <p>
+                  <strong>Cuenta activa:</strong> {user.email}
+                </p>
+                <p>
+                  <strong>Dirección predeterminada:</strong>{' '}
+                  {addresses.find((a) => a.is_default)?.address_line || 'Sin configurar'}
+                </p>
+              </div>
+
+              <label className="flex items-center justify-between p-4 rounded-2xl border border-slate-200 cursor-pointer text-sm font-bold text-slate-800">
+                <span>Efectos de sonido suaves en la interfaz</span>
+                <input
+                  type="checkbox"
+                  checked={soundEnabledLocal}
+                  onChange={(e) => setSoundEnabledLocal(e.target.checked)}
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('payments_help')}
+                  className="px-4 py-2.5 rounded-xl bg-[#123B5D] text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <KeyRound className="w-4 h-4" /> Cambiar contraseña
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOutFromSettings}
+                  className="px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-[#D94F4F] border border-red-200 text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <LogOut className="w-4 h-4" /> Cerrar sesión / Cambiar de cuenta
+                </button>
               </div>
             </div>
           )}
