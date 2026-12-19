@@ -17,3 +17,50 @@ export const ORDER_STATUSES = [
   'Entregado',
   'Cancelado',
 ];
+
+// =========================================================
+// CONSTANTES DEL BLOQUE 6 (Market Colombia)
+// =========================================================
+export const HIGH_VALUE_ORDER_THRESHOLD_COP = 500000;
+export const DISPUTE_WINDOW_DAYS = 7;
+export const MANUAL_REVIEW_RETURN_LIMIT = 5;
+export const DEFAULT_PROCESSING_SLA_HOURS = 48;
+
+export const PACKAGE_STATUSES = [
+  'Procesando',
+  'Enviado',
+  'En ciudad o localidad de entrega',
+  'Primer intento de entrega',
+  'Segundo intento de entrega',
+  'Tercer intento de entrega',
+  'Entregado',
+  'Retornado por 3.er intento fallido',
+];
+
+export const DELIVERY_FAIL_REASONS = [
+  'No atendieron en el domicilio (nadie abrió)',
+  'No contestó al llamado / contacto',
+  'Dirección incompleta o difícil de ubicar',
+  'Zona restringida o cerrada',
+  'Otro (requiere nota obligatoria)',
+];
+
+export const DISPUTE_REASON_OPTIONS = [
+  { code: 'wrong_variant', label: 'Talla o modelo distinto', isCritical: false },
+  { code: 'damaged', label: 'Llegó dañado', isCritical: false },
+  { code: 'missing_part', label: 'Faltó una pieza', isCritical: false },
+  { code: 'empty_box', label: 'Caja vacía', isCritical: true },
+  { code: 'other', label: 'Otro', isCritical: false },
+];
+
+export const WAREHOUSE_STAGES = [
+  'En tránsito para la bodega',
+  'Recibido en bodega',
+  'Cerrado',
+];
+
+export const PROOF_STATUSES = {
+  uploaded: 'Cargada / Generada',
+  sent: 'Enviada al cliente',
+  viewed: 'Vista por el comprador',
+};
