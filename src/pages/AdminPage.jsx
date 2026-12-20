@@ -51,6 +51,10 @@ import {
   Activity,
   ShieldAlert,
   Radar,
+  BarChart3,
+  PieChart,
+  Calculator,
+  TrendingUp,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -61,6 +65,10 @@ import {
   playSoftSound,
   setGlobalCustomSounds,
 } from '../utils/uiSounds';
+import {
+  calculateMarketShippingCOP,
+  SHIPPING_TIERS,
+} from '../utils/shippingCalculator';
 import LeaderControlPanel from '../components/LeaderControlPanel';
 import SellerProfilePanel from '../components/SellerProfilePanel';
 import SoundSettingsPanel from '../components/SoundSettingsPanel';
@@ -427,6 +435,521 @@ function getProcessingElapsedHours(startIso) {
   return Math.max(0, (Date.now() - ts) / (1000 * 60 * 60));
 }
 
+function MarketBox3D() {
+  return (
+    <div className="relative flex flex-col items-center justify-center py-5 select-none">
+      <style>{`
+        @keyframes mcBoxSpin3d {
+          0% { transform: rotateX(-18deg) rotateY(0deg); }
+          50% { transform: rotateX(-14deg) rotateY(180deg); }
+          100% { transform: rotateX(-18deg) rotateY(360deg); }
+        }
+        @keyframes mcBoxFloat {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-9px); }
+        }
+        .mc-box-stage {
+          perspective: 900px;
+          width: 132px;
+          height: 132px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          animation: mcBoxFloat 3.6s ease-in-out infinite;
+        }
+        .mc-box-cube {
+          position: relative;
+          width: 92px;
+          height: 92px;
+          transform-style: preserve-3d;
+          animation: mcBoxSpin3d 7.5s linear infinite;
+        }
+        .mc-box-face {
+          position: absolute;
+          width: 92px;
+          height: 92px;
+          border: 2px solid rgba(242, 193, 78, 0.88);
+          border-radius: 14px;
+          background: linear-gradient(145deg, #0b2d4d 0%, #06182a 100%);
+          box-shadow: inset 0 0 22px rgba(34, 211, 238, 0.25), 0 0 18px rgba(242, 193, 78, 0.22);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          backface-visibility: visible;
+        }
+        .mc-box-tape {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          width: 16px;
+          background: linear-gradient(180deg, #f7d373 0%, #d49b24 100%);
+          opacity: 0.92;
+        }
+        .mc-box-front  { transform: translateZ(46px); }
+        .mc-box-back   { transform: rotateY(180deg) translateZ(46px); }
+        .mc-box-right  { transform: rotateY(90deg) translateZ(46px); }
+        .mc-box-left   { transform: rotateY(-90deg) translateZ(46px); }
+        .mc-box-top    { transform: rotateX(90deg) translateZ(46px); }
+        .mc-box-bottom { transform: rotateX(-90deg) translateZ(46px); }
+      `}</style>
+
+      <div className="pointer-events-none absolute w-44 h-44 rounded-full bg-cyan-400/20 blur-3xl" />
+      <div className="pointer-events-none absolute w-32 h-32 rounded-full bg-amber-400/20 blur-2xl translate-y-4" />
+
+      <div className="mc-box-stage relative z-10">
+        <div className="mc-box-cube">
+          <div className="mc-box-face mc-box-front">
+            <span className="text-2xl font-black tracking-tight text-[#F2C14E]">MC</span>
+            <span className="text-[8px] font-extrabold uppercase tracking-widest text-cyan-200 mt-0.5">
+              Market Col
+            </span>
+          </div>
+          <div className="mc-box-face mc-box-back">
+            <span className="text-2xl font-black tracking-tight text-[#F2C14E]">MC</span>
+            <span className="text-[8px] font-extrabold uppercase tracking-widest text-cyan-200 mt-0.5">
+              Oficial
+            </span>
+          </div>
+          <div className="mc-box-face mc-box-right">
+            <div className="mc-box-tape" />
+            <span className="relative z-10 text-[9px] font-black text-slate-950 bg-[#F2C14E] px-1.5 py-0.5 rounded">
+              3D
+            </span>
+          </div>
+          <div className="mc-box-face mc-box-left">
+            <div className="mc-box-tape" />
+            <span className="relative z-10 text-[9px] font-black text-slate-950 bg-[#F2C14E] px-1.5 py-0.5 rounded">
+              COL
+            </span>
+          </div>
+          <div className="mc-box-face mc-box-top">
+            <div className="mc-box-tape" />
+          </div>
+          <div className="mc-box-face mc-box-bottom" />
+        </div>
+      </div>
+
+      <div className="w-24 h-3 rounded-full bg-black/55 blur-md mt-2" />
+      <p className="mt-2.5 text-sm font-black tracking-wide text-[#F2C14E]">
+        MARKET COLOMBIA
+      </p>
+      <p className="text-[11px] text-cyan-200/80">
+        Zona de seguridad · Verificación en dos pasos
+      </p>
+    </div>
+  );
+}
+
+function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
+  const [range, setRange] = useState('30d');
+  const [selectedSeller, setSelectedSeller] = useState('ALL');
+
+  const [calcProductId, setCalcProductId] = useState('');
+  const [salePrice, setSalePrice] = useState(85000);
+  const [supplierCost, setSupplierCost] = useState(42000);
+  const [shippingAssumed, setShippingAssumed] = useState(0);
+  const [feePercent, setFeePercent] = useState(8);
+  const [adsOrPack, setAdsOrPack] = useState(5000);
+  const [unitsToCalc, setUnitsToCalc] = useState(10);
+
+  const rangeDaysMap = { '7d': 7, '15d': 15, '30d': 30, '6m': 180, '1y': 365 };
+  const rangeLabelMap = {
+    '7d': '7 días',
+    '15d': '15 días',
+    '30d': '30 días',
+    '6m': '6 meses',
+    '1y': '1 año',
+  };
+
+  const filteredOrders = useMemo(() => {
+    const days = rangeDaysMap[range] || 30;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    return orders.filter((o) => {
+      const ts = new Date(o?.created_at || 0).getTime();
+      if (!Number.isNaN(ts) && ts < cutoff) return false;
+      if (selectedSeller !== 'ALL') {
+        const sName = String(o?.seller_name || 'Market Colombia Oficial').trim();
+        if (sName !== selectedSeller) return false;
+      }
+      return true;
+    });
+  }, [orders, range, selectedSeller]);
+
+  const sellerNames = useMemo(() => {
+    const set = new Set();
+    sellers.forEach((s) => s?.name && set.add(String(s.name).trim()));
+    orders.forEach((o) => set.add(String(o?.seller_name || 'Market Colombia Oficial').trim()));
+    return Array.from(set);
+  }, [sellers, orders]);
+
+  const salesBySeller = useMemo(() => {
+    const map = {};
+    const days = rangeDaysMap[range] || 30;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    orders.forEach((o) => {
+      const ts = new Date(o?.created_at || 0).getTime();
+      if (!Number.isNaN(ts) && ts < cutoff) return;
+      const sName = String(o?.seller_name || 'Market Colombia Oficial').trim();
+      const total = getOrderTotalCop(o);
+      if (!map[sName]) map[sName] = { name: sName, total: 0, count: 0 };
+      map[sName].total += total;
+      map[sName].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.total - a.total);
+  }, [orders, range]);
+
+  const totals = useMemo(() => {
+    const gross = filteredOrders.reduce((acc, o) => acc + getOrderTotalCop(o), 0);
+    const shippingCalcList = filteredOrders.map((o) =>
+      calculateMarketShippingCOP(
+        getOrderTotalCop(o),
+        o?.shipping_type,
+        o?.shipping_tier || 'Estándar',
+        o
+      )
+    );
+    const shippingCollected = shippingCalcList.reduce((acc, s) => acc + s.cost, 0);
+    const freeBucketCount = shippingCalcList.filter((s) => s.isFree).length;
+    const colCount = filteredOrders.filter(
+      (o) => !String(o?.shipping_type || '').toLowerCase().includes('international')
+    ).length;
+    const intCount = filteredOrders.length - colCount;
+    return {
+      gross,
+      shippingCollected,
+      avgTicket: filteredOrders.length > 0 ? gross / filteredOrders.length : 0,
+      freeBucketCount,
+      colCount,
+      intCount,
+    };
+  }, [filteredOrders]);
+
+  const maxSellerSales = Math.max(1, ...salesBySeller.map((s) => s.total));
+  const totalAllSellers = Math.max(
+    1,
+    salesBySeller.reduce((acc, s) => acc + s.total, 0)
+  );
+  const donutColors = ['#F2C14E', '#22D3EE', '#34D399', '#A78BFA', '#FB7185', '#60A5FA'];
+
+  const donutGradient = useMemo(() => {
+    if (salesBySeller.length === 0) return 'conic-gradient(#1e293b 0% 100%)';
+    let acc = 0;
+    const stops = salesBySeller.map((s, idx) => {
+      const pct = (s.total / totalAllSellers) * 100;
+      const start = acc;
+      acc += pct;
+      const color = donutColors[idx % donutColors.length];
+      return `${color} ${start.toFixed(1)}% ${acc.toFixed(1)}%`;
+    });
+    return `conic-gradient(${stops.join(', ')})`;
+  }, [salesBySeller, totalAllSellers]);
+
+  const handleLoadProductIntoCalc = (id) => {
+    setCalcProductId(id);
+    const p = products.find((item) => item.id === id);
+    if (!p) return;
+    const price = Number(p.price) || 0;
+    setSalePrice(price);
+    setSupplierCost(Math.round(price * 0.55));
+    const ship = calculateMarketShippingCOP(
+      price,
+      p.shipping_type,
+      p.shipping_tier || 'Estándar',
+      p
+    );
+    setShippingAssumed(ship.isFree ? 16000 : 0);
+    setUnitsToCalc(Math.max(1, Number(p.stock_quantity) || 1));
+  };
+
+  const feeValue = (Number(salePrice) || 0) * ((Number(feePercent) || 0) / 100);
+  const totalCostPerUnit =
+    (Number(supplierCost) || 0) +
+    (Number(shippingAssumed) || 0) +
+    feeValue +
+    (Number(adsOrPack) || 0);
+  const profitPerUnit = (Number(salePrice) || 0) - totalCostPerUnit;
+  const marginPercent =
+    (Number(salePrice) || 0) > 0 ? (profitPerUnit / Number(salePrice)) * 100 : 0;
+
+  return (
+    <div className="space-y-6">
+      <div className="mc-holo-panel rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
+            <BarChart3 className="w-5 h-5 text-[#F2C14E]" />
+            Métricas y Comparativa de Ventas
+          </h2>
+          <p className="text-xs text-cyan-200/80">
+            Analiza la tienda completa o compara vendedor por vendedor en el periodo seleccionado.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {Object.keys(rangeDaysMap).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setRange(key)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                range === key
+                  ? 'bg-[#F2C14E] text-slate-950 border-[#F2C14E]'
+                  : 'bg-slate-950/80 text-cyan-100 border-cyan-400/30 hover:border-cyan-300'
+              }`}
+            >
+              {rangeLabelMap[key]}
+            </button>
+          ))}
+
+          <select
+            value={selectedSeller}
+            onChange={(e) => setSelectedSeller(e.target.value)}
+            className="rounded-xl border border-cyan-400/35 bg-slate-950 px-3 py-1.5 text-xs font-bold text-white"
+          >
+            <option value="ALL">Toda la tienda</option>
+            {sellerNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="mc-holo-panel rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-cyan-300">
+            Ventas ({rangeLabelMap[range]})
+          </span>
+          <p className="text-xl font-black text-[#F2C14E] mt-1">{formatCOP(totals.gross)}</p>
+          <p className="text-[11px] text-cyan-100/75">{filteredOrders.length} pedidos</p>
+        </div>
+        <div className="mc-holo-panel rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-cyan-300">Ticket promedio</span>
+          <p className="text-xl font-black text-white mt-1">{formatCOP(totals.avgTicket)}</p>
+          <p className="text-[11px] text-cyan-100/75">Por pedido en el periodo</p>
+        </div>
+        <div className="mc-holo-panel rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-emerald-300">
+            Apartado Gratis
+          </span>
+          <p className="text-xl font-black text-white mt-1">{totals.freeBucketCount}</p>
+          <p className="text-[11px] text-cyan-100/75">No cobrados al encargado</p>
+        </div>
+        <div className="mc-holo-panel rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-amber-300">
+            Envío estimado cobrado
+          </span>
+          <p className="text-xl font-black text-white mt-1">
+            {formatCOP(totals.shippingCollected)}
+          </p>
+          <p className="text-[11px] text-cyan-100/75">
+            {totals.colCount} Col · {totals.intCount} Int
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 mc-holo-panel rounded-3xl p-5 space-y-4">
+          <h3 className="text-sm font-extrabold uppercase text-[#F2C14E] flex items-center gap-2">
+            <TrendingUp className="w-4 h-4" /> Diagrama de Barras — Ventas por Vendedor
+          </h3>
+          {salesBySeller.length === 0 ? (
+            <p className="text-xs text-cyan-200/70 py-8 text-center">
+              Sin pedidos registrados en este periodo.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {salesBySeller.map((s, idx) => {
+                const widthPct = Math.max(4, Math.round((s.total / maxSellerSales) * 100));
+                const sharePct = ((s.total / totalAllSellers) * 100).toFixed(1);
+                return (
+                  <div key={s.name} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-white truncate max-w-[60%]">{s.name}</span>
+                      <span className="font-extrabold text-[#F2C14E]">
+                        {formatCOP(s.total)} ({sharePct}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-3.5 rounded-full bg-slate-950/90 border border-cyan-400/20 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor: donutColors[idx % donutColors.length],
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 mc-holo-panel rounded-3xl p-5 space-y-4">
+          <h3 className="text-sm font-extrabold uppercase text-[#F2C14E] flex items-center gap-2">
+            <PieChart className="w-4 h-4" /> Diagrama Circular — Participación %
+          </h3>
+          <div className="flex flex-col sm:flex-row lg:flex-col items-center gap-5">
+            <div
+              className="w-44 h-44 rounded-full relative flex items-center justify-center shrink-0 border border-cyan-300/30 shadow-xl"
+              style={{ background: donutGradient }}
+            >
+              <div className="w-24 h-24 rounded-full bg-slate-950 flex flex-col items-center justify-center text-center p-2">
+                <span className="text-[10px] font-bold text-cyan-200 uppercase">Total</span>
+                <span className="text-xs font-black text-[#F2C14E]">
+                  {formatCOP(
+                    totalAllSellers === 1 && salesBySeller.length === 0 ? 0 : totalAllSellers
+                  )}
+                </span>
+              </div>
+            </div>
+            <div className="w-full space-y-1.5 text-xs">
+              {salesBySeller.map((s, idx) => (
+                <div key={s.name} className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 truncate text-cyan-100">
+                    <span
+                      className="w-3 h-3 rounded-sm shrink-0"
+                      style={{ backgroundColor: donutColors[idx % donutColors.length] }}
+                    />
+                    <span className="truncate">{s.name}</span>
+                  </span>
+                  <span className="font-bold text-white shrink-0">
+                    {((s.total / totalAllSellers) * 100).toFixed(1)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mc-holo-panel rounded-3xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-400/20 pb-3">
+          <h3 className="text-lg font-extrabold text-[#F2C14E] flex items-center gap-2">
+            <Calculator className="w-5 h-5" /> Calculadora de Ganancia por Producto
+          </h3>
+          <select
+            value={calcProductId}
+            onChange={(e) => handleLoadProductIntoCalc(e.target.value)}
+            className="rounded-xl border border-cyan-400/35 bg-slate-950 px-3 py-1.5 text-xs font-bold text-white max-w-xs"
+          >
+            <option value="">Cargar datos desde un producto...</option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title} ({formatCOP(p.price)})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="block font-bold text-cyan-100 mb-1">Precio de venta (COP)</label>
+            <input
+              type="number"
+              value={salePrice}
+              onChange={(e) => setSalePrice(Number(e.target.value))}
+              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-cyan-100 mb-1">Costo del producto (COP)</label>
+            <input
+              type="number"
+              value={supplierCost}
+              onChange={(e) => setSupplierCost(Number(e.target.value))}
+              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-cyan-100 mb-1">
+              Envío asumido por tienda (COP)
+            </label>
+            <input
+              type="number"
+              value={shippingAssumed}
+              onChange={(e) => setShippingAssumed(Number(e.target.value))}
+              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-cyan-100 mb-1">Comisión plataforma (%)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={feePercent}
+              onChange={(e) => setFeePercent(Number(e.target.value))}
+              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-cyan-100 mb-1">
+              Empaque / publicidad (COP)
+            </label>
+            <input
+              type="number"
+              value={adsOrPack}
+              onChange={(e) => setAdsOrPack(Number(e.target.value))}
+              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-cyan-100 mb-1">Unidades a proyectar</label>
+            <input
+              type="number"
+              min="1"
+              value={unitsToCalc}
+              onChange={(e) => setUnitsToCalc(Math.max(1, Number(e.target.value)))}
+              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div className="bg-slate-950/90 border border-cyan-400/25 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-cyan-200 uppercase">
+              Ganancia neta / unidad
+            </span>
+            <p
+              className={`text-2xl font-black mt-1 ${
+                profitPerUnit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {formatCOP(profitPerUnit)}
+            </p>
+          </div>
+          <div className="bg-slate-950/90 border border-cyan-400/25 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-cyan-200 uppercase">
+              Margen neto real
+            </span>
+            <p
+              className={`text-2xl font-black mt-1 ${
+                marginPercent >= 0 ? 'text-[#F2C14E]' : 'text-rose-400'
+              }`}
+            >
+              {marginPercent.toFixed(1)}%
+            </p>
+          </div>
+          <div className="bg-slate-950/90 border border-cyan-400/25 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-cyan-200 uppercase">
+              Ganancia por {unitsToCalc} unidad(es)
+            </span>
+            <p
+              className={`text-2xl font-black mt-1 ${
+                profitPerUnit >= 0 ? 'text-cyan-300' : 'text-rose-400'
+              }`}
+            >
+              {formatCOP(profitPerUnit * unitsToCalc)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OrderProductThumb({ ord, products = [], onPreview, size = 'md' }) {
   const thumbUrl = resolveOrderProductThumbnail(ord, products);
   const sizeCls = size === 'sm' ? 'w-11 h-11' : 'w-14 h-14';
@@ -783,6 +1306,8 @@ export default function AdminPage({
     seller_id: '',
     seller_name: 'Market Colombia Oficial',
     shipping_type: 'Envío Col',
+    shipping_tier: 'Estándar',
+    free_shipping_scope: 'none',
     rating_override: 5.0,
     custom_badge_text: '',
     custom_badge_bg: '#123B5D',
@@ -1206,23 +1731,6 @@ export default function AdminPage({
     setLastSupportLink('');
   }, [activeBuyerFilter, activeBlockedReason]);
 
-  const getDefaultSeller = useCallback(
-    () =>
-      sellersList.find((s) => s.name === 'Market Colombia Oficial') ||
-      sellersList[0] ||
-      null,
-    [sellersList]
-  );
-
-  const handleResetProductForm = useCallback(() => {
-    const def = getDefaultSeller();
-    setProductForm({
-      ...emptyProduct,
-      seller_id: def?.id || '',
-      seller_name: def?.name || 'Market Colombia Oficial',
-    });
-  }, [getDefaultSeller]);
-
   const handleDeleteOrder = async (ord) => {
     if (!ord?.id) return;
     const confirmed = window.confirm(
@@ -1267,9 +1775,7 @@ export default function AdminPage({
   };
 
   const handleRequestHighValueConfirmation = async (ord) => {
-    const msg = (
-      confirmationDrafts[ord.id] || CONFIRMATION_TEMPLATES[0]
-    ).trim();
+    const msg = (confirmationDrafts[ord.id] || CONFIRMATION_TEMPLATES[0]).trim();
     if (!msg) {
       setFeedbackMsg('Escribe o elige un mensaje antes de solicitar confirmación.');
       return;
@@ -1334,6 +1840,12 @@ export default function AdminPage({
     const nowIso = new Date().toISOString();
     const code = `${ord.order_code || 'PED'}-P${nextIndex}`;
     const subtotal = getOrderTotalCop(ord);
+    const shipCalc = calculateMarketShippingCOP(
+      subtotal,
+      shippingType,
+      ord?.shipping_tier || 'Estándar',
+      ord
+    );
 
     const { data, error } = await supabase
       .from('order_shipments')
@@ -1373,7 +1885,7 @@ export default function AdminPage({
       orderId: ord.id,
       shipmentId: data.id,
       eventType: 'shipment_created',
-      note: `Paquete ${code} (${shippingType}) en Procesando.`,
+      note: `Paquete ${code} (${shippingType}) · ${shipCalc.label}.`,
     });
 
     playSoftSound('success');
@@ -2067,6 +2579,9 @@ export default function AdminPage({
     });
   };
 
+  const getDefaultSeller = () =>
+    sellersList.find((s) => s.name === 'Market Colombia Oficial') || sellersList[0] || null;
+
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     setFeedbackMsg('');
@@ -2119,6 +2634,7 @@ export default function AdminPage({
       Math.floor(1000 + Math.random() * 9000);
 
     const cleanBadgeText = (productForm.custom_badge_text || '').trim();
+    const freeScope = productForm.free_shipping_scope || 'none';
 
     const payload = {
       title: (productForm.title || '').trim() || 'Producto Market Colombia',
@@ -2137,6 +2653,9 @@ export default function AdminPage({
         (productForm.seller_name || '').trim() ||
         'Market Colombia Oficial',
       shipping_type: productForm.shipping_type,
+      shipping_tier: productForm.shipping_tier || 'Estándar',
+      free_shipping_scope: freeScope,
+      free_shipping_enabled: freeScope !== 'none',
       rating_override: Number(productForm.rating_override) || 5.0,
       custom_badge_text: cleanBadgeText || null,
       custom_badge_bg: productForm.custom_badge_bg || '#123B5D',
@@ -2181,7 +2700,12 @@ export default function AdminPage({
     setFeedbackMsg(
       productForm.id ? 'Producto actualizado correctamente.' : 'Producto publicado con éxito.'
     );
-    handleResetProductForm();
+    const def = getDefaultSeller();
+    setProductForm({
+      ...emptyProduct,
+      seller_id: def?.id || '',
+      seller_name: def?.name || 'Market Colombia Oficial',
+    });
     safeRefresh();
   };
 
@@ -2200,6 +2724,9 @@ export default function AdminPage({
       seller_id: prod.seller_id || '',
       seller_name: prod.seller_name || 'Market Colombia Oficial',
       shipping_type: prod.shipping_type || 'Envío Col',
+      shipping_tier: prod.shipping_tier || 'Estándar',
+      free_shipping_scope:
+        prod.free_shipping_scope || (prod.free_shipping_enabled ? 'both' : 'none'),
       rating_override: prod.rating_override ?? 5.0,
       custom_badge_text: prod.custom_badge_text || '',
       custom_badge_bg: prod.custom_badge_bg || '#123B5D',
@@ -2243,6 +2770,9 @@ export default function AdminPage({
       seller_id: def?.id || '',
       seller_name: def?.name || 'Market Colombia Oficial',
       shipping_type: prod.shipping_type || 'Envío Col',
+      shipping_tier: prod.shipping_tier || 'Estándar',
+      free_shipping_scope:
+        prod.free_shipping_scope || (prod.free_shipping_enabled ? 'both' : 'none'),
       rating_override: prod.rating_override ?? 5.0,
       custom_badge_text: prod.custom_badge_text || '',
       custom_badge_bg: prod.custom_badge_bg || '#123B5D',
@@ -2557,13 +3087,15 @@ export default function AdminPage({
 
   if (twoFactorEnabled && !secondFactorPassed) {
     return (
-      <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-slate-950 text-white rounded-3xl border border-cyan-400/40 shadow-2xl p-8 space-y-4">
-          <div className="flex items-center gap-2 text-[#F2C14E]">
-            <ShieldCheck className="w-6 h-6" />
+      <div className="max-w-md mx-auto px-4 py-12">
+        <div className="relative overflow-hidden bg-slate-950 text-white rounded-3xl border border-cyan-400/45 shadow-2xl p-8 space-y-4">
+          <MarketBox3D />
+
+          <div className="flex items-center justify-center gap-2 text-[#F2C14E]">
+            <ShieldCheck className="w-5 h-5" />
             <h1 className="text-xl font-extrabold">Verificación en dos pasos</h1>
           </div>
-          <p className="text-xs text-cyan-100/80">
+          <p className="text-xs text-cyan-100/85 text-center">
             Sesión iniciada como <strong>{session.user?.email}</strong>. Ingresa tu PIN de
             seguridad para abrir el panel.
           </p>
@@ -2580,13 +3112,13 @@ export default function AdminPage({
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 placeholder="Ingresa tu PIN"
-                className="w-full rounded-xl border border-cyan-400/30 bg-white/10 px-3.5 py-2.5 text-sm text-white"
+                className="w-full rounded-xl border border-cyan-400/35 bg-white/10 px-3.5 py-2.5 text-sm text-white text-center tracking-widest"
                 autoFocus
               />
             </div>
 
             {pinError && (
-              <p className="text-xs font-semibold text-rose-200 bg-rose-950/80 border border-rose-500/40 p-2.5 rounded-xl">
+              <p className="text-xs font-semibold text-rose-200 bg-rose-950/80 border border-rose-500/40 p-2.5 rounded-xl text-center">
                 {pinError}
               </p>
             )}
@@ -2672,6 +3204,13 @@ export default function AdminPage({
     images: activeFormImages,
   };
 
+  const formShippingQuote = calculateMarketShippingCOP(
+    Number(productForm.price) || 0,
+    productForm.shipping_type,
+    productForm.shipping_tier,
+    productForm
+  );
+
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <style>{`
@@ -2681,13 +3220,13 @@ export default function AdminPage({
           100% { background-position: 0% 50%; }
         }
         @keyframes mcHoloPrism {
-          0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0.48; }
-          50% { transform: translate3d(14px, -10px, 0) rotate(5deg); opacity: 0.85; }
+          0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0.45; }
+          50% { transform: translate3d(14px, -10px, 0) rotate(5deg); opacity: 0.8; }
         }
         @keyframes mcHoloScan {
           0% { transform: translateY(-100%); opacity: 0; }
-          20% { opacity: 0.35; }
-          80% { opacity: 0.35; }
+          20% { opacity: 0.25; }
+          80% { opacity: 0.25; }
           100% { transform: translateY(420%); opacity: 0; }
         }
         @keyframes mcTabReveal3d {
@@ -2696,9 +3235,9 @@ export default function AdminPage({
         }
         .mc-holo-shell {
           position: relative;
-          background: linear-gradient(125deg, #040e1a 0%, #0a2d4c 30%, #0e6094 56%, #0b3354 82%, #f2c14e2b 100%);
-          background-size: 240% 240%;
-          animation: mcHolo3dSweep 10s ease infinite;
+          background: linear-gradient(125deg, #030914 0%, #071b30 45%, #0c2c4a 100%);
+          background-size: 200% 200%;
+          animation: mcHolo3dSweep 14s ease infinite;
         }
         .mc-holo-grid {
           background-image:
@@ -2710,7 +3249,7 @@ export default function AdminPage({
           position: absolute;
           inset-inline: 0;
           height: 36%;
-          background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.16), transparent);
+          background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.14), transparent);
           animation: mcHoloScan 7.5s linear infinite;
           pointer-events: none;
         }
@@ -2719,7 +3258,7 @@ export default function AdminPage({
           box-shadow:
             0 24px 58px -22px rgba(6, 182, 212, 0.48),
             0 0 0 1px rgba(242, 193, 78, 0.18),
-            inset 0 1px 0 rgba(255, 255, 255, 0.25);
+            inset 0 1px 0 rgba(255, 255, 255, 0.22);
         }
         .mc-holo-prism {
           animation: mcHoloPrism 7s ease-in-out infinite;
@@ -2760,30 +3299,33 @@ export default function AdminPage({
         }
       `}</style>
 
-      {/* Cabecera Holográfica 3D Unificada */}
+      {/* Cabecera Oscura de Alto Contraste */}
       <div className="relative overflow-hidden mc-holo-shell mc-holo-grid mc-holo-border text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="mc-holo-scanline" />
-        <div className="pointer-events-none absolute -top-12 -left-10 w-64 h-64 rounded-full bg-cyan-400/25 blur-3xl mc-holo-prism" />
-        <div className="pointer-events-none absolute -bottom-16 right-12 w-72 h-72 rounded-full bg-amber-300/20 blur-3xl mc-holo-prism" />
-        <div className="relative z-10 space-y-1.5">
+        <div className="pointer-events-none absolute -top-12 -left-10 w-56 h-56 rounded-full bg-cyan-500/10 blur-3xl mc-holo-prism" />
+        <div className="pointer-events-none absolute -bottom-16 right-12 w-56 h-56 rounded-full bg-amber-400/10 blur-3xl mc-holo-prism" />
+        <div className="relative z-10 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-[#F2C14E] font-extrabold bg-white/12 border border-cyan-200/35 px-3 py-1 rounded-full backdrop-blur-md">
+            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-[#F2C14E] font-extrabold bg-slate-950/90 border border-[#F2C14E]/60 px-3 py-1 rounded-full">
               <Cpu className="w-3.5 h-3.5" />
-              Market Colombia Holo-3D v2 {isLeadAdmin ? '· Cuenta Líder' : '· Admin Autorizado'}
+              Market Colombia Holo-3D v2{' '}
+              {isLeadAdmin ? '· Cuenta Líder' : '· Admin Autorizado'}
             </span>
-            <span className="text-[11px] font-bold text-cyan-100 bg-cyan-500/20 border border-cyan-300/35 px-2.5 py-0.5 rounded-full">
+            <span className="text-[11px] font-bold text-cyan-100 bg-slate-950/85 border border-cyan-400/50 px-2.5 py-0.5 rounded-full">
               Pedidos deduplicados · Eliminación activa
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
             Panel de Control · Market Colombia
           </h1>
-          <p className="text-xs text-cyan-100/90">Sesión: {session.user?.email}</p>
+          <p className="text-xs font-medium text-cyan-100">
+            Sesión: {session.user?.email}
+          </p>
         </div>
 
         <button
           onClick={handleAdminLogout}
-          className="relative z-10 inline-flex items-center gap-2 bg-white/12 hover:bg-white/22 border border-white/25 px-4 py-2.5 rounded-xl text-xs font-bold backdrop-blur-md transition"
+          className="relative z-10 inline-flex items-center gap-2 bg-slate-950/85 hover:bg-slate-900 border border-white/30 px-4 py-2.5 rounded-xl text-xs font-bold text-white transition"
         >
           <LogOut className="w-4 h-4" /> Cerrar sesión
         </button>
@@ -2793,6 +3335,7 @@ export default function AdminPage({
       <div className="flex flex-wrap gap-2 mt-6 mb-6">
         {[
           { id: 'orders', label: `Novedades y Pedidos (${uniqueOrders.length})`, icon: Bell },
+          { id: 'metrics', label: 'Métricas', icon: BarChart3 },
           {
             id: 'returns',
             label: `Devoluciones / Reembolsos (${returnOrders.length})`,
@@ -2841,6 +3384,14 @@ export default function AdminPage({
       )}
 
       <div key={activeTab} className="mc-tab-reveal">
+        {activeTab === 'metrics' && (
+          <MetricsAndCalculatorTab
+            orders={uniqueOrders}
+            products={products}
+            sellers={sellersList}
+          />
+        )}
+
         {activeTab === 'orders' && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2944,6 +3495,20 @@ export default function AdminPage({
                   const isOrderSlaAlert =
                     ord.status === 'Procesando' && orderElapsedHours >= SLA_PROCESSING_HOURS;
 
+                  const matchedProd = products.find(
+                    (p) =>
+                      (ord?.product_id && p.id === ord.product_id) ||
+                      (ord?.product_name &&
+                        String(p.title || '').trim().toLowerCase() ===
+                          String(ord.product_name || '').trim().toLowerCase())
+                  );
+                  const shipCalc = calculateMarketShippingCOP(
+                    totalCop,
+                    ord.shipping_type,
+                    ord.shipping_tier || 'Estándar',
+                    matchedProd || ord
+                  );
+
                   return (
                     <div
                       key={ord.id}
@@ -2957,6 +3522,11 @@ export default function AdminPage({
                           <span className="text-xs text-cyan-200/75">
                             {new Date(ord.created_at).toLocaleString('es-CO')}
                           </span>
+                          {shipCalc.isFree && (
+                            <span className="inline-flex items-center gap-1 bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                              Apartado Gratis · No cobrado al encargado
+                            </span>
+                          )}
                           {isHighValue && (
                             <span className="inline-flex items-center gap-1 bg-amber-400/20 text-amber-200 border border-amber-300/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               <AlertTriangle className="w-3.5 h-3.5" />
@@ -3040,7 +3610,16 @@ export default function AdminPage({
                             Envío y Pago
                           </span>
                           <p className="font-bold text-[#F2C14E]">
-                            {ord.shipping_type} · {formatCOP(totalCop)}
+                            {ord.shipping_type} · {shipCalc.tier} · {formatCOP(totalCop)}
+                          </p>
+                          <p className="text-xs text-cyan-100/80 mt-0.5">
+                            {shipCalc.isFree ? (
+                              <span className="text-emerald-300 font-bold">
+                                {shipCalc.freeBucket}
+                              </span>
+                            ) : (
+                              <>Envío estimado: {formatCOP(shipCalc.cost)}</>
+                            )}
                           </p>
                           <p className="text-xs text-cyan-100/80 mt-0.5">
                             Pago: <strong>{ord.payment_method}</strong>
@@ -3148,6 +3727,12 @@ export default function AdminPage({
                                 sh.status === 'Procesando' && hours >= SLA_PROCESSING_HOURS;
                               const lockedForSecondary = Boolean(sh.shipped_at) && !isLeadAdmin;
                               const attempts = Number(sh.delivery_attempts_count) || 0;
+                              const shCalc = calculateMarketShippingCOP(
+                                Number(sh.subtotal_cop) || totalCop,
+                                sh.shipping_type,
+                                ord?.shipping_tier || 'Estándar',
+                                matchedProd || ord
+                              );
 
                               return (
                                 <div
@@ -3161,6 +3746,17 @@ export default function AdminPage({
                                       </span>
                                       <span className="px-2 py-0.5 rounded-full bg-white/10 text-cyan-100 font-bold text-[11px]">
                                         {sh.shipping_type}
+                                      </span>
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
+                                          shCalc.isFree
+                                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                                            : 'bg-cyan-500/15 text-cyan-200'
+                                        }`}
+                                      >
+                                        {shCalc.isFree
+                                          ? 'Apartado Gratis'
+                                          : formatCOP(shCalc.cost)}
                                       </span>
                                       {sh.stock_deducted_at && (
                                         <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-bold text-[11px]">
@@ -3807,17 +4403,17 @@ export default function AdminPage({
             <div className="lg:col-span-7 space-y-6">
               <form
                 onSubmit={handleSaveProduct}
-                className="mc-holo-panel rounded-3xl p-6 space-y-5"
+                className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
               >
-                <div className="flex items-center justify-between border-b border-cyan-400/20 pb-3">
-                  <h2 className="text-lg font-extrabold text-[#F2C14E]">
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h2 className="text-lg font-extrabold text-[#123B5D]">
                     {productForm.id ? 'Editar producto' : 'Publicar nuevo producto'}
                   </h2>
                   {productForm.id && (
                     <button
                       type="button"
-                      onClick={handleResetProductForm}
-                      className="text-xs text-rose-300 font-bold hover:underline"
+                      onClick={() => setProductForm(emptyProduct)}
+                      className="text-xs text-[#D94F4F] font-bold hover:underline"
                     >
                       Cancelar edición
                     </button>
@@ -3826,7 +4422,7 @@ export default function AdminPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Nombre del producto (opcional)
                     </label>
                     <input
@@ -3834,12 +4430,12 @@ export default function AdminPage({
                       placeholder="Ej: Audífonos inalámbricos o Parrilla eléctrica"
                       value={productForm.title}
                       onChange={(e) => setProductForm({ ...productForm, title: e.target.value })}
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Vendedor asignado *
                     </label>
                     <select
@@ -3852,7 +4448,7 @@ export default function AdminPage({
                           seller_name: chosen?.name || productForm.seller_name,
                         });
                       }}
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                     >
                       {sellersList.length === 0 ? (
                         <option value="">Market Colombia Oficial</option>
@@ -3867,7 +4463,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Precio fijo en COP *
                     </label>
                     <input
@@ -3876,12 +4472,12 @@ export default function AdminPage({
                       min="0"
                       value={productForm.price}
                       onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Precio anterior / oferta (opcional)
                     </label>
                     <input
@@ -3891,12 +4487,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, compare_at_price: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Categoría (opcional)
                     </label>
                     <select
@@ -3904,7 +4500,7 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, category_id: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                     >
                       <option value="">Sin categoría</option>
                       {categories.map((c) => (
@@ -3916,7 +4512,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Modalidad de envío
                     </label>
                     <select
@@ -3924,7 +4520,7 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, shipping_type: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                     >
                       {SHIPPING_MODES.map((m) => (
                         <option key={m} value={m}>
@@ -3934,9 +4530,52 @@ export default function AdminPage({
                     </select>
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-cyan-950/50 border border-cyan-400/30 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Calidad del envío
+                    </label>
+                    <select
+                      value={productForm.shipping_tier}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, shipping_tier: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      {SHIPPING_TIERS.map((tier) => (
+                        <option key={tier.id} value={tier.label}>
+                          {tier.label} ({tier.eta})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-2">
+                    <label className="block text-xs font-extrabold text-emerald-950">
+                      Etiqueta de Envío Gratis (va a Apartado Gratis, no se cobra al encargado)
+                    </label>
+                    <select
+                      value={productForm.free_shipping_scope}
+                      onChange={(e) =>
+                        setProductForm({
+                          ...productForm,
+                          free_shipping_scope: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-emerald-300 px-3 py-2 text-sm bg-white font-bold text-slate-800"
+                    >
+                      <option value="none">Sin etiqueta de envío gratis (regla normal)</option>
+                      <option value="col">Envío gratis — Solo Envío Col</option>
+                      <option value="international">Envío gratis — Solo Envío International</option>
+                      <option value="both">Envío gratis — Envío Col e International</option>
+                    </select>
+                    <p className="text-[11px] font-semibold text-emerald-900">
+                      Simulación actual: {formShippingQuote.label}
+                    </p>
+                  </div>
+
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-sky-50/60 border border-sky-200 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-extrabold text-[#F2C14E] flex items-center gap-1.5">
+                      <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
                         <Sparkles className="w-4 h-4" />
                         Etiqueta personalizada para este producto (opcional)
                       </label>
@@ -3946,7 +4585,7 @@ export default function AdminPage({
                           onClick={() =>
                             setProductForm((prev) => ({ ...prev, custom_badge_text: '' }))
                           }
-                          className="text-xs font-bold text-rose-300 hover:underline"
+                          className="text-xs font-bold text-[#D94F4F] hover:underline"
                         >
                           Quitar etiqueta
                         </button>
@@ -3960,12 +4599,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, custom_badge_text: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 px-3 py-2 text-sm bg-slate-950/85 text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                     />
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-[11px] font-bold text-cyan-100 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Color de fondo
                         </label>
                         <input
@@ -3974,11 +4613,11 @@ export default function AdminPage({
                           onChange={(e) =>
                             setProductForm({ ...productForm, custom_badge_bg: e.target.value })
                           }
-                          className="w-full h-9 rounded-lg border border-cyan-400/30 bg-slate-950 cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white cursor-pointer"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-cyan-100 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Color de texto
                         </label>
                         <input
@@ -3987,11 +4626,11 @@ export default function AdminPage({
                           onChange={(e) =>
                             setProductForm({ ...productForm, custom_badge_color: e.target.value })
                           }
-                          className="w-full h-9 rounded-lg border border-cyan-400/30 bg-slate-950 cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white cursor-pointer"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-cyan-100 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Brillo de etiqueta
                         </label>
                         <select
@@ -3999,7 +4638,7 @@ export default function AdminPage({
                           onChange={(e) =>
                             setProductForm({ ...productForm, custom_badge_glow: e.target.value })
                           }
-                          className="w-full h-9 rounded-lg border border-cyan-400/30 px-2.5 text-xs font-bold bg-slate-950 text-white"
+                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-bold bg-white"
                         >
                           <option value="none">Sin brillo</option>
                           <option value="soft">Brillo suave</option>
@@ -4010,7 +4649,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Unidades disponibles (Stock) *
                     </label>
                     <input
@@ -4021,18 +4660,18 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, stock_quantity: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Estado de publicación
                     </label>
                     <select
                       value={productForm.status}
                       onChange={(e) => setProductForm({ ...productForm, status: e.target.value })}
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                     >
                       <option value="published">Publicado (Visible)</option>
                       <option value="draft">Borrador (Oculto)</option>
@@ -4041,7 +4680,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Estrellas mostradas (1.0 a 5.0)
                     </label>
                     <input
@@ -4053,12 +4692,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, rating_override: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Ventas este mes (número) *
                     </label>
                     <input
@@ -4069,12 +4708,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, monthly_sales_count: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
                   <div className="sm:col-span-2 flex flex-wrap items-center gap-6">
-                    <label className="flex items-center gap-2 text-xs font-bold text-cyan-100 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={productForm.is_available}
@@ -4084,7 +4723,7 @@ export default function AdminPage({
                       />
                       Disponible para compra
                     </label>
-                    <label className="flex items-center gap-2 text-xs font-bold text-cyan-100 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={productForm.show_public_stats}
@@ -4096,12 +4735,12 @@ export default function AdminPage({
                     </label>
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-3">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="block text-xs font-extrabold text-white">
+                      <label className="block text-xs font-extrabold text-slate-800">
                         Imágenes del producto *
                       </label>
-                      <div className="flex rounded-xl bg-slate-900 border border-cyan-400/30 p-0.5 text-xs font-bold">
+                      <div className="flex rounded-xl bg-white border border-slate-300 p-0.5 text-xs font-bold">
                         <button
                           type="button"
                           onClick={() =>
@@ -4113,8 +4752,8 @@ export default function AdminPage({
                           }
                           className={`px-3 py-1 rounded-lg ${
                             productForm.imageMode === 'upload'
-                              ? 'bg-[#F2C14E] text-slate-950'
-                              : 'text-cyan-100'
+                              ? 'bg-[#123B5D] text-white'
+                              : 'text-slate-600'
                           }`}
                         >
                           Subir archivo
@@ -4130,8 +4769,8 @@ export default function AdminPage({
                           }
                           className={`px-3 py-1 rounded-lg ${
                             productForm.imageMode === 'url'
-                              ? 'bg-[#F2C14E] text-slate-950'
-                              : 'text-cyan-100'
+                              ? 'bg-[#123B5D] text-white'
+                              : 'text-slate-600'
                           }`}
                         >
                           URL directa
@@ -4154,15 +4793,15 @@ export default function AdminPage({
                         onDrop={handleDropImages}
                         className={`p-5 rounded-2xl border-2 border-dashed transition text-center space-y-2 ${
                           isDraggingImages
-                            ? 'border-cyan-300 bg-cyan-950/60 ring-4 ring-cyan-400/20'
-                            : 'border-cyan-400/35 bg-slate-900/80'
+                            ? 'border-sky-500 bg-sky-50/90 ring-4 ring-sky-200'
+                            : 'border-slate-300 bg-white'
                         }`}
                       >
-                        <Upload className="w-6 h-6 mx-auto text-[#F2C14E]" />
-                        <p className="text-xs font-bold text-white">
+                        <Upload className="w-6 h-6 mx-auto text-[#123B5D]" />
+                        <p className="text-xs font-bold text-slate-800">
                           Arrastra tus fotos aquí o selecciona desde tu dispositivo
                         </p>
-                        <label className="inline-flex items-center gap-2 bg-[#F2C14E] text-slate-950 text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer">
+                        <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
                           <span>{uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}</span>
                           <input
                             type="file"
@@ -4177,10 +4816,10 @@ export default function AdminPage({
                             {productForm.images.map((url, i) => (
                               <div
                                 key={`${url}-${i}`}
-                                className="relative w-20 h-20 rounded-xl overflow-hidden border border-cyan-300/40 bg-slate-950"
+                                className="relative w-20 h-20 rounded-xl overflow-hidden border bg-slate-100"
                               >
                                 <img src={url} alt="" className="w-full h-full object-cover" />
-                                <div className="absolute inset-x-0 bottom-0 bg-slate-950/85 flex items-center justify-between px-1 py-0.5 text-white">
+                                <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 flex items-center justify-between px-1 py-0.5 text-white">
                                   <button
                                     type="button"
                                     onClick={() => handleMoveProductImage(i, -1)}
@@ -4219,14 +4858,14 @@ export default function AdminPage({
                         onChange={(e) =>
                           setProductForm({ ...productForm, imageUrlsText: e.target.value })
                         }
-                        className="w-full rounded-xl border border-cyan-400/30 px-3 py-2 text-xs bg-slate-900 text-white"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
                       />
                     )}
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-2">
-                    <label className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                      <Video className="w-4 h-4 text-[#F2C14E]" /> Video del producto (opcional)
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                    <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                      <Video className="w-4 h-4 text-[#123B5D]" /> Video del producto (opcional)
                     </label>
                     <input
                       type="url"
@@ -4235,19 +4874,19 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, video_url: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 px-3 py-2 text-xs bg-slate-900 text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-500/10 border border-amber-300/30 space-y-3">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5">
+                      <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
                         <Layers className="w-4 h-4" /> Casillas personalizadas
                       </label>
                       <button
                         type="button"
                         onClick={handleAddCustomSpecRow}
-                        className="inline-flex items-center gap-1 bg-[#F2C14E] text-slate-950 text-xs font-extrabold px-3 py-1.5 rounded-xl"
+                        className="inline-flex items-center gap-1 bg-[#123B5D] text-white text-xs font-bold px-3 py-1.5 rounded-xl"
                       >
                         <Plus className="w-3.5 h-3.5" /> Agregar casilla
                       </button>
@@ -4255,7 +4894,7 @@ export default function AdminPage({
                     {productForm.customSpecs.map((row, index) => (
                       <div
                         key={index}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-slate-950/85 p-2.5 rounded-xl border border-cyan-400/20"
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border"
                       >
                         <input
                           type="text"
@@ -4264,7 +4903,7 @@ export default function AdminPage({
                           onChange={(e) =>
                             handleUpdateCustomSpecRow(index, 'label', e.target.value)
                           }
-                          className="sm:col-span-5 rounded-lg border border-cyan-400/25 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                          className="sm:col-span-5 rounded-lg border px-2.5 py-1.5 text-xs"
                         />
                         <input
                           type="text"
@@ -4273,12 +4912,12 @@ export default function AdminPage({
                           onChange={(e) =>
                             handleUpdateCustomSpecRow(index, 'value', e.target.value)
                           }
-                          className="sm:col-span-6 rounded-lg border border-cyan-400/25 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                          className="sm:col-span-6 rounded-lg border px-2.5 py-1.5 text-xs"
                         />
                         <button
                           type="button"
                           onClick={() => handleRemoveCustomSpecRow(index)}
-                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-rose-500/20 text-rose-200"
+                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-red-50 text-[#D94F4F]"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -4294,21 +4933,21 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, variantsText: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                     {activeVariantLabels.length > 0 && activeFormImages.length > 0 && (
-                      <div className="p-3.5 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-2">
-                        <p className="text-xs font-extrabold text-cyan-200">Foto por modelo</p>
+                      <div className="p-3.5 rounded-2xl bg-slate-50 border space-y-2">
+                        <p className="text-xs font-extrabold text-[#123B5D]">Foto por modelo</p>
                         {activeVariantLabels.map((vLabel) => (
                           <div
                             key={vLabel}
-                            className="flex items-center justify-between gap-2 bg-slate-900 p-2 rounded-xl border border-cyan-400/20"
+                            className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border"
                           >
-                            <span className="text-xs font-bold text-white">{vLabel}</span>
+                            <span className="text-xs font-bold">{vLabel}</span>
                             <select
                               value={productForm.modelImages?.[vLabel] || ''}
                               onChange={(e) => handleSetModelImage(vLabel, e.target.value)}
-                              className="rounded-lg border border-cyan-400/30 px-2.5 py-1 text-xs bg-slate-950 text-white"
+                              className="rounded-lg border px-2.5 py-1 text-xs bg-white"
                             >
                               <option value="">Sin foto vinculada</option>
                               {activeFormImages.map((imgUrl, idx) => (
@@ -4328,12 +4967,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, submodelsText: e.target.value })
                       }
-                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-3">
-                    <span className="text-xs font-extrabold text-[#F2C14E] flex items-center gap-1.5">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border space-y-3">
+                    <span className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
                       <BookOpen className="w-4 h-4" /> Mis guías guardadas
                     </span>
                     <div className="flex flex-wrap gap-2">
@@ -4349,8 +4988,8 @@ export default function AdminPage({
                             key={guide.id}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
                               isChecked
-                                ? 'bg-cyan-500/30 text-white border-cyan-300'
-                                : 'bg-slate-900 text-cyan-100 border-cyan-400/25'
+                                ? 'bg-[#123B5D] text-white border-[#123B5D]'
+                                : 'bg-white text-slate-700 border-slate-300'
                             }`}
                           >
                             <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -4370,7 +5009,7 @@ export default function AdminPage({
                             <button
                               type="button"
                               onClick={() => handleDeleteGuideFromLibrary(guide.id)}
-                              className="text-rose-300"
+                              className="text-[#D94F4F]"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -4378,25 +5017,25 @@ export default function AdminPage({
                         );
                       })}
                     </div>
-                    <div className="p-3 rounded-2xl bg-slate-900 border border-cyan-400/20 space-y-2">
+                    <div className="p-3 rounded-2xl bg-white border space-y-2">
                       <input
                         type="text"
                         placeholder="Nombre de la guía"
                         value={guideDraftTitle}
                         onChange={(e) => setGuideDraftTitle(e.target.value)}
-                        className="w-full rounded-xl border border-cyan-400/25 bg-slate-950 px-3 py-2 text-xs text-white"
+                        className="w-full rounded-xl border px-3 py-2 text-xs"
                       />
                       <textarea
                         rows="2"
                         placeholder="Información de la guía..."
                         value={guideDraftContent}
                         onChange={(e) => setGuideDraftContent(e.target.value)}
-                        className="w-full rounded-xl border border-cyan-400/25 bg-slate-950 px-3 py-2 text-xs text-white"
+                        className="w-full rounded-xl border px-3 py-2 text-xs"
                       />
                       <button
                         type="button"
                         onClick={handleSaveGuideToLibrary}
-                        className="inline-flex items-center gap-1.5 bg-emerald-500 text-slate-950 font-extrabold text-xs px-4 py-2 rounded-xl"
+                        className="inline-flex items-center gap-1.5 bg-emerald-600 text-white font-bold text-xs px-4 py-2 rounded-xl"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         {guideDraftId ? 'Guardar cambios de la guía' : 'Guardar guía'}
@@ -4409,7 +5048,7 @@ export default function AdminPage({
                     placeholder="Marca"
                     value={productForm.brand}
                     onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                    className="rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                   <input
                     type="text"
@@ -4418,7 +5057,7 @@ export default function AdminPage({
                     onChange={(e) =>
                       setProductForm({ ...productForm, dimensions: e.target.value })
                     }
-                    className="rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                   <textarea
                     rows="2"
@@ -4427,7 +5066,7 @@ export default function AdminPage({
                     onChange={(e) =>
                       setProductForm({ ...productForm, specifications: e.target.value })
                     }
-                    className="sm:col-span-2 rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                   <textarea
                     rows="3"
@@ -4436,14 +5075,14 @@ export default function AdminPage({
                     onChange={(e) =>
                       setProductForm({ ...productForm, description: e.target.value })
                     }
-                    className="sm:col-span-2 rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={savingProduct}
-                  className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow"
+                  className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow"
                 >
                   {savingProduct
                     ? 'Guardando...'
@@ -4463,63 +5102,75 @@ export default function AdminPage({
               <h2 className="text-lg font-extrabold text-white">
                 Catálogo actual ({products.length})
               </h2>
-              {products.map((p) => (
-                <div
-                  key={p.id}
-                  className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLightboxUrl(
-                          p.images?.[0] ||
-                            'https://placehold.co/100x100/071929/F2C14E?text=MC'
-                        )
-                      }
-                      className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-950 border border-cyan-300/40"
-                    >
-                      <img
-                        src={
-                          p.images?.[0] ||
-                          'https://placehold.co/100x100/071929/F2C14E?text=MC'
+              {products.map((p) => {
+                const hasFreeScope =
+                  (p.free_shipping_scope && p.free_shipping_scope !== 'none') ||
+                  Boolean(p.free_shipping_enabled);
+                return (
+                  <div
+                    key={p.id}
+                    className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxUrl(
+                            p.images?.[0] ||
+                              'https://placehold.co/100x100/071929/F2C14E?text=MC'
+                          )
                         }
-                        alt=""
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                    <div className="min-w-0">
-                      <p className="font-bold text-sm text-white truncate">{p.title}</p>
-                      <p className="text-xs font-extrabold text-[#F2C14E]">
-                        {formatCOP(p.price)} · {p.shipping_type}
-                      </p>
-                      <p className="text-[11px] text-cyan-200/75 flex items-center gap-1 truncate">
-                        <Store className="w-3 h-3" /> {p.seller_name} · Stock: {p.stock_quantity}
-                      </p>
+                        className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-950 border border-cyan-300/40"
+                      >
+                        <img
+                          src={
+                            p.images?.[0] ||
+                            'https://placehold.co/100x100/071929/F2C14E?text=MC'
+                          }
+                          alt=""
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-white truncate">{p.title}</p>
+                        <p className="text-xs font-extrabold text-[#F2C14E]">
+                          {formatCOP(p.price)} · {p.shipping_type} ·{' '}
+                          {p.shipping_tier || 'Estándar'}
+                        </p>
+                        {hasFreeScope && (
+                          <span className="inline-block text-[10px] font-extrabold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 px-2 py-0.5 rounded-full mt-0.5">
+                            Envío gratis ({p.free_shipping_scope || 'activo'})
+                          </span>
+                        )}
+                        <p className="text-[11px] text-cyan-200/75 flex items-center gap-1 truncate mt-0.5">
+                          <Store className="w-3 h-3" /> {p.seller_name} · Stock:{' '}
+                          {p.stock_quantity}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleDuplicateAsOtherSeller(p)}
+                        className="p-2 rounded-lg bg-amber-400/20 text-amber-200"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleEditProduct(p)}
+                        className="p-2 rounded-lg bg-white/10 text-white"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteProduct(p.id)}
+                        className="p-2 rounded-lg bg-rose-500/20 text-rose-200"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => handleDuplicateAsOtherSeller(p)}
-                      className="p-2 rounded-lg bg-amber-400/20 text-amber-200"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleEditProduct(p)}
-                      className="p-2 rounded-lg bg-white/10 text-white"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteProduct(p.id)}
-                      className="p-2 rounded-lg bg-rose-500/20 text-rose-200"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
