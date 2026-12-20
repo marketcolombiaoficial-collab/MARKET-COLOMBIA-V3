@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { supabase } from './lib/supabaseClient';
 import { STORE_DEFAULTS } from './config/storeDefaults';
@@ -17,6 +17,19 @@ import ProfilePage from './pages/ProfilePage';
 import AdminPage from './pages/AdminPage';
 
 const CART_STORAGE_KEY = 'mc_cart_items_v1';
+const NOTIF_PREFS_STORAGE_KEY = 'mc_notification_prefs_v1';
+const NOTIF_FEED_STORAGE_KEY = 'mc_notification_feed_v1';
+const DEDUCTED_SHIPMENTS_KEY = 'mc_stock_deducted_shipments_v1';
+
+const DEFAULT_NOTIFICATION_PREFS = {
+  inAppBell: true,
+  groupByOrder: true,
+  webPushEnabled: false,
+  orders: true,
+  shipments: true,
+  returns: true,
+  mailbox: true,
+};
 
 function readInitialCartItems() {
   try {
@@ -29,6 +42,38 @@ function readInitialCartItems() {
   }
 }
 
+function readNotificationPrefs() {
+  try {
+    const raw = localStorage.getItem(NOTIF_PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_NOTIFICATION_PREFS;
+    const parsed = JSON.parse(raw);
+    return { ...DEFAULT_NOTIFICATION_PREFS, ...(parsed || {}) };
+  } catch {
+    return DEFAULT_NOTIFICATION_PREFS;
+  }
+}
+
+function readNotificationFeed() {
+  try {
+    const raw = localStorage.getItem(NOTIF_FEED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function buildCartLineKey(item) {
+  if (item?.lineKey) return String(item.lineKey);
+  return [
+    String(item?.productId || ''),
+    String(item?.variant || '').trim().toLowerCase(),
+    String(item?.submodel || '').trim().toLowerCase(),
+    String(item?.selectedImage || item?.image || '').trim().toLowerCase(),
+  ].join('__');
+}
+
 export default function App() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -37,8 +82,11 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [user, setUser] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [notificationItems, setNotificationItems] = useState(readNotificationFeed);
+  const [notificationPrefs, setNotificationPrefs] = useState(readNotificationPrefs);
   const [blockedAccountInfo, setBlockedAccountInfo] = useState(null);
   const [cartItems, setCartItems] = useState(readInitialCartItems);
+  const seenEventIdsRef = useRef(new Set());
 
   useEffect(() => {
     try {
@@ -48,28 +96,222 @@ export default function App() {
     }
   }, [cartItems]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTIF_PREFS_STORAGE_KEY, JSON.stringify(notificationPrefs));
+    } catch {
+      // Ignorar errores de cuota o privacidad del navegador
+    }
+  }, [notificationPrefs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        NOTIF_FEED_STORAGE_KEY,
+        JSON.stringify(notificationItems.slice(0, 80))
+      );
+    } catch {
+      // Ignorar errores de cuota o privacidad del navegador
+    }
+  }, [notificationItems]);
+
+  const handleUpdateNotificationPrefs = useCallback(async (patchOrUpdater) => {
+    setNotificationPrefs((prev) => {
+      const next =
+        typeof patchOrUpdater === 'function'
+          ? patchOrUpdater(prev)
+          : { ...prev, ...(patchOrUpdater || {}) };
+      return { ...DEFAULT_NOTIFICATION_PREFS, ...next };
+    });
+
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      patchOrUpdater?.webPushEnabled === true &&
+      Notification.permission === 'default'
+    ) {
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setNotificationPrefs((prev) => ({ ...prev, webPushEnabled: false }));
+        }
+      } catch {
+        setNotificationPrefs((prev) => ({ ...prev, webPushEnabled: false }));
+      }
+    }
+  }, []);
+
+  const pushUnifiedNotification = useCallback(
+    (entry) => {
+      if (!entry?.title) return;
+      const category = entry.category || 'orders';
+      if (notificationPrefs[category] === false) return;
+
+      const dedupId =
+        entry.dedupId ||
+        `${category}_${entry.groupKey || 'global'}_${entry.status || ''}_${entry.title}`;
+      if (seenEventIdsRef.current.has(dedupId)) return;
+      seenEventIdsRef.current.add(dedupId);
+
+      const newItem = {
+        id: dedupId,
+        category,
+        groupKey: entry.groupKey || entry.orderId || category,
+        title: entry.title,
+        body: entry.body || '',
+        orderId: entry.orderId || null,
+        shipmentId: entry.shipmentId || null,
+        createdAt: entry.createdAt || new Date().toISOString(),
+        read: false,
+      };
+
+      setNotificationItems((prev) => {
+        const filtered = (Array.isArray(prev) ? prev : []).filter(
+          (row) => row.id !== newItem.id
+        );
+        return [newItem, ...filtered].slice(0, 80);
+      });
+
+      if (
+        notificationPrefs.webPushEnabled &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          const n = new Notification(newItem.title, {
+            body: newItem.body,
+            tag: newItem.groupKey,
+            icon: storeSettings?.logo_url || undefined,
+          });
+          n.onclick = () => {
+            window.focus();
+          };
+        } catch {
+          // Fallback silencioso si el navegador bloquea el constructor
+        }
+      }
+    },
+    [notificationPrefs, storeSettings?.logo_url]
+  );
+
+  const groupedNotifications = useMemo(() => {
+    const safeList = Array.isArray(notificationItems) ? notificationItems : [];
+    if (!notificationPrefs.groupByOrder) {
+      return safeList.map((item) => ({
+        groupKey: item.id,
+        title: item.title,
+        count: 1,
+        unreadCount: item.read ? 0 : 1,
+        latestAt: item.createdAt,
+        items: [item],
+      }));
+    }
+    const map = new Map();
+    for (const item of safeList) {
+      const key = item.groupKey || item.id;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          groupKey: key,
+          title: item.title,
+          count: 1,
+          unreadCount: item.read ? 0 : 1,
+          latestAt: item.createdAt,
+          items: [item],
+        });
+      } else {
+        existing.count += 1;
+        if (!item.read) existing.unreadCount += 1;
+        if (new Date(item.createdAt) > new Date(existing.latestAt)) {
+          existing.latestAt = item.createdAt;
+          existing.title = item.title;
+        }
+        existing.items.push(item);
+      }
+    }
+    return Array.from(map.values());
+  }, [notificationItems, notificationPrefs.groupByOrder]);
+
+  const handleMarkNotificationsRead = useCallback(async (groupKey = null) => {
+    setNotificationItems((prev) =>
+      (Array.isArray(prev) ? prev : []).map((row) => {
+        if (!groupKey || row.groupKey === groupKey) {
+          return { ...row, read: true };
+        }
+        return row;
+      })
+    );
+    if (!groupKey && user?.email) {
+      try {
+        await supabase
+          .from('orders')
+          .update({ last_status_seen_by_buyer: true })
+          .ilike('buyer_email', user.email)
+          .eq('last_status_seen_by_buyer', false);
+      } catch {
+        // No bloquear UI si el usuario no tiene permiso de update directo
+      }
+      setUnreadNotifications(0);
+    }
+  }, [user?.email]);
+
+  const hasShipmentStockBeenDeducted = useCallback((shipmentKey) => {
+    if (!shipmentKey) return false;
+    try {
+      const raw = localStorage.getItem(DEDUCTED_SHIPMENTS_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) && list.includes(String(shipmentKey));
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const markShipmentStockDeducted = useCallback((shipmentKey) => {
+    if (!shipmentKey) return;
+    try {
+      const raw = localStorage.getItem(DEDUCTED_SHIPMENTS_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const set = new Set(Array.isArray(list) ? list.map(String) : []);
+      set.add(String(shipmentKey));
+      localStorage.setItem(DEDUCTED_SHIPMENTS_KEY, JSON.stringify(Array.from(set).slice(-300)));
+    } catch {
+      // Ignorar errores de cuota
+    }
+  }, []);
+
   const handleAddToCart = useCallback((item) => {
     if (!item || !item.productId) return;
     const qtyToAdd = Math.max(1, Number(item.quantity) || 1);
-    const lineKey =
-      item.lineKey ||
-      [
-        String(item.productId),
-        String(item.variant || '').trim().toLowerCase(),
-        String(item.submodel || '').trim().toLowerCase(),
-      ].join('__');
+    const lineKey = buildCartLineKey(item);
+    const chosenImage = item.selectedImage || item.image || '';
+    const unitPrice = Number(item.unitPrice) || 0;
 
     setCartItems((prev) => {
       const safePrev = Array.isArray(prev) ? prev : [];
       const idx = safePrev.findIndex((row) => row.lineKey === lineKey);
       if (idx >= 0) {
         const next = [...safePrev];
+        const prevRow = next[idx];
+        const nextQty = (Number(prevRow.quantity) || 0) + qtyToAdd;
         next[idx] = {
-          ...next[idx],
-          quantity: (Number(next[idx].quantity) || 0) + qtyToAdd,
-          unitPrice:
-            item.unitPrice !== undefined ? Number(item.unitPrice) || 0 : next[idx].unitPrice,
-          image: item.image || next[idx].image,
+          ...prevRow,
+          quantity: nextQty,
+          unitPrice: item.unitPrice !== undefined ? unitPrice : prevRow.unitPrice,
+          image: chosenImage || prevRow.image,
+          selectedImage: chosenImage || prevRow.selectedImage || prevRow.image || '',
+          stockAvailable:
+            item.stockAvailable !== undefined ? item.stockAvailable : prevRow.stockAvailable,
+          snapshot: {
+            ...(prevRow.snapshot || {}),
+            title: item.title || prevRow.title,
+            image: chosenImage || prevRow.image,
+            variant: item.variant || prevRow.variant || '',
+            submodel: item.submodel || prevRow.submodel || '',
+            unitPrice: item.unitPrice !== undefined ? unitPrice : prevRow.unitPrice,
+            sellerName: item.sellerName || prevRow.sellerName || 'Market Colombia Oficial',
+            shippingType: item.shippingType || prevRow.shippingType || 'Envío Col',
+          },
         };
         return next;
       }
@@ -80,13 +322,26 @@ export default function App() {
           productId: item.productId,
           slug: item.slug,
           title: item.title,
-          image: item.image || '',
+          image: chosenImage,
+          selectedImage: chosenImage,
           sellerName: item.sellerName || 'Market Colombia Oficial',
           shippingType: item.shippingType || 'Envío Col',
           variant: item.variant || '',
           submodel: item.submodel || '',
-          unitPrice: Number(item.unitPrice) || 0,
+          unitPrice,
           quantity: qtyToAdd,
+          stockAvailable: item.stockAvailable ?? null,
+          snapshot: {
+            productId: item.productId,
+            slug: item.slug,
+            title: item.title,
+            image: chosenImage,
+            variant: item.variant || '',
+            submodel: item.submodel || '',
+            unitPrice,
+            sellerName: item.sellerName || 'Market Colombia Oficial',
+            shippingType: item.shippingType || 'Envío Col',
+          },
           addedAt: new Date().toISOString(),
         },
       ];
@@ -109,6 +364,14 @@ export default function App() {
   const handleRemoveCartItem = useCallback((lineKey) => {
     setCartItems((prev) =>
       (Array.isArray(prev) ? prev : []).filter((row) => row.lineKey !== lineKey)
+    );
+  }, []);
+
+  const handlePruneCartItems = useCallback((lineKeysToRemove) => {
+    const keySet = new Set((lineKeysToRemove || []).map(String));
+    if (keySet.size === 0) return;
+    setCartItems((prev) =>
+      (Array.isArray(prev) ? prev : []).filter((row) => !keySet.has(String(row.lineKey)))
     );
   }, []);
 
@@ -148,11 +411,12 @@ export default function App() {
     }
     const { data } = await supabase
       .from('orders')
-      .select('id, last_status_seen_by_buyer')
+      .select('id, status, last_status_seen_by_buyer')
       .ilike('buyer_email', email)
       .eq('last_status_seen_by_buyer', false);
 
-    setUnreadNotifications((data || []).length);
+    const rows = data || [];
+    setUnreadNotifications(rows.length);
   }, []);
 
   useEffect(() => {
@@ -184,6 +448,69 @@ export default function App() {
       supabase.removeChannel(channel);
     };
   }, [applyStoreSettings]);
+
+  // Sincroniza en tiempo real cambios de pedidos y envíos para campana + Web Push iguales en PC y celular
+  useEffect(() => {
+    const channel = supabase
+      .channel('app_orders_shipments_realtime')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+        },
+        (payload) => {
+          const row = payload?.new || payload?.old;
+          if (!row) return;
+          const matchesUser =
+            user?.email &&
+            row.buyer_email &&
+            String(row.buyer_email).toLowerCase() === String(user.email).toLowerCase();
+          if (matchesUser) {
+            refreshUnreadNotifications(user);
+            pushUnifiedNotification({
+              dedupId: `order_${row.id}_${row.status || payload.eventType}`,
+              category: 'orders',
+              groupKey: `order_${row.id}`,
+              orderId: row.id,
+              status: row.status,
+              title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
+              body: row.delivery_note || 'Hubo un cambio en tu pedido.',
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'order_shipments',
+        },
+        (payload) => {
+          const row = payload?.new || payload?.old;
+          if (!row) return;
+          pushUnifiedNotification({
+            dedupId: `ship_${row.id}_${row.status || payload.eventType}_${row.attempt_count || 0}`,
+            category: 'shipments',
+            groupKey: `order_${row.order_id || row.id}`,
+            orderId: row.order_id || null,
+            shipmentId: row.id,
+            status: row.status,
+            title: `Paquete ${row.package_label || ''} · ${row.status || 'Actualizado'}`.trim(),
+            body:
+              row.fail_reason ||
+              (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user, refreshUnreadNotifications, pushUnifiedNotification]);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -235,6 +562,15 @@ export default function App() {
     setUnreadNotifications(0);
   };
 
+  const unreadFeedCount = useMemo(
+    () => (notificationItems || []).filter((n) => !n.read).length,
+    [notificationItems]
+  );
+
+  const combinedUnreadCount = notificationPrefs.inAppBell
+    ? Math.max(unreadNotifications, unreadFeedCount)
+    : 0;
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
       <Navbar
@@ -243,7 +579,12 @@ export default function App() {
         user={user}
         onSignOut={handleSignOut}
         storeSettings={storeSettings}
-        unreadNotifications={unreadNotifications}
+        unreadNotifications={combinedUnreadCount}
+        notifications={notificationItems}
+        groupedNotifications={groupedNotifications}
+        notificationPrefs={notificationPrefs}
+        onMarkNotificationsRead={handleMarkNotificationsRead}
+        onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
         cartCount={cartItems.reduce((acc, item) => acc + (Number(item.quantity) || 0), 0)}
       />
 
@@ -302,6 +643,7 @@ export default function App() {
                 user={user}
                 cartItems={cartItems}
                 onAddToCart={handleAddToCart}
+                onNotifyEvent={pushUnifiedNotification}
               />
             }
           />
@@ -316,7 +658,13 @@ export default function App() {
                 cartItems={cartItems}
                 onUpdateCartItemQty={handleUpdateCartItemQty}
                 onRemoveCartItem={handleRemoveCartItem}
+                onPruneCartItems={handlePruneCartItems}
                 onClearCart={handleClearCart}
+                notificationPrefs={notificationPrefs}
+                onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
+                groupedNotifications={groupedNotifications}
+                onMarkNotificationsRead={handleMarkNotificationsRead}
+                onNotifyEvent={pushUnifiedNotification}
               />
             }
           />
@@ -328,6 +676,9 @@ export default function App() {
                 categories={categories}
                 storeSettings={storeSettings}
                 onRefreshData={loadStoreData}
+                hasShipmentStockBeenDeducted={hasShipmentStockBeenDeducted}
+                markShipmentStockDeducted={markShipmentStockDeducted}
+                onNotifyEvent={pushUnifiedNotification}
               />
             }
           />
