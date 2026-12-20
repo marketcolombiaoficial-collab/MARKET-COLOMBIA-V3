@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Package,
@@ -21,6 +21,8 @@ import {
   FileCheck2,
   LogOut,
   AlertTriangle,
+  ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
@@ -30,6 +32,7 @@ import {
 } from '../utils/userAccessGuard';
 
 const TIMELINE_STEPS = ['Nuevo', 'En preparación', 'Enviado', 'Entregado'];
+const HIGH_VALUE_THRESHOLD_COP = 500000;
 
 const RETURN_REASONS = [
   'El producto llegó dañado o incompleto',
@@ -49,6 +52,20 @@ async function postBuyerSecurity(payload) {
   } catch {
     // No bloquear la experiencia del comprador si el registro auxiliar falla
   }
+}
+
+function isHighValueConfirmationPending(order) {
+  if (!order) return false;
+  const amount = Number(order.product_price) || 0;
+  const statusLower = String(order.status || '').toLowerCase();
+  const confirmLower = String(order.confirmation_status || '').toLowerCase();
+  if (confirmLower === 'confirmado' || confirmLower === 'rechazado') return false;
+  return (
+    amount >= HIGH_VALUE_THRESHOLD_COP ||
+    statusLower.includes('confirm') ||
+    confirmLower.includes('pendiente') ||
+    Boolean(order.requires_buyer_confirmation)
+  );
 }
 
 function BlockedAccountScreen({ blockInfo, onUnlocked }) {
@@ -99,10 +116,17 @@ export default function ProfilePage({
   cartItems = [],
   onUpdateCartItemQty,
   onRemoveCartItem,
+  onPruneCartItems,
   onClearCart,
+  notificationPrefs,
+  onUpdateNotificationPrefs,
+  onMarkNotificationsRead,
+  onNotifyEvent,
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState('orders');
+  const [focusedOrderId, setFocusedOrderId] = useState(null);
   const [orders, setOrders] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [addresses, setAddresses] = useState([]);
@@ -113,6 +137,10 @@ export default function ProfilePage({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [blockedAccount, setBlockedAccount] = useState(null);
+  const [confirmingOrderId, setConfirmingOrderId] = useState(null);
+
+  const cartAutofilledRef = useRef(false);
+  const orderRefs = useRef({});
 
   // Carrito / Checkout multi-fila (Bloque 6)
   const [cartAddress, setCartAddress] = useState('');
@@ -165,6 +193,7 @@ export default function ProfilePage({
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const requestedTab = params.get('tab');
+    const requestedOrder = params.get('order');
     const validTabs = [
       'cart',
       'orders',
@@ -179,7 +208,21 @@ export default function ProfilePage({
     if (requestedTab && validTabs.includes(requestedTab)) {
       setActiveSection(requestedTab);
     }
+    if (requestedOrder) {
+      setFocusedOrderId(String(requestedOrder));
+    }
   }, [location.search]);
+
+  useEffect(() => {
+    if (activeSection === 'orders' && focusedOrderId) {
+      const el = orderRefs.current[String(focusedOrderId)];
+      if (el && typeof el.scrollIntoView === 'function') {
+        setTimeout(() => {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
+    }
+  }, [activeSection, focusedOrderId, orders]);
 
   const loadBuyerData = useCallback(async () => {
     if (!buyerEmail) return;
@@ -222,12 +265,19 @@ export default function ProfilePage({
     setAddresses(loadedAddresses);
     setPaymentMethods(payRes.data || []);
 
-    if (loadedAddresses.length > 0 && !cartAddress) {
+    if (loadedAddresses.length > 0 && !cartAutofilledRef.current) {
+      cartAutofilledRef.current = true;
       const def = loadedAddresses.find((a) => a.is_default) || loadedAddresses[0];
-      setCartAddress(
-        def.city_department ? `${def.address_line} (${def.city_department})` : def.address_line
+      setCartAddress((prev) =>
+        prev
+          ? prev
+          : def.city_department
+          ? `${def.address_line} (${def.city_department})`
+          : def.address_line
       );
-      if (def.phone) setCartPhone(def.phone);
+      if (def.phone) {
+        setCartPhone((prev) => prev || def.phone);
+      }
     }
 
     // Actas / comprobantes de entrega (si la tabla existe en Supabase)
@@ -260,7 +310,7 @@ export default function ProfilePage({
     }
 
     setLoading(false);
-  }, [buyerEmail, cartAddress]);
+  }, [buyerEmail]);
 
   useEffect(() => {
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
@@ -276,32 +326,37 @@ export default function ProfilePage({
   }, []);
 
   useEffect(() => {
-    if (user?.email) {
+    if (buyerEmail) {
       setBlockedAccount(null);
       setAddrFullName(
-        user.user_metadata?.full_name ||
-          user.user_metadata?.name ||
-          user.email.split('@')[0] ||
+        user?.user_metadata?.full_name ||
+          user?.user_metadata?.name ||
+          buyerEmail.split('@')[0] ||
           ''
       );
       loadBuyerData();
+    } else {
+      cartAutofilledRef.current = false;
     }
-  }, [user, loadBuyerData]);
+  }, [buyerEmail, user?.user_metadata, loadBuyerData]);
 
   const markNotificationsAsRead = useCallback(async () => {
     if (!buyerEmail) return;
     const unreadOrders = orders.filter((o) => o.last_status_seen_by_buyer === false);
-    if (unreadOrders.length === 0) return;
+    if (unreadOrders.length > 0) {
+      await supabase
+        .from('orders')
+        .update({ last_status_seen_by_buyer: true })
+        .ilike('buyer_email', buyerEmail);
 
-    await supabase
-      .from('orders')
-      .update({ last_status_seen_by_buyer: true })
-      .ilike('buyer_email', buyerEmail);
-
-    setOrders((prev) => prev.map((o) => ({ ...o, last_status_seen_by_buyer: true })));
+      setOrders((prev) => prev.map((o) => ({ ...o, last_status_seen_by_buyer: true })));
+    }
+    if (typeof onMarkNotificationsRead === 'function') {
+      await onMarkNotificationsRead(null);
+    }
     if (onNotificationsUpdated) onNotificationsUpdated();
     setStatusMsg('Todas las notificaciones quedaron marcadas como leídas.');
-  }, [buyerEmail, orders, onNotificationsUpdated]);
+  }, [buyerEmail, orders, onMarkNotificationsRead, onNotificationsUpdated]);
 
   useEffect(() => {
     if (
@@ -311,6 +366,65 @@ export default function ProfilePage({
       markNotificationsAsRead();
     }
   }, [activeSection, orders, markNotificationsAsRead]);
+
+  const handleConfirmOrRejectHighValueOrder = async (order, decision) => {
+    if (!order?.id) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    setConfirmingOrderId(order.id);
+
+    const isConfirmed = decision === 'confirm';
+    const nowIso = new Date().toISOString();
+    const updatePayload = {
+      confirmation_status: isConfirmed ? 'Confirmado' : 'Rechazado',
+      confirmed_at: isConfirmed ? nowIso : null,
+      requires_buyer_confirmation: false,
+      last_status_seen_by_buyer: true,
+      status: isConfirmed ? 'En preparación' : 'Cancelado por comprador',
+    };
+
+    const { error } = await supabase
+      .from('orders')
+      .update(updatePayload)
+      .eq('id', order.id);
+
+    setConfirmingOrderId(null);
+
+    if (error) {
+      setErrorMsg('No se pudo actualizar la confirmación en la base: ' + error.message);
+      return;
+    }
+
+    setOrders((prev) =>
+      prev.map((o) => (o.id === order.id ? { ...o, ...updatePayload } : o))
+    );
+
+    if (typeof onNotifyEvent === 'function') {
+      onNotifyEvent({
+        dedupId: `confirm_${order.id}_${decision}_${nowIso}`,
+        category: 'orders',
+        groupKey: `order_${order.id}`,
+        orderId: order.id,
+        status: updatePayload.status,
+        title: `Pedido ${order.order_code} · ${updatePayload.confirmation_status}`,
+        body: `${order.product_name} (${formatCOP(order.product_price)})`,
+      });
+    }
+
+    if (onNotificationsUpdated) onNotificationsUpdated();
+    setStatusMsg(
+      isConfirmed
+        ? `Confirmaste el pedido ${order.order_code} (${formatCOP(order.product_price)}). Pasó a En preparación.`
+        : `Rechazaste el pedido ${order.order_code}. Se registró en la base.`
+    );
+  };
+
+  const handleNavigateToOrder = (orderId) => {
+    const idStr = String(orderId);
+    setFocusedOrderId(idStr);
+    setActiveSection('orders');
+    navigate(`/perfil?tab=orders&order=${encodeURIComponent(idStr)}`, { replace: true });
+  };
 
   const passwordsMatch = authPassword === authRepeatPassword;
   const passwordMinLengthOk = authPassword.length >= 8;
@@ -743,23 +857,35 @@ export default function ProfilePage({
       user.email?.split('@')[0] ||
       'Comprador Market Colombia';
 
-    const orderPayloads = enrichedRows.map((row) => ({
-      order_code: sharedOrderCode,
-      product_id: row.productId,
-      product_name: row.title,
-      product_price: row.unitPrice * (Number(row.quantity) || 1),
-      selected_variant: [row.variant, row.submodel].filter(Boolean).join(' · ') || null,
-      quantity: Number(row.quantity) || 1,
-      seller_name: row.sellerName || 'Market Colombia Oficial',
-      shipping_type: row.shippingType || 'Envío Col',
-      buyer_name: buyerName,
-      buyer_email: user.email,
-      delivery_address: `${cartAddress.trim()} · Tel: ${cartPhone.trim()}`,
-      delivery_notes: cartNotes.trim() || null,
-      payment_method: cartPaymentMethod,
-      status: 'Nuevo',
-      last_status_seen_by_buyer: false,
-    }));
+    const orderPayloads = enrichedRows.map((row) => {
+      const chosenImage =
+        row.selectedImage ||
+        row.snapshot?.image ||
+        row.image ||
+        row.product?.images?.[0] ||
+        '';
+      const lineTotal = row.unitPrice * (Number(row.quantity) || 1);
+      return {
+        order_code: sharedOrderCode,
+        product_id: row.productId,
+        product_name: row.title,
+        product_image: chosenImage || null,
+        product_price: lineTotal,
+        selected_variant: [row.variant, row.submodel].filter(Boolean).join(' · ') || null,
+        quantity: Number(row.quantity) || 1,
+        seller_name: row.sellerName || 'Market Colombia Oficial',
+        shipping_type: row.shippingType || 'Envío Col',
+        buyer_name: buyerName,
+        buyer_email: user.email,
+        delivery_address: `${cartAddress.trim()} · Tel: ${cartPhone.trim()}`,
+        delivery_notes: cartNotes.trim() || null,
+        payment_method: cartPaymentMethod,
+        status: 'Nuevo',
+        requires_buyer_confirmation: lineTotal >= HIGH_VALUE_THRESHOLD_COP,
+        confirmation_status: lineTotal >= HIGH_VALUE_THRESHOLD_COP ? 'Pendiente' : null,
+        last_status_seen_by_buyer: false,
+      };
+    });
 
     const { error } = await supabase.from('orders').insert(orderPayloads);
     setSubmittingCartOrder(false);
@@ -1046,22 +1172,38 @@ export default function ProfilePage({
     );
   }
 
+  const pendingConfirmOrders = orders.filter(isHighValueConfirmationPending);
+
   const notifications = orders.map((ord) => {
     const hasReturnUpdate = Boolean(ord.return_status);
+    const matchedProduct = products.find((p) => String(p.id) === String(ord.product_id));
+    const thumbnail =
+      ord.product_image ||
+      matchedProduct?.images?.[0] ||
+      'https://placehold.co/120x120/e2e8f0/123B5D?text=MC';
+    const needsConfirm = isHighValueConfirmationPending(ord);
+
     return {
       id: ord.id,
       order_code: ord.order_code,
       product_name: ord.product_name,
+      product_price: ord.product_price,
+      selected_variant: ord.selected_variant,
+      thumbnail,
+      needsConfirm,
+      confirmation_status: ord.confirmation_status,
       status: ord.status,
       return_status: ord.return_status,
       return_admin_note: ord.return_admin_note,
-      unread: ord.last_status_seen_by_buyer === false,
+      unread: ord.last_status_seen_by_buyer === false || needsConfirm,
       date: ord.return_updated_at || ord.created_at,
       message: hasReturnUpdate
-        ? `Pedido ${ord.order_code} (${ord.product_name}) — Devolución/Reembolso: ${ord.return_status}${
+        ? `Pedido ${ord.order_code} — Devolución/Reembolso: ${ord.return_status}${
             ord.return_admin_note ? ` · Respuesta: "${ord.return_admin_note}"` : ''
           }`
-        : `Pedido ${ord.order_code} (${ord.product_name}) — Estado actual: ${ord.status}`,
+        : needsConfirm
+        ? `Pedido ${ord.order_code} (${formatCOP(ord.product_price)}) — Requiere tu confirmación`
+        : `Pedido ${ord.order_code} — Estado actual: ${ord.status}`,
     };
   });
 
@@ -1077,6 +1219,15 @@ export default function ProfilePage({
     (sum, item) => sum + (Number(item.unitPrice) || 0) * (Number(item.quantity) || 0),
     0
   );
+
+  const outOfStockLineKeys = (cartItems || [])
+    .filter((row) => {
+      const prod = products.find((p) => String(p.id) === String(row.productId));
+      if (!prod) return false;
+      const stockLimit = Number(prod.stock_quantity) || 0;
+      return !prod.is_available || stockLimit <= 0 || Number(row.quantity) > stockLimit;
+    })
+    .map((r) => r.lineKey);
 
   const sections = [
     { id: 'cart', label: 'Carrito', icon: ShoppingCart, badge: cartItems.length },
@@ -1115,6 +1266,80 @@ export default function ProfilePage({
           Seguir comprando <ArrowRight className="w-4 h-4" />
         </Link>
       </div>
+
+      {/* Tarjeta Visa destacada para pedidos >= 500.000 COP pendientes de confirmación */}
+      {pendingConfirmOrders.length > 0 && (
+        <div className="mt-6 space-y-3">
+          {pendingConfirmOrders.map((ord) => {
+            const matchedProduct = products.find((p) => String(p.id) === String(ord.product_id));
+            const thumb =
+              ord.product_image ||
+              matchedProduct?.images?.[0] ||
+              'https://placehold.co/120x120/123B5D/F2C14E?text=VISA';
+            const busy = confirmingOrderId === ord.id;
+
+            return (
+              <div
+                key={`visa_confirm_${ord.id}`}
+                className="rounded-3xl bg-gradient-to-r from-[#0C2942] via-[#123B5D] to-[#1D4E78] text-white p-5 sm:p-6 shadow-lg border border-[#F2C14E]/60 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+              >
+                <div className="flex items-start sm:items-center gap-4">
+                  <img
+                    src={thumb}
+                    alt={ord.product_name}
+                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover bg-white border-2 border-[#F2C14E] shrink-0"
+                  />
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="bg-[#F2C14E] text-[#123B5D] text-[11px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                        VISA · Confirmación requerida &gt;= 500.000 COP
+                      </span>
+                      <span className="text-xs font-bold text-slate-200">
+                        Pedido {ord.order_code}
+                      </span>
+                    </div>
+                    <p className="text-sm sm:text-base font-extrabold text-white break-words">
+                      {ord.product_name}
+                    </p>
+                    <p className="text-xs text-slate-200">
+                      Monto: <strong className="text-[#F2C14E]">{formatCOP(ord.product_price)}</strong>
+                      {ord.selected_variant ? ` · Variante: ${ord.selected_variant}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleConfirmOrRejectHighValueOrder(ord, 'confirm')}
+                    className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {busy ? 'Guardando...' : 'Confirmar pedido'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleConfirmOrRejectHighValueOrder(ord, 'reject')}
+                    className="inline-flex items-center gap-1.5 bg-red-500/90 hover:bg-red-600 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow disabled:opacity-50"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    Rechazar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateToOrder(ord.id)}
+                    className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl"
+                  >
+                    Ver pedido
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 mt-6 mb-6">
         {sections.map((sec) => {
@@ -1182,15 +1407,26 @@ export default function ProfilePage({
                       Cada variante o subvariante mantiene su fila independiente con validación de stock.
                     </p>
                   </div>
-                  {cartItems.length > 0 && typeof onClearCart === 'function' && (
-                    <button
-                      type="button"
-                      onClick={onClearCart}
-                      className="text-xs font-bold text-[#D94F4F] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-xl"
-                    >
-                      Vaciar carrito
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {outOfStockLineKeys.length > 0 && typeof onPruneCartItems === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onPruneCartItems(outOfStockLineKeys)}
+                        className="text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl"
+                      >
+                        Limpiar agotadas ({outOfStockLineKeys.length})
+                      </button>
+                    )}
+                    {cartItems.length > 0 && typeof onClearCart === 'function' && (
+                      <button
+                        type="button"
+                        onClick={onClearCart}
+                        className="text-xs font-bold text-[#D94F4F] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-xl"
+                      >
+                        Vaciar carrito
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {cartItems.length === 0 ? (
@@ -1227,6 +1463,8 @@ export default function ProfilePage({
                           <div className="flex items-start gap-3">
                             <img
                               src={
+                                row.selectedImage ||
+                                row.snapshot?.image ||
                                 row.image ||
                                 prod?.images?.[0] ||
                                 'https://placehold.co/100x100/e2e8f0/123B5D?text=MC'
@@ -1235,7 +1473,9 @@ export default function ProfilePage({
                               className="w-16 h-16 rounded-xl object-cover bg-white border border-slate-200 shrink-0"
                             />
                             <div className="space-y-1">
-                              <p className="font-extrabold text-sm text-slate-900">{row.title}</p>
+                              <p className="font-extrabold text-sm text-slate-900 break-words">
+                                {row.title}
+                              </p>
                               <p className="text-xs text-slate-600">
                                 Variante: <strong>{row.variant || 'Estándar'}</strong>
                                 {row.submodel ? ` · Submodelo/Talla: ${row.submodel}` : ''}
@@ -1314,8 +1554,8 @@ export default function ProfilePage({
                     <strong className="text-[#123B5D] font-black">{formatCOP(cartTotalCOP)}</strong>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    {cartTotalCOP >= 500000
-                      ? 'Pedido de alto valor (>= 500.000 COP): sujeto a revisión y acta de entrega.'
+                    {cartTotalCOP >= HIGH_VALUE_THRESHOLD_COP
+                      ? 'Pedido de alto valor (>= 500.000 COP): sujeto a confirmación y acta de entrega.'
                       : 'Envío según modalidad del producto.'}
                   </p>
                 </div>
@@ -1417,12 +1657,25 @@ export default function ProfilePage({
                 <div className="space-y-4">
                   {orders.map((ord) => {
                     const currentStepIdx = TIMELINE_STEPS.indexOf(ord.status);
-                    const matchedProduct = products.find((p) => p.id === ord.product_id);
+                    const matchedProduct = products.find((p) => String(p.id) === String(ord.product_id));
+                    const isFocused = String(focusedOrderId) === String(ord.id);
+                    const needsConfirm = isHighValueConfirmationPending(ord);
+                    const thumb =
+                      ord.product_image ||
+                      matchedProduct?.images?.[0] ||
+                      'https://placehold.co/120x120/e2e8f0/123B5D?text=MC';
 
                     return (
                       <div
                         key={ord.id}
-                        className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4"
+                        ref={(el) => {
+                          orderRefs.current[String(ord.id)] = el;
+                        }}
+                        className={`bg-white rounded-3xl border p-5 sm:p-6 shadow-sm space-y-4 transition ${
+                          isFocused
+                            ? 'border-[#123B5D] ring-2 ring-[#F2C14E]'
+                            : 'border-slate-200'
+                        }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                           <div>
@@ -1435,20 +1688,36 @@ export default function ProfilePage({
                                 : ''}
                             </span>
                           </div>
-                          <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            Estado: {ord.status}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            {ord.confirmation_status && (
+                              <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                                Confirmación: {ord.confirmation_status}
+                              </span>
+                            )}
+                            <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              Estado: {ord.status}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs sm:text-sm">
-                          <div className="bg-slate-50 p-3 rounded-2xl">
-                            <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                              Producto
-                            </span>
-                            <p className="font-bold text-slate-900">{ord.product_name}</p>
-                            <p className="text-xs text-slate-600 mt-0.5">
-                              Variante: {ord.selected_variant || 'Único'} · Cant: {ord.quantity}
-                            </p>
+                          <div className="bg-slate-50 p-3 rounded-2xl flex items-start gap-3">
+                            <img
+                              src={thumb}
+                              alt={ord.product_name}
+                              className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                                Producto
+                              </span>
+                              <p className="font-bold text-slate-900 break-words">
+                                {ord.product_name}
+                              </p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                Variante: {ord.selected_variant || 'Único'} · Cant: {ord.quantity}
+                              </p>
+                            </div>
                           </div>
 
                           <div className="bg-slate-50 p-3 rounded-2xl">
@@ -1470,6 +1739,37 @@ export default function ProfilePage({
                             <p className="font-semibold text-slate-800">{ord.delivery_address}</p>
                           </div>
                         </div>
+
+                        {needsConfirm && (
+                          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                            <div className="text-xs text-amber-950">
+                              <p className="font-extrabold">
+                                Este pedido requiere tu confirmación antes de continuar.
+                              </p>
+                              <p className="mt-0.5">
+                                Monto total: <strong>{formatCOP(ord.product_price)}</strong>
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={confirmingOrderId === ord.id}
+                                onClick={() => handleConfirmOrRejectHighValueOrder(ord, 'confirm')}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2 rounded-xl"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={confirmingOrderId === ord.id}
+                                onClick={() => handleConfirmOrRejectHighValueOrder(ord, 'reject')}
+                                className="bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold px-4 py-2 rounded-xl"
+                              >
+                                Rechazar
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         <div className="pt-1">
                           <p className="text-[11px] font-bold uppercase text-slate-400 mb-2">
@@ -1551,8 +1851,7 @@ export default function ProfilePage({
                 <div>
                   <h2 className="text-xl font-extrabold text-slate-900">Notificaciones</h2>
                   <p className="text-xs text-slate-500">
-                    Avisos automáticos cuando cambia el estado de tus pedidos o se responde una
-                    devolución/reembolso.
+                    Nombre completo del producto, miniatura, confirmación &gt;= 500.000 COP y acceso directo al pedido.
                   </p>
                 </div>
                 {notifications.length > 0 && (
@@ -1572,27 +1871,93 @@ export default function ProfilePage({
                   aparecerá aquí.
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="space-y-3">
                   {notifications.map((n) => (
                     <div
                       key={n.id}
-                      className={`py-4 flex items-start justify-between gap-3 ${
-                        n.unread ? 'bg-amber-50/40 px-3 rounded-2xl' : ''
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                        n.needsConfirm
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : n.unread
+                          ? 'bg-slate-50 border-[#123B5D]/30'
+                          : 'bg-white border-slate-200'
                       }`}
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Bell className="w-4 h-4 text-[#123B5D]" />
-                          <span className="text-sm font-bold text-slate-900">{n.message}</span>
-                          {n.unread && (
-                            <span className="text-[10px] font-black uppercase bg-[#D94F4F] text-white px-2 py-0.5 rounded-full">
-                              Nuevo
+                      <button
+                        type="button"
+                        onClick={() => handleNavigateToOrder(n.id)}
+                        className="flex items-start gap-3.5 text-left flex-1 min-w-0"
+                      >
+                        <img
+                          src={n.thumbnail}
+                          alt={n.product_name}
+                          className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0 bg-white"
+                        />
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Bell className="w-4 h-4 text-[#123B5D] shrink-0" />
+                            <span className="text-xs font-black text-[#123B5D]">
+                              Pedido {n.order_code}
                             </span>
+                            {n.unread && (
+                              <span className="text-[10px] font-black uppercase bg-[#D94F4F] text-white px-2 py-0.5 rounded-full">
+                                Nuevo
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-extrabold text-slate-900 break-words">
+                            {n.product_name}
+                          </p>
+                          <p className="text-xs text-slate-700 break-words">{n.message}</p>
+                          {n.selected_variant && (
+                            <p className="text-[11px] text-slate-500">
+                              Variante: {n.selected_variant} · Total: {formatCOP(n.product_price)}
+                            </p>
                           )}
+                          <p className="text-[11px] text-slate-400">
+                            {n.date ? new Date(n.date).toLocaleString('es-CO') : ''}
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-400">
-                          {n.date ? new Date(n.date).toLocaleString('es-CO') : ''}
-                        </p>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {n.needsConfirm && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={confirmingOrderId === n.id}
+                              onClick={() =>
+                                handleConfirmOrRejectHighValueOrder(
+                                  orders.find((o) => o.id === n.id),
+                                  'confirm'
+                                )
+                              }
+                              className="text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={confirmingOrderId === n.id}
+                              onClick={() =>
+                                handleConfirmOrRejectHighValueOrder(
+                                  orders.find((o) => o.id === n.id),
+                                  'reject'
+                                )
+                              }
+                              className="text-xs font-extrabold bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-xl"
+                            >
+                              Rechazar
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleNavigateToOrder(n.id)}
+                          className="text-xs font-bold bg-[#123B5D] hover:bg-[#0C2942] text-white px-3.5 py-2 rounded-xl"
+                        >
+                          Ir al pedido
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1688,10 +2053,10 @@ export default function ProfilePage({
                         className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5 shadow-sm"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-extrabold text-sm text-slate-900">
+                          <span className="font-extrabold text-sm text-slate-900 break-words">
                             {o.order_code} · {o.product_name}
                           </span>
-                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
                             {o.return_status}
                           </span>
                         </div>
@@ -1906,7 +2271,7 @@ export default function ProfilePage({
                           className="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0"
                         />
                         <div className="min-w-0">
-                          <p className="font-bold text-sm text-slate-900 line-clamp-2">
+                          <p className="font-bold text-sm text-slate-900 break-words">
                             {product.title}
                           </p>
                           <p className="text-base font-black text-[#123B5D] mt-0.5">
@@ -2242,7 +2607,7 @@ export default function ProfilePage({
               <div>
                 <h2 className="text-xl font-extrabold text-[#123B5D]">Ajustes de cuenta</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Gestiona tu sesión, contraseña y preferencias locales sin exponer credenciales.
+                  Gestiona tu sesión, contraseña, notificaciones y preferencias locales.
                 </p>
               </div>
 
@@ -2255,6 +2620,44 @@ export default function ProfilePage({
                   {addresses.find((a) => a.is_default)?.address_line || 'Sin configurar'}
                 </p>
               </div>
+
+              {notificationPrefs && typeof onUpdateNotificationPrefs === 'function' && (
+                <div className="p-4 rounded-2xl border border-slate-200 space-y-3 text-xs">
+                  <p className="font-extrabold text-[#123B5D] text-sm">
+                    Notificaciones (PC y celular)
+                  </p>
+                  <label className="flex items-center justify-between cursor-pointer font-bold text-slate-800">
+                    <span>Campana en la app</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(notificationPrefs.inAppBell)}
+                      onChange={(e) =>
+                        onUpdateNotificationPrefs({ inAppBell: e.target.checked })
+                      }
+                    />
+                  </label>
+                  <label className="flex items-center justify-between cursor-pointer font-bold text-slate-800">
+                    <span>Agrupar avisos por pedido</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(notificationPrefs.groupByOrder)}
+                      onChange={(e) =>
+                        onUpdateNotificationPrefs({ groupByOrder: e.target.checked })
+                      }
+                    />
+                  </label>
+                  <label className="flex items-center justify-between cursor-pointer font-bold text-slate-800">
+                    <span>Notificaciones Web Push del navegador</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(notificationPrefs.webPushEnabled)}
+                      onChange={(e) =>
+                        onUpdateNotificationPrefs({ webPushEnabled: e.target.checked })
+                      }
+                    />
+                  </label>
+                </div>
+              )}
 
               <label className="flex items-center justify-between p-4 rounded-2xl border border-slate-200 cursor-pointer text-sm font-bold text-slate-800">
                 <span>Efectos de sonido suaves en la interfaz</span>
