@@ -31,6 +31,8 @@ import {
   Search,
   Sparkles,
   Lock,
+  ImagePlus,
+  Wallet,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
@@ -41,14 +43,21 @@ import {
 
 const TIMELINE_STEPS = ['Nuevo', 'En preparación', 'Enviado', 'Entregado'];
 const HIGH_VALUE_THRESHOLD_COP = 500000;
-const MAX_RETURNS_PER_ACCOUNT = 5;
 
 const RETURN_REASONS = [
   'El producto llegó dañado o incompleto',
   'No corresponde con lo descrito o mostrado',
   'Talla, modelo o color incorrecto',
-  'Demora excesiva o problema con el envío',
+  'Faltante en la caja o accesorio incompleto',
   'Cambié de opinión / ya no lo necesito',
+];
+
+const REFUND_REASONS = [
+  'Cobro duplicado o monto incorrecto',
+  'Demora excesiva o envío sin avanzar',
+  'Pedido cancelado o no recibido',
+  'Incidencia en el pago o comprobante',
+  'Otro motivo de reembolso',
 ];
 
 const CANCEL_REASONS = [
@@ -89,6 +98,33 @@ function getOrderActionMode(status) {
   if (s === 'Entregado') return 'return';
   if (s === 'Nuevo' || s === 'En preparación') return 'cancel';
   return 'locked';
+}
+
+function parseEvidenceList(order) {
+  if (!order) return [];
+  const raw = order.return_evidence_urls || order.evidence_urls;
+  if (Array.isArray(raw)) return raw.filter(Boolean);
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.filter(Boolean);
+    } catch {
+      return raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
 function BlockedAccountScreen({ blockInfo, onUnlocked }) {
@@ -152,7 +188,6 @@ export default function ProfilePage({
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [notificationFilter, setNotificationFilter] = useState('all');
   const [returnSearch, setReturnSearch] = useState('');
-  const [returnOnlyDelivered, setReturnOnlyDelivered] = useState(false);
   const [focusedOrderId, setFocusedOrderId] = useState(null);
   const [focusedOrderCode, setFocusedOrderCode] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -170,6 +205,7 @@ export default function ProfilePage({
 
   const cartAutofilledRef = useRef(false);
   const orderRefs = useRef({});
+  const evidenceInputRef = useRef(null);
 
   // Carrito / Checkout multi-fila (Bloque 6.1 y 6.2)
   const [cartAddress, setCartAddress] = useState('');
@@ -199,11 +235,14 @@ export default function ProfilePage({
   const [newPasswordRepeat, setNewPasswordRepeat] = useState('');
   const [passwordUpdating, setPasswordUpdating] = useState(false);
 
-  // Devoluciones y cancelaciones
+  // Devoluciones y reembolsos (sin límite de cantidad + tipo explícito + evidencias)
+  const [requestKind, setRequestKind] = useState('return'); // 'return' | 'refund'
   const [returnOrderId, setReturnOrderId] = useState('');
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
   const [returnNotes, setReturnNotes] = useState('');
+  const [evidenceFiles, setEvidenceFiles] = useState([]); // { name, previewUrl, file }
   const [submittingReturn, setSubmittingReturn] = useState(false);
+
   const [cancelOrderTarget, setCancelOrderTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
   const [cancellingOrder, setCancellingOrder] = useState(false);
@@ -262,6 +301,11 @@ export default function ProfilePage({
       }
     }
   }, [activeSection, focusedOrderId, focusedOrderCode, orders]);
+
+  useEffect(() => {
+    setReturnReason(requestKind === 'return' ? RETURN_REASONS[0] : REFUND_REASONS[0]);
+    setReturnOrderId('');
+  }, [requestKind]);
 
   const loadBuyerData = useCallback(async () => {
     if (!buyerEmail) return;
@@ -436,7 +480,6 @@ export default function ProfilePage({
     });
   }, [orders]);
 
-  // Marcar todas como leídas SOLO por acción explícita del usuario
   const markNotificationsAsRead = useCallback(async () => {
     if (!buyerEmail) return;
     const unreadOrders = orders.filter((o) => o.last_status_seen_by_buyer === false);
@@ -455,7 +498,6 @@ export default function ProfilePage({
     setStatusMsg('Todas las notificaciones quedaron marcadas como leídas.');
   }, [buyerEmail, orders, onMarkNotificationsRead, onNotificationsUpdated]);
 
-  // Marcar UNA notificación individual como leída
   const markSingleNotificationAsRead = useCallback(
     async (orderId, orderCode) => {
       if (!buyerEmail) return;
@@ -487,7 +529,6 @@ export default function ProfilePage({
     [buyerEmail, onMarkNotificationsRead, onNotificationsUpdated]
   );
 
-  // Confirmar o rechazar pedido consolidado >= 500.000 COP (Subbloque 6.6 + 6.8)
   const handleConfirmOrRejectGroup = async (group, decision) => {
     if (!group?.items?.length) return;
     setErrorMsg('');
@@ -533,12 +574,11 @@ export default function ProfilePage({
     if (onNotificationsUpdated) onNotificationsUpdated();
     setStatusMsg(
       isConfirmed
-        ? `Confirmaste el pedido ${group.order_code} (${formatCOP(group.total_amount)}). Pasó a En preparación y quedó sincronizado con AdminPage.`
-        : `Rechazaste el pedido ${group.order_code}. Se sincronizó con AdminPage.`
+        ? `Confirmaste el pedido ${group.order_code} (${formatCOP(group.total_amount)}). Pasó a En preparación.`
+        : `Rechazaste el pedido ${group.order_code}.`
     );
   };
 
-  // Cancelar pedido antes de despacho/entrega (Subbloque 6.7)
   const handleConfirmCancelOrder = async (e) => {
     e.preventDefault();
     if (!cancelOrderTarget?.id) return;
@@ -582,9 +622,7 @@ export default function ProfilePage({
       )
     );
     setCancelOrderTarget(null);
-    setStatusMsg(
-      `Pedido ${cancelOrderTarget.order_code} cancelado antes del envío.`
-    );
+    setStatusMsg(`Pedido ${cancelOrderTarget.order_code} cancelado antes del envío.`);
     if (onNotificationsUpdated) onNotificationsUpdated();
   };
 
@@ -624,7 +662,6 @@ export default function ProfilePage({
     }
   };
 
-  // Comprobante estilo retail (tipo Falabella — Subbloque 6.8)
   const handlePrintReceipt = (grp) => {
     if (typeof window === 'undefined') return;
     const win = window.open('', '_blank', 'width=820,height=920');
@@ -959,38 +996,129 @@ export default function ProfilePage({
     setStatusMsg('Tu contraseña se actualizó correctamente.');
   };
 
+  const handleEvidenceFilesChange = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setErrorMsg('');
+
+    const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length !== files.length) {
+      setErrorMsg('Solo se admiten archivos de imagen (JPG, PNG, WEBP) como evidencia.');
+    }
+
+    const limited = imageFiles.slice(0, 6);
+    const mapped = await Promise.all(
+      limited.map(async (file, idx) => ({
+        id: `${Date.now()}_${idx}_${file.name}`,
+        name: file.name,
+        previewUrl: await fileToDataUrl(file),
+        file,
+      }))
+    );
+
+    setEvidenceFiles((prev) => [...prev, ...mapped].slice(0, 6));
+    if (evidenceInputRef.current) evidenceInputRef.current.value = '';
+  };
+
+  const handleRemoveEvidence = (id) => {
+    setEvidenceFiles((prev) => prev.filter((item) => item.id !== id));
+  };
+
   const handleSubmitReturn = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setStatusMsg('');
 
     if (!returnOrderId) {
-      setErrorMsg('Selecciona el pedido sobre el cual deseas solicitar devolución o reembolso.');
+      setErrorMsg(
+        requestKind === 'return'
+          ? 'Selecciona un pedido Entregado para solicitar devolución.'
+          : 'Selecciona el pedido sobre el cual deseas solicitar reembolso.'
+      );
       return;
     }
 
     const selectedOrder = orders.find((o) => String(o.id) === String(returnOrderId));
-    if (selectedOrder?.return_status) {
-      setErrorMsg('Este ítem ya tiene una solicitud de devolución o reembolso activa.');
+    if (!selectedOrder) return;
+
+    if (requestKind === 'return' && String(selectedOrder.status) !== 'Entregado') {
+      setErrorMsg(
+        'La devolución física solo está habilitada cuando el pedido aparece como Entregado. Si aún no ha sido entregado, elige Reembolso.'
+      );
       return;
     }
 
-    const existingReturnsCount = orders.filter((o) => Boolean(o.return_status)).length;
-    const reachedSoftCap = existingReturnsCount >= MAX_RETURNS_PER_ACCOUNT;
-
     setSubmittingReturn(true);
     const nowIso = new Date().toISOString();
+    const kindLabel = requestKind === 'return' ? 'Devolución' : 'Reembolso';
+    const nextStatus =
+      requestKind === 'return' ? 'Devolución solicitada' : 'Reembolso solicitado';
 
-    const { error } = await supabase
+    // Subir imágenes a Storage si el bucket existe; si no, guardar previews compactas o respaldo en notas
+    const uploadedUrls = [];
+    for (const item of evidenceFiles) {
+      try {
+        const safeName = `${buyerEmail.replace(/[^a-z0-9]/gi, '_')}/${Date.now()}_${item.name.replace(
+          /[^a-zA-Z0-9._-]/g,
+          '_'
+        )}`;
+        const { error: upErr } = await supabase.storage
+          .from('return-evidences')
+          .upload(safeName, item.file, { upsert: true });
+        if (!upErr) {
+          const { data: pub } = supabase.storage
+            .from('return-evidences')
+            .getPublicUrl(safeName);
+          if (pub?.publicUrl) {
+            uploadedUrls.push(pub.publicUrl);
+            continue;
+          }
+        }
+      } catch {
+        // Respaldo abajo
+      }
+      if (item.previewUrl && item.previewUrl.length < 350000) {
+        uploadedUrls.push(item.previewUrl);
+      }
+    }
+
+    const notesWithFallback = [
+      `[${kindLabel}] ${returnNotes.trim()}`.trim(),
+      uploadedUrls.length > 0 ? `Pruebas adjuntas: ${uploadedUrls.length} imagen(es)` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    let updatePayload = {
+      return_status: nextStatus,
+      return_reason: `${kindLabel}: ${returnReason}`,
+      return_notes: notesWithFallback || null,
+      return_requested_at: nowIso,
+      return_updated_at: nowIso,
+      last_status_seen_by_buyer: false,
+    };
+
+    if (uploadedUrls.length > 0) {
+      updatePayload = {
+        ...updatePayload,
+        return_evidence_urls: uploadedUrls,
+      };
+    }
+
+    let { error } = await supabase
       .from('orders')
-      .update({
-        return_status: 'Solicitada',
-        return_reason: returnReason,
-        return_notes: returnNotes.trim() || null,
-        return_requested_at: nowIso,
-        return_updated_at: nowIso,
-      })
+      .update(updatePayload)
       .eq('id', returnOrderId);
+
+    // Si la tabla orders aún no tiene la columna return_evidence_urls, reintentar sin ella
+    if (error && String(error.message || '').toLowerCase().includes('return_evidence_urls')) {
+      const { return_evidence_urls: _drop, ...fallbackPayload } = updatePayload;
+      const retry = await supabase
+        .from('orders')
+        .update(fallbackPayload)
+        .eq('id', returnOrderId);
+      error = retry.error;
+    }
 
     setSubmittingReturn(false);
 
@@ -1003,17 +1131,16 @@ export default function ProfilePage({
       await postBuyerSecurity({
         action: 'log_event',
         email: buyerEmail,
-        event_type: 'return_incident',
-        details: `Pedido ${selectedOrder?.order_code || returnOrderId}: ${returnReason}`,
+        event_type: requestKind === 'return' ? 'return_incident' : 'refund_incident',
+        details: `${kindLabel} · Pedido ${selectedOrder.order_code}: ${returnReason} (${uploadedUrls.length} prueba(s))`,
       });
     }
 
     setReturnOrderId('');
     setReturnNotes('');
+    setEvidenceFiles([]);
     setStatusMsg(
-      reachedSoftCap
-        ? 'Solicitud registrada (cuenta por encima del tope de referencia 5/5; revisión pendiente en AdminPage).'
-        : 'Solicitud de devolución / reembolso enviada. El administrador la revisará en el Centro de Novedades.'
+      `Solicitud de ${kindLabel.toLowerCase()} enviada con ${uploadedUrls.length} imagen(es) de evidencia. Ya queda visible para administración.`
     );
     loadBuyerData();
   };
@@ -1525,7 +1652,7 @@ export default function ProfilePage({
     },
     {
       key: 'returns',
-      label: 'Devoluciones',
+      label: 'Solicitudes',
       count: consolidatedOrders.filter((g) => g.has_return).length,
       icon: RotateCcw,
       badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
@@ -1569,7 +1696,7 @@ export default function ProfilePage({
       unread: grp.unread || grp.needsConfirm,
       date: grp.created_at,
       message: hasReturnUpdate
-        ? `Pedido ${grp.order_code} — Devolución/Reembolso: ${returnItem?.return_status}${
+        ? `Pedido ${grp.order_code} — ${returnItem?.return_status}${
             returnItem?.return_admin_note
               ? ` · Respuesta: "${returnItem.return_admin_note}"`
               : ''
@@ -1608,10 +1735,20 @@ export default function ProfilePage({
     })
     .map((r) => r.lineKey);
 
-  const selectableReturnOrders = useMemo(() => {
+  // Devolución: SOLO pedidos Entregados | Reembolso: cualquier pedido no cancelado
+  const selectableRequestOrders = useMemo(() => {
     const q = returnSearch.trim().toLowerCase();
     return orders.filter((o) => {
-      if (returnOnlyDelivered && String(o.status) !== 'Entregado') return false;
+      const statusStr = String(o.status || '');
+      if (requestKind === 'return' && statusStr !== 'Entregado') {
+        return false;
+      }
+      if (
+        requestKind === 'refund' &&
+        statusStr.toLowerCase().includes('cancelado')
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         String(o.order_code || '').toLowerCase().includes(q) ||
@@ -1619,10 +1756,10 @@ export default function ProfilePage({
         String(o.selected_variant || '').toLowerCase().includes(q)
       );
     });
-  }, [orders, returnSearch, returnOnlyDelivered]);
+  }, [orders, returnSearch, requestKind]);
 
   const selectedReturnOrder = orders.find((o) => String(o.id) === String(returnOrderId));
-  const usedReturnsCount = orders.filter((o) => Boolean(o.return_status)).length;
+  const requestHistoryOrders = orders.filter((o) => Boolean(o.return_status));
 
   const sections = [
     { id: 'cart', label: 'Carrito', icon: ShoppingCart, badge: cartItems.length },
@@ -1633,7 +1770,12 @@ export default function ProfilePage({
       icon: Bell,
       badge: unreadCount > 0 ? unreadCount : null,
     },
-    { id: 'returns', label: 'Devoluciones y reembolsos', icon: RotateCcw },
+    {
+      id: 'returns',
+      label: 'Devoluciones y reembolsos',
+      icon: RotateCcw,
+      badge: requestHistoryOrders.length || null,
+    },
     { id: 'addresses', label: 'Direcciones guardadas', icon: MapPin, badge: addresses.length },
     { id: 'favorites', label: 'Favoritos y deseos', icon: Heart, badge: favoriteProducts.length },
     {
@@ -1654,22 +1796,22 @@ export default function ProfilePage({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8">
+    <div className="max-w-7xl mx-auto px-4 py-8 bg-slate-50/50 rounded-[2rem]">
       {/* Encabezado estilo retail */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#0C2942] via-[#123B5D] to-[#1A4B75] text-white p-6 flex flex-wrap items-center justify-between gap-4 shadow-lg border border-white/10">
+      <div className="rounded-3xl bg-gradient-to-r from-[#0C2942] via-[#123B5D] to-[#1D5482] text-white p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 shadow-lg border border-white/10">
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#F2C14E] font-extrabold bg-white/10 px-3 py-1 rounded-full">
-            <Sparkles className="w-3.5 h-3.5" /> Centro del Comprador
+            <Sparkles className="w-3.5 h-3.5" /> Centro del Comprador · Falabella Style
           </span>
-          <h1 className="text-2xl font-extrabold mt-2">Mi Cuenta en Market Colombia</h1>
-          <p className="text-xs text-slate-200 mt-1">
+          <h1 className="text-2xl sm:text-3xl font-black mt-2">Mi Cuenta en Market Colombia</h1>
+          <p className="text-xs sm:text-sm text-slate-200 mt-1">
             Cuenta conectada: <strong className="text-white">{user.email}</strong>
           </p>
         </div>
 
         <Link
           to="/"
-          className="inline-flex items-center gap-2 bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-xl transition shadow"
+          className="inline-flex items-center gap-2 bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-xs sm:text-sm px-5 py-3 rounded-xl transition shadow"
         >
           Seguir comprando <ArrowRight className="w-4 h-4" />
         </Link>
@@ -2225,10 +2367,11 @@ export default function ProfilePage({
                                       Ver producto
                                     </Link>
                                   )}
-                                  {!ord.return_status && actionMode === 'return' && (
+                                  {actionMode === 'return' && (
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        setRequestKind('return');
                                         setReturnOrderId(ord.id);
                                         setActiveSection('returns');
                                       }}
@@ -2237,7 +2380,20 @@ export default function ProfilePage({
                                       <RotateCcw className="w-3.5 h-3.5" /> Devolver
                                     </button>
                                   )}
-                                  {!ord.return_status && actionMode === 'cancel' && (
+                                  {!String(ord.status || '').toLowerCase().includes('cancelado') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRequestKind('refund');
+                                        setReturnOrderId(ord.id);
+                                        setActiveSection('returns');
+                                      }}
+                                      className="inline-flex items-center gap-1 text-xs font-bold bg-sky-50 hover:bg-sky-100 text-[#123B5D] border border-sky-200 px-3 py-1.5 rounded-xl"
+                                    >
+                                      <Wallet className="w-3.5 h-3.5" /> Reembolso
+                                    </button>
+                                  )}
+                                  {actionMode === 'cancel' && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -2249,7 +2405,7 @@ export default function ProfilePage({
                                       <XCircle className="w-3.5 h-3.5" /> Cancelar
                                     </button>
                                   )}
-                                  {!ord.return_status && actionMode === 'locked' && (
+                                  {actionMode === 'locked' && (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-slate-200/70 text-slate-600 px-2.5 py-1.5 rounded-xl">
                                       <Lock className="w-3 h-3" /> En despacho
                                     </span>
@@ -2343,7 +2499,7 @@ export default function ProfilePage({
                               .map((o) => (
                                 <div key={`ret_${o.id}`}>
                                   <p className="font-extrabold text-amber-900">
-                                    Devolución ({o.product_name}): {o.return_status}
+                                    Solicitud ({o.product_name}): {o.return_status}
                                   </p>
                                   {o.return_reason && (
                                     <p className="text-slate-700">
@@ -2547,57 +2703,77 @@ export default function ProfilePage({
                       Solicitar devolución o reembolso
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Selecciona el ítem desde la tabla visual con miniatura, indica el motivo y envía.
+                      Sin límite de solicitudes por cuenta. Adjunta imágenes como evidencia para administración.
                     </p>
                   </div>
-                  <span className="text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-full">
-                    {usedReturnsCount}/{MAX_RETURNS_PER_ACCOUNT} referencia
-                  </span>
                 </div>
 
-                {usedReturnsCount >= MAX_RETURNS_PER_ACCOUNT && (
-                  <div className="bg-amber-50 border border-amber-300 text-amber-950 px-3.5 py-2.5 rounded-2xl text-xs font-semibold">
-                    Aviso: esta cuenta ya superó la referencia de {MAX_RETURNS_PER_ACCOUNT} devoluciones. El bloqueo duro en perfil está desactivado para tus pruebas; el ajuste final queda en AdminPage.
-                  </div>
-                )}
-
-                {/* Buscador y filtro visual */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={returnSearch}
-                      onChange={(e) => setReturnSearch(e.target.value)}
-                      placeholder="Buscar por código MC-... o producto"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs"
-                    />
-                  </div>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={returnOnlyDelivered}
-                      onChange={(e) => setReturnOnlyDelivered(e.target.checked)}
-                    />
-                    Solo Entregados
-                  </label>
+                {/* Selector explícito: Devolución vs Reembolso */}
+                <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => setRequestKind('return')}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                      requestKind === 'return'
+                        ? 'bg-[#123B5D] text-white shadow'
+                        : 'text-slate-700 hover:bg-white/60'
+                    }`}
+                  >
+                    <RotateCcw className="w-4 h-4" /> Devolución (solo Entregado)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRequestKind('refund')}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                      requestKind === 'refund'
+                        ? 'bg-[#123B5D] text-white shadow'
+                        : 'text-slate-700 hover:bg-white/60'
+                    }`}
+                  >
+                    <Wallet className="w-4 h-4" /> Reembolso (cualquier estado)
+                  </button>
                 </div>
 
-                {/* Tabla / selector visual con miniatura */}
-                <div className="max-h-72 overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
-                  {selectableReturnOrders.length === 0 ? (
+                <div className="text-xs bg-slate-50 border border-slate-200 rounded-2xl p-3 text-slate-700">
+                  {requestKind === 'return' ? (
+                    <span>
+                      <strong>Regla de devolución:</strong> solo puedes solicitar devolución física cuando el pedido ya aparece como <strong>Entregado</strong>.
+                    </span>
+                  ) : (
+                    <span>
+                      <strong>Regla de reembolso:</strong> puedes solicitar reembolso incluso si el pedido aún no ha sido entregado.
+                    </span>
+                  )}
+                </div>
+
+                {/* Buscador visual */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={returnSearch}
+                    onChange={(e) => setReturnSearch(e.target.value)}
+                    placeholder="Buscar pedido por código MC-... o producto"
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
+
+                {/* Selector visual con miniatura */}
+                <div className="max-h-64 overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                  {selectableRequestOrders.length === 0 ? (
                     <p className="p-4 text-xs text-slate-500 text-center">
-                      No hay pedidos que coincidan con el filtro.
+                      {requestKind === 'return'
+                        ? 'No tienes pedidos Entregados disponibles para devolución.'
+                        : 'No hay pedidos disponibles para reembolso.'}
                     </p>
                   ) : (
-                    selectableReturnOrders.map((o) => {
+                    selectableRequestOrders.map((o) => {
                       const prod = products.find((p) => String(p.id) === String(o.product_id));
                       const thumb =
                         o.product_image ||
                         prod?.images?.[0] ||
                         'https://placehold.co/96x96/e2e8f0/123B5D?text=MC';
                       const isSelected = String(o.id) === String(returnOrderId);
-                      const isDelivered = String(o.status) === 'Entregado';
 
                       return (
                         <button
@@ -2605,7 +2781,9 @@ export default function ProfilePage({
                           type="button"
                           onClick={() => setReturnOrderId(o.id)}
                           className={`w-full p-3 flex items-center justify-between gap-3 text-left transition ${
-                            isSelected ? 'bg-[#123B5D]/10 ring-1 ring-inset ring-[#123B5D]' : 'hover:bg-slate-50'
+                            isSelected
+                              ? 'bg-[#123B5D]/10 ring-1 ring-inset ring-[#123B5D]'
+                              : 'hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -2621,18 +2799,13 @@ export default function ProfilePage({
                                 </span>
                                 <span
                                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                    isDelivered
+                                    o.status === 'Entregado'
                                       ? 'bg-emerald-100 text-emerald-800'
                                       : 'bg-slate-200 text-slate-700'
                                   }`}
                                 >
                                   {o.status}
                                 </span>
-                                {o.return_status && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
-                                    {o.return_status}
-                                  </span>
-                                )}
                               </div>
                               <p className="text-xs font-bold text-slate-900 truncate">
                                 {o.product_name}
@@ -2644,9 +2817,7 @@ export default function ProfilePage({
                           </div>
                           <span
                             className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg shrink-0 ${
-                              isSelected
-                                ? 'bg-[#123B5D] text-[#F2C14E]'
-                                : 'bg-slate-100 text-slate-600'
+                              isSelected ? 'bg-[#123B5D] text-[#F2C14E]' : 'bg-slate-100 text-slate-600'
                             }`}
                           >
                             {isSelected ? 'Elegido' : 'Elegir'}
@@ -2657,30 +2828,11 @@ export default function ProfilePage({
                   )}
                 </div>
 
-                {/* Respaldo select nativo */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    Pedido seleccionado
-                  </label>
-                  <select
-                    value={returnOrderId}
-                    onChange={(e) => setReturnOrderId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="">-- Elige un pedido --</option>
-                    {orders.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.order_code} · {o.product_name} ({formatCOP(o.product_price)})
-                        {o.return_status ? ` [${o.return_status}]` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedReturnOrder && String(selectedReturnOrder.status) !== 'Entregado' && (
-                    <p className="text-[11px] text-amber-800 mt-1 font-semibold">
-                      Nota: este pedido figura en estado <strong>{selectedReturnOrder.status}</strong> (en flujo final se recomienda devolver tras Entregado).
-                    </p>
-                  )}
-                </div>
+                {selectedReturnOrder && (
+                  <p className="text-xs text-[#123B5D] font-bold bg-slate-50 px-3 py-2 rounded-xl">
+                    Seleccionado: {selectedReturnOrder.order_code} · {selectedReturnOrder.product_name} ({selectedReturnOrder.status})
+                  </p>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -2691,7 +2843,7 @@ export default function ProfilePage({
                     onChange={(e) => setReturnReason(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
                   >
-                    {RETURN_REASONS.map((r) => (
+                    {(requestKind === 'return' ? RETURN_REASONS : REFUND_REASONS).map((r) => (
                       <option key={r} value={r}>
                         {r}
                       </option>
@@ -2705,11 +2857,65 @@ export default function ProfilePage({
                   </label>
                   <textarea
                     rows="3"
-                    placeholder="Describe el estado del producto o qué necesitas..."
+                    placeholder="Describe el estado del producto o el motivo del reembolso..."
                     value={returnNotes}
                     onChange={(e) => setReturnNotes(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
+                </div>
+
+                {/* Adjuntar pruebas / evidencia (imágenes) */}
+                <div className="rounded-2xl border border-dashed border-[#123B5D]/40 bg-slate-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold text-[#123B5D]">
+                        Enviar pruebas o evidencia (imágenes)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Adjunta fotos del producto, empaque o comprobante (hasta 6 imágenes) para que lleguen a Administración.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => evidenceInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] px-3.5 py-2 rounded-xl"
+                    >
+                      <ImagePlus className="w-4 h-4" /> Adjuntar imágenes
+                    </button>
+                  </div>
+                  <input
+                    ref={evidenceInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleEvidenceFilesChange}
+                    className="hidden"
+                  />
+
+                  {evidenceFiles.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {evidenceFiles.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="relative rounded-xl overflow-hidden border border-slate-200 bg-white aspect-square"
+                        >
+                          <img
+                            src={ev.previewUrl}
+                            alt={ev.name}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveEvidence(ev.id)}
+                            className="absolute top-1 right-1 bg-red-600 text-white rounded-full p-0.5"
+                            title="Quitar imagen"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -2717,63 +2923,102 @@ export default function ProfilePage({
                   disabled={submittingReturn}
                   className="w-full py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm disabled:opacity-50"
                 >
-                  {submittingReturn ? 'Enviando solicitud...' : 'Enviar solicitud'}
+                  {submittingReturn
+                    ? 'Enviando solicitud...'
+                    : requestKind === 'return'
+                    ? 'Enviar solicitud de devolución y pruebas'
+                    : 'Enviar solicitud de reembolso y pruebas'}
                 </button>
               </form>
 
               <div className="lg:col-span-5 space-y-3">
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  Historial de devoluciones y reembolsos
+                  Historial de devoluciones y reembolsos ({requestHistoryOrders.length})
                 </h2>
-                {orders.filter((o) => o.return_status).length === 0 ? (
+                {requestHistoryOrders.length === 0 ? (
                   <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
                     No has enviado solicitudes de devolución o reembolso todavía.
                   </div>
                 ) : (
-                  orders
-                    .filter((o) => o.return_status)
-                    .map((o) => {
-                      const prod = products.find((p) => String(p.id) === String(o.product_id));
-                      const thumb =
-                        o.product_image ||
-                        prod?.images?.[0] ||
-                        'https://placehold.co/96x96/e2e8f0/123B5D?text=MC';
-                      return (
-                        <div
-                          key={o.id}
-                          className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-sm"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <img
-                                src={thumb}
-                                alt={o.product_name}
-                                className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
-                              />
-                              <span className="font-extrabold text-sm text-slate-900 break-words">
+                  requestHistoryOrders.map((o) => {
+                    const prod = products.find((p) => String(p.id) === String(o.product_id));
+                    const thumb =
+                      o.product_image ||
+                      prod?.images?.[0] ||
+                      'https://placehold.co/96x96/e2e8f0/123B5D?text=MC';
+                    const evidences = parseEvidenceList(o);
+                    const isRefund = String(o.return_status || '')
+                      .toLowerCase()
+                      .includes('reembolso');
+
+                    return (
+                      <div
+                        key={o.id}
+                        className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={thumb}
+                              alt={o.product_name}
+                              className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-extrabold text-sm text-slate-900 break-words block">
                                 {o.order_code} · {o.product_name}
                               </span>
+                              <span
+                                className={`inline-block text-[10px] font-black uppercase px-2 py-0.5 rounded-full mt-0.5 ${
+                                  isRefund
+                                    ? 'bg-sky-100 text-[#123B5D]'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {isRefund ? 'Reembolso' : 'Devolución'}
+                              </span>
                             </div>
-                            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
-                              {o.return_status}
-                            </span>
                           </div>
+                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 shrink-0">
+                            {o.return_status}
+                          </span>
+                        </div>
+                        {o.return_reason && (
                           <p className="text-xs text-slate-700">
                             <strong>Motivo:</strong> {o.return_reason}
                           </p>
-                          {o.return_notes && (
-                            <p className="text-xs text-slate-600">
-                              <strong>Tu detalle:</strong> {o.return_notes}
-                            </p>
-                          )}
-                          {o.return_admin_note && (
-                            <p className="text-xs text-[#123B5D] font-semibold bg-slate-50 p-2.5 rounded-xl mt-1">
-                              Respuesta del equipo: {o.return_admin_note}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })
+                        )}
+                        {o.return_notes && (
+                          <p className="text-xs text-slate-600">
+                            <strong>Tu detalle:</strong> {o.return_notes}
+                          </p>
+                        )}
+                        {evidences.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {evidences.map((url, idx) => (
+                              <a
+                                key={`${o.id}_ev_${idx}`}
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 block"
+                              >
+                                <img
+                                  src={url}
+                                  alt={`Prueba ${idx + 1}`}
+                                  className="w-full h-full object-cover"
+                                />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                        {o.return_admin_note && (
+                          <p className="text-xs text-[#123B5D] font-semibold bg-slate-50 p-2.5 rounded-xl mt-1">
+                            Respuesta del equipo: {o.return_admin_note}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
