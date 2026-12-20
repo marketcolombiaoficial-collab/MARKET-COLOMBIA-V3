@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Search,
@@ -10,7 +10,11 @@ import {
   LogOut,
   Bell,
   User,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
 } from 'lucide-react';
+import { formatCOP } from '../utils/formatCOP';
 
 export default function Navbar({
   searchQuery,
@@ -19,15 +23,71 @@ export default function Navbar({
   onSignOut,
   storeSettings,
   unreadNotifications = 0,
+  notifications = [],
+  groupedNotifications = [],
+  onMarkNotificationsRead,
+  onConfirmOrderFromBell,
+  onRejectOrderFromBell,
   cartCount = 0,
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (bellRef.current && !bellRef.current.contains(e.target)) {
+        setBellOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     if (location.pathname !== '/') {
       navigate('/');
+    }
+  };
+
+  const bellItems =
+    Array.isArray(groupedNotifications) && groupedNotifications.length > 0
+      ? groupedNotifications.map((grp) => {
+          const first = (grp.items && grp.items[0]) || {};
+          return {
+            key: grp.groupKey,
+            orderId: first.orderId || grp.orderId || null,
+            orderCode: first.orderCode || '',
+            title: first.productName || grp.title || 'Actualización de pedido',
+            summary: first.body || first.title || '',
+            thumbnail: first.thumbnail || '',
+            amount: first.amount ?? null,
+            needsConfirm: Boolean(first.needsConfirm),
+            unreadCount: grp.unreadCount || 0,
+            count: grp.count || 1,
+          };
+        })
+      : (Array.isArray(notifications) ? notifications : []).map((n) => ({
+          key: n.id || n.groupKey,
+          orderId: n.orderId || null,
+          orderCode: n.orderCode || '',
+          title: n.productName || n.title || 'Actualización de pedido',
+          summary: n.body || '',
+          thumbnail: n.thumbnail || '',
+          amount: n.amount ?? null,
+          needsConfirm: Boolean(n.needsConfirm),
+          unreadCount: n.read ? 0 : 1,
+          count: 1,
+        }));
+
+  const goToOrder = (orderId) => {
+    setBellOpen(false);
+    if (orderId) {
+      navigate(`/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`);
+    } else {
+      navigate('/perfil?tab=notifications');
     }
   };
 
@@ -72,8 +132,8 @@ export default function Navbar({
               </Link>
 
               <Link
-                to="/perfil"
-                title="Mi perfil"
+                to="/perfil?tab=notifications"
+                title="Notificaciones y perfil"
                 className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
               >
                 <User className="w-4 h-4 text-[#F2C14E]" />
@@ -141,19 +201,162 @@ export default function Navbar({
               )}
             </Link>
 
-            <Link
-              to="/perfil"
-              className="relative inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 px-3 py-2 rounded-xl text-xs font-bold transition"
-            >
-              <User className="w-4 h-4 text-[#F2C14E]" />
-              <span>Mi Perfil</span>
-              <Bell className="w-3.5 h-3.5 text-slate-200" />
-              {user && unreadNotifications > 0 && (
-                <span className="bg-[#D94F4F] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">
-                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
-                </span>
+            <div className="relative" ref={bellRef}>
+              <div className="inline-flex items-center bg-white/10 rounded-xl overflow-hidden">
+                <Link
+                  to="/perfil"
+                  className="relative inline-flex items-center gap-2 hover:bg-white/20 px-3 py-2 text-xs font-bold transition"
+                >
+                  <User className="w-4 h-4 text-[#F2C14E]" />
+                  <span>Mi Perfil</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setBellOpen((prev) => !prev)}
+                  title="Ver notificaciones"
+                  className="relative inline-flex items-center gap-1 hover:bg-white/20 px-2.5 py-2 text-xs font-bold border-l border-white/15 transition"
+                >
+                  <Bell className="w-4 h-4 text-slate-100" />
+                  {user && unreadNotifications > 0 && (
+                    <span className="bg-[#D94F4F] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">
+                      {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {bellOpen && (
+                <div className="absolute right-0 mt-2 w-[390px] max-w-[92vw] bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
+                  <div className="px-4 py-3 bg-[#123B5D] text-white flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold">Notificaciones de pedidos</p>
+                      <p className="text-[11px] text-slate-300">
+                        {unreadNotifications > 0
+                          ? `${unreadNotifications} sin leer`
+                          : 'Todo al día'}
+                      </p>
+                    </div>
+                    {typeof onMarkNotificationsRead === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkNotificationsRead(null)}
+                        className="text-[11px] font-bold text-[#F2C14E] hover:underline"
+                      >
+                        Marcar leídas
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-[400px] overflow-y-auto divide-y divide-slate-100">
+                    {bellItems.length === 0 ? (
+                      <div className="p-5 text-xs text-slate-500 text-center space-y-2">
+                        <p>No hay notificaciones recientes.</p>
+                        <button
+                          type="button"
+                          onClick={() => goToOrder(null)}
+                          className="text-[#123B5D] font-bold underline"
+                        >
+                          Abrir centro de notificaciones
+                        </button>
+                      </div>
+                    ) : (
+                      bellItems.slice(0, 8).map((item) => (
+                        <div
+                          key={item.key}
+                          className={`p-3.5 space-y-2 ${
+                            item.needsConfirm ? 'bg-amber-50/70' : 'bg-white'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => goToOrder(item.orderId)}
+                            className="w-full flex items-start gap-3 text-left"
+                          >
+                            {item.thumbnail && (
+                              <img
+                                src={item.thumbnail}
+                                alt={item.title}
+                                className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-50"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {item.orderCode && (
+                                  <span className="text-[10px] font-black text-[#123B5D] bg-slate-100 px-2 py-0.5 rounded-full">
+                                    #{item.orderCode}
+                                  </span>
+                                )}
+                                {item.needsConfirm && (
+                                  <span className="text-[10px] font-black text-white bg-[#D94F4F] px-2 py-0.5 rounded-full">
+                                    Confirmar &gt;= 500k
+                                  </span>
+                                )}
+                                {item.count > 1 && (
+                                  <span className="text-[10px] font-bold text-slate-600">
+                                    ({item.count} avisos)
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-extrabold text-slate-900 break-words">
+                                {item.title}
+                              </p>
+                              {item.amount !== null && item.amount !== undefined && (
+                                <p className="text-[11px] font-bold text-[#123B5D]">
+                                  {formatCOP(item.amount)}
+                                </p>
+                              )}
+                              {item.summary && (
+                                <p className="text-[11px] text-slate-600 break-words">
+                                  {item.summary}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            {item.needsConfirm && item.orderId && (
+                              <>
+                                {typeof onConfirmOrderFromBell === 'function' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBellOpen(false);
+                                      onConfirmOrderFromBell(item.orderId);
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" /> Confirmar
+                                  </button>
+                                )}
+                                {typeof onRejectOrderFromBell === 'function' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBellOpen(false);
+                                      onRejectOrderFromBell(item.orderId);
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-extrabold bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg"
+                                  >
+                                    <XCircle className="w-3 h-3" /> Rechazar
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => goToOrder(item.orderId)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-lg ml-auto"
+                            >
+                              Ver pedido <ExternalLink className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               )}
-            </Link>
+            </div>
 
             {user ? (
               <div className="flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-xl text-xs">
