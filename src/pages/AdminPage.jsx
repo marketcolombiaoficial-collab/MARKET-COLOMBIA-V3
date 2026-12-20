@@ -35,6 +35,11 @@ import {
   Unlock,
   Globe,
   Monitor,
+  AlertTriangle,
+  Send,
+  Truck,
+  Clock,
+  Lock,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -52,6 +57,29 @@ import ProductEditorPreview from '../components/ProductEditorPreview';
 
 const RETURN_STATUS_OPTIONS = ['Solicitada', 'En revisión', 'Aprobada', 'Rechazada'];
 const LEAD_ADMIN_EMAIL = 'marketcolombia.oficial@gmail.com';
+const HIGH_VALUE_THRESHOLD_COP = 500000;
+const SLA_PROCESSING_HOURS = 24;
+const SHIPMENT_STATUS_OPTIONS = [
+  'Procesando',
+  'Enviado',
+  'En ciudad o localidad de entrega',
+  'Primer intento fallido',
+  'Segundo intento fallido',
+  'Tercer intento fallido',
+  'Entregado',
+  'Retornado / Cancelado',
+];
+const DELIVERY_FAIL_REASONS = [
+  'No atendieron en el domicilio (nadie abrió)',
+  'Dirección incompleta o difícil de ubicar',
+  'Cliente no contestó llamada / coordinación',
+  'Zona cerrada o novedad de transporte',
+];
+const CONFIRMATION_TEMPLATES = [
+  'Hola, confirmamos tu pedido de alto valor en Market Colombia. ¿Nos confirmas por favor si deseas continuar con el despacho?',
+  'Por seguridad en pedidos superiores a $500.000 COP, ¿confirmas tu dirección, teléfono y despacho de este pedido?',
+  'Tu pedido está listo para alistar. Por favor confírmanos si recibiremos el paquete en la dirección registrada.',
+];
 const DEFAULT_ADMIN_PIN = '2580';
 const STORAGE_EXTRA_ADMINS_KEY = 'mc_extra_admin_emails_v1';
 const STORAGE_2FA_ENABLED_KEY = 'mc_admin_2fa_enabled_v1';
@@ -280,6 +308,19 @@ function parseReviewAttachments(rev) {
     .filter(Boolean);
 }
 
+function getOrderTotalCop(ord) {
+  const explicit = Number(ord?.order_total_cop || 0);
+  if (explicit > 0) return explicit;
+  return (Number(ord?.product_price) || 0) * (Number(ord?.quantity) || 1);
+}
+
+function getProcessingElapsedHours(startIso) {
+  if (!startIso) return 0;
+  const ts = new Date(startIso).getTime();
+  if (Number.isNaN(ts)) return 0;
+  return Math.max(0, (Date.now() - ts) / (1000 * 60 * 60));
+}
+
 function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
   const [askingPin, setAskingPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -409,6 +450,9 @@ export default function AdminPage({
 
   const [activeTab, setActiveTab] = useState('orders');
   const [orders, setOrders] = useState([]);
+  const [shipmentsByOrder, setShipmentsByOrder] = useState({});
+  const [confirmationDrafts, setConfirmationDrafts] = useState({});
+  const [attemptReasonDrafts, setAttemptReasonDrafts] = useState({});
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [sellersList, setSellersList] = useState([]);
 
@@ -504,6 +548,34 @@ export default function AdminPage({
   const isAuthorizedAdmin =
     Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
+
+  const logShipmentEvent = useCallback(
+    async ({
+      orderId,
+      shipmentId = null,
+      eventType,
+      attemptNumber = null,
+      reasonCode = null,
+      note = null,
+    }) => {
+      try {
+        await supabase.from('shipment_events').insert([
+          {
+            order_id: orderId,
+            shipment_id: shipmentId,
+            event_type: eventType,
+            attempt_number: attemptNumber,
+            reason_code: reasonCode,
+            note,
+            actor_email: currentUserEmail || LEAD_ADMIN_EMAIL,
+          },
+        ]);
+      } catch {
+        // No bloquear el flujo si la bitácora aún no está disponible
+      }
+    },
+    [currentUserEmail]
+  );
 
   const persistGuidesLibrary = useCallback(async (nextList) => {
     const clean = sanitizeGuidesLibrary(nextList);
@@ -649,12 +721,13 @@ export default function AdminPage({
 
   const fetchOrdersAndProfiles = useCallback(async () => {
     setLoadingOrders(true);
-    const [ordRes, addrRes, payRes, favRes, profRes] = await Promise.all([
+    const [ordRes, addrRes, payRes, favRes, profRes, shipRes] = await Promise.all([
       supabase.from('orders').select('*').order('created_at', { ascending: false }),
       supabase.from('buyer_addresses').select('*').order('created_at', { ascending: false }),
       supabase.from('buyer_payment_methods').select('*').order('created_at', { ascending: false }),
       supabase.from('buyer_favorites').select('*').order('created_at', { ascending: false }),
       supabase.from('profiles').select('*'),
+      supabase.from('order_shipments').select('*').order('created_at', { ascending: true }),
     ]);
 
     const loadedOrders = ordRes.data || [];
@@ -664,14 +737,25 @@ export default function AdminPage({
     setBuyerFavorites(favRes.data || []);
     setBuyerProfiles(profRes.data || []);
 
+    const groupedShipments = {};
+    (shipRes.data || []).forEach((sh) => {
+      if (!groupedShipments[sh.order_id]) groupedShipments[sh.order_id] = [];
+      groupedShipments[sh.order_id].push(sh);
+    });
+    setShipmentsByOrder(groupedShipments);
+
     const initialDrafts = {};
+    const initialConfirmDrafts = {};
     loadedOrders.forEach((o) => {
       initialDrafts[o.id] = {
         return_status: o.return_status || 'Solicitada',
         return_admin_note: o.return_admin_note || '',
       };
+      initialConfirmDrafts[o.id] =
+        o.confirmation_request_message || CONFIRMATION_TEMPLATES[0];
     });
     setReturnDrafts(initialDrafts);
+    setConfirmationDrafts(initialConfirmDrafts);
     setLoadingOrders(false);
   }, []);
 
@@ -739,6 +823,296 @@ export default function AdminPage({
     setBlockReasonInput(activeBlockedReason || '');
     setLastSupportLink('');
   }, [activeBuyerFilter, activeBlockedReason]);
+
+  const handleRequestHighValueConfirmation = async (ord) => {
+    const msg = (
+      confirmationDrafts[ord.id] || CONFIRMATION_TEMPLATES[0]
+    ).trim();
+    if (!msg) {
+      setFeedbackMsg('Escribe o elige un mensaje antes de solicitar confirmación.');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const totalCop = getOrderTotalCop(ord);
+    const { error } = await supabase
+      .from('orders')
+      .update({
+        order_total_cop: totalCop,
+        high_value_risk: totalCop > HIGH_VALUE_THRESHOLD_COP,
+        risk_reason:
+          totalCop > HIGH_VALUE_THRESHOLD_COP ? 'supera_500000_cop' : ord.risk_reason,
+        confirmation_requested: true,
+        confirmation_request_message: msg,
+        confirmation_requested_at: nowIso,
+        buyer_confirmation_status: 'pending',
+        last_status_seen_by_buyer: false,
+      })
+      .eq('id', ord.id);
+
+    if (error) {
+      setFeedbackMsg('Error al enviar solicitud de confirmación: ' + error.message);
+      return;
+    }
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === ord.id
+          ? {
+              ...o,
+              order_total_cop: totalCop,
+              high_value_risk: totalCop > HIGH_VALUE_THRESHOLD_COP,
+              risk_reason:
+                totalCop > HIGH_VALUE_THRESHOLD_COP ? 'supera_500000_cop' : o.risk_reason,
+              confirmation_requested: true,
+              confirmation_request_message: msg,
+              confirmation_requested_at: nowIso,
+              buyer_confirmation_status: 'pending',
+            }
+          : o
+      )
+    );
+
+    await logShipmentEvent({
+      orderId: ord.id,
+      eventType: 'high_value_confirmation_requested',
+      reasonCode: totalCop > HIGH_VALUE_THRESHOLD_COP ? 'supera_500000_cop' : 'manual',
+      note: msg,
+    });
+
+    playSoftSound('success');
+    setFeedbackMsg(
+      `Solicitud de confirmación enviada al cliente para ${ord.order_code} (motivo interno: > $500.000 COP).`
+    );
+  };
+
+  const handleCreateShipmentForOrder = async (ord, shippingType = 'Envío Col') => {
+    const existing = shipmentsByOrder[ord.id] || [];
+    const nextIndex = existing.length + 1;
+    const nowIso = new Date().toISOString();
+    const code = `${ord.order_code || 'PED'}-P${nextIndex}`;
+    const subtotal = getOrderTotalCop(ord);
+
+    const { data, error } = await supabase
+      .from('order_shipments')
+      .insert([
+        {
+          order_id: ord.id,
+          shipment_code: code,
+          shipping_type: shippingType || ord.shipping_type || 'Envío Col',
+          seller_name: ord.seller_name || 'Market Colombia Oficial',
+          items_summary: [
+            {
+              product_id: ord.product_id || null,
+              product_name: ord.product_name,
+              variant: ord.selected_variant || 'Único',
+              quantity: Number(ord.quantity) || 1,
+            },
+          ],
+          subtotal_cop: subtotal,
+          status: 'Procesando',
+          processing_started_at: nowIso,
+        },
+      ])
+      .select()
+      .single();
+
+    if (error) {
+      setFeedbackMsg('No se pudo crear el paquete: ' + error.message);
+      return;
+    }
+
+    setShipmentsByOrder((prev) => ({
+      ...prev,
+      [ord.id]: [...(prev[ord.id] || []), data],
+    }));
+
+    await logShipmentEvent({
+      orderId: ord.id,
+      shipmentId: data.id,
+      eventType: 'shipment_created',
+      note: `Paquete ${code} (${shippingType}) en Procesando.`,
+    });
+
+    playSoftSound('success');
+    setFeedbackMsg(`Paquete ${code} creado para el pedido ${ord.order_code}.`);
+  };
+
+  const handleUpdateShipmentStatus = async (ord, shipment, nextStatus) => {
+    const isLockedForSecondary = Boolean(shipment.shipped_at) && !isLeadAdmin;
+    if (isLockedForSecondary) {
+      setFeedbackMsg(
+        'Este paquete ya fue marcado como Enviado; solo la Cuenta Líder puede editarlo.'
+      );
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatePayload = {
+      status: nextStatus,
+      updated_at: nowIso,
+    };
+
+    if (nextStatus === 'Enviado' && !shipment.shipped_at) {
+      updatePayload.shipped_at = nowIso;
+    }
+
+    if (!shipment.processing_started_at && nextStatus === 'Procesando') {
+      updatePayload.processing_started_at = nowIso;
+    }
+
+    let stockDeductedNow = false;
+    if (nextStatus === 'Enviado' && !shipment.stock_deducted_at) {
+      updatePayload.stock_deducted_at = nowIso;
+      const items = Array.isArray(shipment.items_summary) ? shipment.items_summary : [];
+      for (const item of items) {
+        const qty = Number(item?.quantity) || 1;
+        const prod = products.find(
+          (p) =>
+            (item?.product_id && p.id === item.product_id) ||
+            (item?.product_name && p.title === item.product_name)
+        );
+        if (prod) {
+          const nextStock = Math.max(0, (Number(prod.stock_quantity) || 0) - qty);
+          await supabase
+            .from('products')
+            .update({ stock_quantity: nextStock })
+            .eq('id', prod.id);
+        }
+      }
+      stockDeductedNow = true;
+    }
+
+    const { error } = await supabase
+      .from('order_shipments')
+      .update(updatePayload)
+      .eq('id', shipment.id);
+
+    if (error) {
+      setFeedbackMsg('No se pudo actualizar el paquete: ' + error.message);
+      return;
+    }
+
+    setShipmentsByOrder((prev) => ({
+      ...prev,
+      [ord.id]: (prev[ord.id] || []).map((s) =>
+        s.id === shipment.id ? { ...s, ...updatePayload } : s
+      ),
+    }));
+
+    await logShipmentEvent({
+      orderId: ord.id,
+      shipmentId: shipment.id,
+      eventType: stockDeductedNow ? 'shipped_stock_deducted_once' : 'shipment_status_changed',
+      note: `Estado: ${nextStatus}${stockDeductedNow ? ' (stock descontado una sola vez)' : ''}`,
+    });
+
+    playSoftSound('success');
+    setFeedbackMsg(`Paquete ${shipment.shipment_code} actualizado a "${nextStatus}".`);
+    if (stockDeductedNow) onRefreshData();
+  };
+
+  const handleRegisterDeliveryAttempt = async (ord, shipment) => {
+    const isLockedForSecondary = Boolean(shipment.shipped_at) && !isLeadAdmin;
+    if (isLockedForSecondary) {
+      setFeedbackMsg(
+        'Este paquete ya está enviado y bloqueado para admins secundarios; solo la Cuenta Líder puede registrar cambios sensibles.'
+      );
+      return;
+    }
+
+    const currentAttempts = Number(shipment.delivery_attempts_count) || 0;
+    if (currentAttempts >= 3 || shipment.auto_returned_at) {
+      setFeedbackMsg('Este paquete ya completó los 3 intentos y fue retornado.');
+      return;
+    }
+
+    const nextAttempt = currentAttempts + 1;
+    const reason = attemptReasonDrafts[shipment.id] || DELIVERY_FAIL_REASONS[0];
+    const nowIso = new Date().toISOString();
+
+    const updatePayload = {
+      delivery_attempts_count: nextAttempt,
+      last_attempt_reason: reason,
+      updated_at: nowIso,
+      status:
+        nextAttempt === 1
+          ? 'Primer intento fallido'
+          : nextAttempt === 2
+          ? 'Segundo intento fallido'
+          : 'Retornado / Cancelado',
+    };
+
+    let restoredStock = false;
+    if (nextAttempt === 2 && !shipment.second_fail_notified_at) {
+      updatePayload.second_fail_notified_at = nowIso;
+    }
+
+    if (nextAttempt >= 3 && !shipment.stock_restored_at) {
+      updatePayload.auto_returned_at = nowIso;
+      updatePayload.stock_restored_at = nowIso;
+      const items = Array.isArray(shipment.items_summary) ? shipment.items_summary : [];
+      for (const item of items) {
+        const qty = Number(item?.quantity) || 1;
+        const prod = products.find(
+          (p) =>
+            (item?.product_id && p.id === item.product_id) ||
+            (item?.product_name && p.title === item.product_name)
+        );
+        if (prod) {
+          const nextStock = (Number(prod.stock_quantity) || 0) + qty;
+          await supabase
+            .from('products')
+            .update({ stock_quantity: nextStock })
+            .eq('id', prod.id);
+        }
+      }
+      restoredStock = true;
+    }
+
+    const { error } = await supabase
+      .from('order_shipments')
+      .update(updatePayload)
+      .eq('id', shipment.id);
+
+    if (error) {
+      setFeedbackMsg('Error al registrar intento: ' + error.message);
+      return;
+    }
+
+    setShipmentsByOrder((prev) => ({
+      ...prev,
+      [ord.id]: (prev[ord.id] || []).map((s) =>
+        s.id === shipment.id ? { ...s, ...updatePayload } : s
+      ),
+    }));
+
+    await logShipmentEvent({
+      orderId: ord.id,
+      shipmentId: shipment.id,
+      eventType:
+        nextAttempt === 2
+          ? 'second_fail_auto_notice'
+          : nextAttempt >= 3
+          ? 'third_fail_auto_return_restored_stock'
+          : 'delivery_attempt_failed',
+      attemptNumber: nextAttempt,
+      reasonCode: reason,
+      note: `Intento ${nextAttempt} fallido (${reason}). Sin descuento extra de stock.${
+        restoredStock ? ' Stock reintegrado.' : ''
+      }`,
+    });
+
+    playSoftSound(nextAttempt >= 3 ? 'tap' : 'success');
+    setFeedbackMsg(
+      nextAttempt === 2
+        ? `2.º intento fallido en ${shipment.shipment_code}: aviso automático activado para coordinar el último intento.`
+        : nextAttempt >= 3
+        ? `3.er intento fallido en ${shipment.shipment_code}: paquete retornado/cancelado y stock reintegrado.`
+        : `1.er intento fallido registrado en ${shipment.shipment_code} (${reason}).`
+    );
+    if (restoredStock) onRefreshData();
+  };
 
   const handleGenerateSupportLink = async () => {
     if (!activeBuyerFilter || !session?.access_token) return;
@@ -1638,14 +2012,16 @@ export default function AdminPage({
   };
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
-    await supabase
-      .from('orders')
-      .update({ status: newStatus, last_status_seen_by_buyer: false })
-      .eq('id', orderId);
+    const updatePayload = {
+      status: newStatus,
+      last_status_seen_by_buyer: false,
+    };
+    if (newStatus === 'Procesando') {
+      updatePayload.processing_started_at = new Date().toISOString();
+    }
+    await supabase.from('orders').update(updatePayload).eq('id', orderId);
     setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId ? { ...o, status: newStatus, last_status_seen_by_buyer: false } : o
-      )
+      prev.map((o) => (o.id === orderId ? { ...o, ...updatePayload } : o))
     );
     playSoftSound('success');
     setFeedbackMsg(`Estado del pedido actualizado a "${newStatus}" y notificado al comprador.`);
@@ -1949,86 +2325,294 @@ export default function AdminPage({
             </div>
           ) : (
             <div className="space-y-4">
-              {orders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                    <div>
-                      <span className="bg-[#123B5D] text-[#F2C14E] text-xs font-black px-3 py-1 rounded-full">
-                        ID: {ord.order_code}
-                      </span>
-                      <span className="ml-2 text-xs text-slate-500">
-                        {new Date(ord.created_at).toLocaleString('es-CO')}
-                      </span>
+              {orders.map((ord) => {
+                const totalCop = getOrderTotalCop(ord);
+                const isHighValue =
+                  Boolean(ord.high_value_risk) || totalCop > HIGH_VALUE_THRESHOLD_COP;
+                const orderShipments = shipmentsByOrder[ord.id] || [];
+                const orderElapsedHours = getProcessingElapsedHours(
+                  ord.processing_started_at || ord.created_at
+                );
+                const isOrderSlaAlert =
+                  ord.status === 'Procesando' && orderElapsedHours >= SLA_PROCESSING_HOURS;
+
+                return (
+                  <div
+                    key={ord.id}
+                    className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="bg-[#123B5D] text-[#F2C14E] text-xs font-black px-3 py-1 rounded-full">
+                          ID: {ord.order_code}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {new Date(ord.created_at).toLocaleString('es-CO')}
+                        </span>
+                        {isHighValue && (
+                          <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
+                            Interno: &gt; $500.000 COP
+                          </span>
+                        )}
+                        {isOrderSlaAlert && (
+                          <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            <Clock className="w-3.5 h-3.5" />
+                            SLA Procesando ({Math.floor(orderElapsedHours)} h)
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <label className="text-xs font-bold text-slate-600">Estado:</label>
+                        <select
+                          value={ord.status}
+                          onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
+                          className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-slate-50"
+                        >
+                          {ORDER_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <label className="text-xs font-bold text-slate-600">Estado:</label>
-                      <select
-                        value={ord.status}
-                        onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
-                        className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-slate-50"
-                      >
-                        {ORDER_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
+                      <div className="p-3 rounded-xl bg-slate-50">
+                        <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                          Cuenta Google / Gmail
+                        </span>
+                        <p className="font-bold text-slate-900 break-all">{ord.buyer_email}</p>
+                        {ord.buyer_name && (
+                          <p className="text-xs text-slate-600">{ord.buyer_name}</p>
+                        )}
+                      </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
-                    <div className="p-3 rounded-xl bg-slate-50">
-                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                        Cuenta Google / Gmail
-                      </span>
-                      <p className="font-bold text-slate-900 break-all">{ord.buyer_email}</p>
-                      {ord.buyer_name && (
-                        <p className="text-xs text-slate-600">{ord.buyer_name}</p>
-                      )}
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-slate-50">
-                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                        Producto y Modelo
-                      </span>
-                      <p className="font-bold text-slate-900">{ord.product_name}</p>
-                      <p className="text-xs text-slate-600">
-                        Modelo/Variante: <strong>{ord.selected_variant || 'Único'}</strong> ·
-                        Cant: {ord.quantity} · Vendedor: {ord.seller_name}
-                      </p>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-slate-50">
-                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                        Envío y Pago
-                      </span>
-                      <p className="font-bold text-[#123B5D]">
-                        {ord.shipping_type} · {formatCOP(ord.product_price)}
-                      </p>
-                      <p className="text-xs text-slate-800 mt-0.5">
-                        Pago: <strong>{ord.payment_method}</strong>
-                        {ord.card_reference ? ` · Ref/Tarjeta: ${ord.card_reference}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 md:col-span-2 lg:col-span-3">
-                      <span className="text-[11px] font-bold uppercase text-amber-800 block">
-                        Dirección de entrega completa
-                      </span>
-                      <p className="font-bold text-slate-900">{ord.delivery_address}</p>
-                      {ord.delivery_notes && (
-                        <p className="text-xs text-slate-700 mt-1">
-                          <strong>Notas del comprador:</strong> {ord.delivery_notes}
+                      <div className="p-3 rounded-xl bg-slate-50">
+                        <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                          Producto y Modelo
+                        </span>
+                        <p className="font-bold text-slate-900">{ord.product_name}</p>
+                        <p className="text-xs text-slate-600">
+                          Modelo/Variante: <strong>{ord.selected_variant || 'Único'}</strong> ·
+                          Cant: {ord.quantity} · Vendedor: {ord.seller_name}
                         </p>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-slate-50">
+                        <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                          Envío y Pago
+                        </span>
+                        <p className="font-bold text-[#123B5D]">
+                          {ord.shipping_type} · {formatCOP(totalCop)}
+                        </p>
+                        <p className="text-xs text-slate-800 mt-0.5">
+                          Pago: <strong>{ord.payment_method}</strong>
+                          {ord.card_reference ? ` · Ref/Tarjeta: ${ord.card_reference}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 md:col-span-2 lg:col-span-3">
+                        <span className="text-[11px] font-bold uppercase text-amber-800 block">
+                          Dirección de entrega completa
+                        </span>
+                        <p className="font-bold text-slate-900">{ord.delivery_address}</p>
+                        {ord.delivery_notes && (
+                          <p className="text-xs text-slate-700 mt-1">
+                            <strong>Notas del comprador:</strong> {ord.delivery_notes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {isHighValue && (
+                      <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-amber-950">
+                            Solicitud de confirmación al cliente (uso interno: supera $500.000 COP)
+                          </span>
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-amber-300 text-amber-900">
+                            Respuesta cliente: {ord.buyer_confirmation_status || 'not_needed'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CONFIRMATION_TEMPLATES.map((tpl, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() =>
+                                setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: tpl }))
+                              }
+                              className="text-[11px] font-bold bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-1 rounded-lg"
+                            >
+                              Plantilla {i + 1}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={confirmationDrafts[ord.id] || ''}
+                            onChange={(e) =>
+                              setConfirmationDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Mensaje editable para pedir confirmación al cliente..."
+                            className="flex-1 rounded-xl border border-amber-300 px-3 py-2 text-xs bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRequestHighValueConfirmation(ord)}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-extrabold shrink-0"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            Solicitar confirmación
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-extrabold uppercase text-[#123B5D] flex items-center gap-1.5">
+                          <Truck className="w-4 h-4" /> Paquetes / sub-envíos ({orderShipments.length})
+                        </h3>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleCreateShipmentForOrder(ord, 'Envío Col')}
+                            className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-[#123B5D]"
+                          >
+                            + Paquete Envío Col
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCreateShipmentForOrder(ord, 'Envío International')
+                            }
+                            className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-[#123B5D]"
+                          >
+                            + Paquete International
+                          </button>
+                        </div>
+                      </div>
+
+                      {orderShipments.length === 0 ? (
+                        <p className="text-xs text-slate-500">
+                          Aún no se han creado paquetes independientes para este pedido.
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {orderShipments.map((sh) => {
+                            const hours = getProcessingElapsedHours(sh.processing_started_at);
+                            const slaAlert =
+                              sh.status === 'Procesando' && hours >= SLA_PROCESSING_HOURS;
+                            const lockedForSecondary = Boolean(sh.shipped_at) && !isLeadAdmin;
+                            const attempts = Number(sh.delivery_attempts_count) || 0;
+
+                            return (
+                              <div
+                                key={sh.id}
+                                className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-extrabold text-[#123B5D]">
+                                      {sh.shipment_code}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
+                                      {sh.shipping_type}
+                                    </span>
+                                    {sh.stock_deducted_at && (
+                                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                                        Stock descontado (1x)
+                                      </span>
+                                    )}
+                                    {slaAlert && (
+                                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold text-[11px]">
+                                        SLA {Math.floor(hours)} h en Procesando
+                                      </span>
+                                    )}
+                                    {lockedForSecondary && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold text-[11px]">
+                                        <Lock className="w-3 h-3" /> Bloqueado tras Enviado
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <select
+                                    value={sh.status}
+                                    disabled={lockedForSecondary}
+                                    onChange={(e) =>
+                                      handleUpdateShipmentStatus(ord, sh, e.target.value)
+                                    }
+                                    className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold bg-slate-50 disabled:opacity-60"
+                                  >
+                                    {SHIPMENT_STATUS_OPTIONS.map((st) => (
+                                      <option key={st} value={st}>
+                                        {st}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                                  <div className="text-[11px] text-slate-600">
+                                    Intentos fallidos: <strong>{attempts}/3</strong>
+                                    {sh.last_attempt_reason ? ` · Último: ${sh.last_attempt_reason}` : ''}
+                                    {sh.second_fail_notified_at
+                                      ? ' · Aviso 2.º fallo enviado'
+                                      : ''}
+                                    {sh.auto_returned_at
+                                      ? ' · Retornado y stock reintegrado'
+                                      : ''}
+                                  </div>
+
+                                  {attempts < 3 && !sh.auto_returned_at && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <select
+                                        value={
+                                          attemptReasonDrafts[sh.id] || DELIVERY_FAIL_REASONS[0]
+                                        }
+                                        disabled={lockedForSecondary}
+                                        onChange={(e) =>
+                                          setAttemptReasonDrafts((prev) => ({
+                                            ...prev,
+                                            [sh.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white disabled:opacity-60"
+                                      >
+                                        {DELIVERY_FAIL_REASONS.map((r) => (
+                                          <option key={r} value={r}>
+                                            {r}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        disabled={lockedForSecondary}
+                                        onClick={() => handleRegisterDeliveryAttempt(ord, sh)}
+                                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[11px] font-bold"
+                                      >
+                                        Registrar fallo #{attempts + 1}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
