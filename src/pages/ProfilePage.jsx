@@ -668,7 +668,7 @@ export default function ProfilePage({
 
   const handlePrintReceipt = (grp) => {
     if (typeof window === 'undefined') return;
-    const win = window.open('', '_blank', 'width=820,height=920');
+    const win = window.open('', '_blank', 'width=940,height=980');
     if (!win) return;
     const rowsHtml = grp.items
       .map(
@@ -693,17 +693,18 @@ export default function ProfilePage({
         <meta charset="utf-8" />
         <title>Comprobante ${grp.order_code} · Market Colombia</title>
         <style>
-          * { box-sizing: border-box; }
-          body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 26px; background: #f1f5f9; color: #0f172a; }
-          .sheet { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 16px; overflow: hidden; }
+          @page { size: letter portrait; margin: 10mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 18px; background: #f8fafc; color: #0f172a; }
+          .sheet { width: 100%; max-width: 780px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 16px; overflow: hidden; }
           .stripe { height: 8px; background: linear-gradient(90deg, #F2C14E 55%, #123B5D 55% 80%, #D94F4F 80%); }
           .head { background: #123B5D; color: #fff; padding: 22px 26px; display: flex; justify-content: space-between; gap: 16px; }
           .brand { font-size: 22px; font-weight: 800; }
           .sub { font-size: 12px; color: #F2C14E; margin-top: 4px; }
           .folio { text-align: right; }
-          .folio-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.8; }
+          .folio-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85; }
           .folio-val { font-size: 18px; font-weight: 800; color: #F2C14E; margin-top: 2px; }
-          .content { padding: 24px 26px; }
+          .content { padding: 22px 26px; }
           .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 18px; }
           .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; }
           .lbl { font-size: 10px; text-transform: uppercase; font-weight: 700; color: #64748b; }
@@ -718,7 +719,10 @@ export default function ProfilePage({
           .row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
           .total { display: flex; justify-content: space-between; font-size: 16px; font-weight: 800; color: #123B5D; border-top: 1px solid #cbd5e1; padding-top: 10px; }
           .foot { margin-top: 18px; padding-top: 12px; border-top: 1px dashed #cbd5e1; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
-          @media print { body { background: #fff; padding: 0; } .sheet { border: none; border-radius: 0; } }
+          @media print {
+            body { background: #fff; padding: 0; width: 100%; }
+            .sheet { max-width: 100%; width: 100%; border: none; border-radius: 0; box-shadow: none; }
+          }
         </style>
       </head>
       <body>
@@ -756,11 +760,23 @@ export default function ProfilePage({
             </div>
           </div>
         </div>
+        <script>
+          window.addEventListener('load', function () {
+            var fontsReady = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+            fontsReady.then(function () {
+              requestAnimationFrame(function () {
+                setTimeout(function () {
+                  window.focus();
+                  window.print();
+                }, 180);
+              });
+            });
+          });
+        </script>
       </body>
       </html>
     `);
     win.document.close();
-    win.print();
   };
 
   const passwordsMatch = authPassword === authRepeatPassword;
@@ -2012,24 +2028,30 @@ export default function ProfilePage({
         </div>
       ) : (
         <div key={activeSection} className="mc-tab-enter">
+          {/* CARRITO — REDISEÑO EDITORIAL CON ESTADO VACÍO PREMIUM Y RESUMEN STICKY */}
           {activeSection === 'cart' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <h2 className="text-xl font-extrabold text-[#123B5D]">
-                      Carrito multi-producto ({cartItems.length} fila(s))
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Cada variante o subvariante mantiene su fila independiente con validación de stock.
-                    </p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7">
+              <div className="lg:col-span-8 bg-gradient-to-br from-white via-slate-50/70 to-sky-50/40 rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-[#123B5D] text-[#F2C14E] flex items-center justify-center shadow">
+                      <ShoppingCart className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-xl font-black text-[#123B5D]">
+                        Carrito multi-producto ({cartItems.length} fila(s))
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Cada variante o subvariante mantiene su fila independiente con validación de stock.
+                      </p>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {outOfStockLineKeys.length > 0 && typeof onPruneCartItems === 'function' && (
                       <button
                         type="button"
                         onClick={() => onPruneCartItems(outOfStockLineKeys)}
-                        className="text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl"
+                        className="text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl transition"
                       >
                         Limpiar agotadas ({outOfStockLineKeys.length})
                       </button>
@@ -2038,7 +2060,7 @@ export default function ProfilePage({
                       <button
                         type="button"
                         onClick={onClearCart}
-                        className="text-xs font-bold text-[#D94F4F] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-xl"
+                        className="text-xs font-bold text-[#D94F4F] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-xl transition"
                       >
                         Vaciar carrito
                       </button>
@@ -2047,17 +2069,60 @@ export default function ProfilePage({
                 </div>
 
                 {cartItems.length === 0 ? (
-                  <div className="py-10 text-center space-y-3">
-                    <p className="text-sm text-slate-600 font-semibold">Tu carrito está vacío.</p>
-                    <Link
-                      to="/"
-                      className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2.5 rounded-xl"
-                    >
-                      Ir al catálogo
-                    </Link>
+                  <div className="relative overflow-hidden rounded-3xl border border-dashed border-[#123B5D]/25 bg-gradient-to-br from-[#0C2942] via-[#123B5D] to-[#1A4E7A] text-white p-9 sm:p-11 text-center space-y-5 shadow-lg">
+                    <div className="pointer-events-none absolute -left-12 -bottom-12 w-44 h-44 rounded-full bg-[#F2C14E]/15 blur-2xl" />
+                    <div className="relative z-10 w-16 h-16 rounded-2xl bg-white/10 border border-[#F2C14E]/40 text-[#F2C14E] flex items-center justify-center mx-auto shadow-md">
+                      <ShoppingCart className="w-8 h-8" />
+                    </div>
+                    <div className="relative z-10 space-y-2 max-w-md mx-auto">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider bg-[#F2C14E] text-[#123B5D] px-3 py-0.5 rounded-full">
+                        Listo para tu próximo pedido
+                      </span>
+                      <h3 className="text-2xl font-black tracking-tight">
+                        Tu carrito está vacío
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-200">
+                        Agrega productos o variantes desde el catálogo. Al confirmar, se consolidan en un solo pedido con seguimiento en tiempo real.
+                      </p>
+                    </div>
+                    <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-xl mx-auto text-left text-xs">
+                      <div className="bg-white/10 border border-white/15 rounded-2xl p-3">
+                        <p className="font-extrabold text-[#F2C14E]">Stock por fila</p>
+                        <p className="text-slate-200 text-[11px] mt-0.5">
+                          Sin perder el resto si un modelo se agota.
+                        </p>
+                      </div>
+                      <div className="bg-white/10 border border-white/15 rounded-2xl p-3">
+                        <p className="font-extrabold text-[#F2C14E]">1 solo folio</p>
+                        <p className="text-slate-200 text-[11px] mt-0.5">
+                          Multi-ítem consolidado con comprobante.
+                        </p>
+                      </div>
+                      <div className="bg-white/10 border border-white/15 rounded-2xl p-3">
+                        <p className="font-extrabold text-[#F2C14E]">Envío verificado</p>
+                        <p className="text-slate-200 text-[11px] mt-0.5">
+                          Autocompleta tu dirección guardada.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="relative z-10 pt-1 flex flex-wrap items-center justify-center gap-3">
+                      <Link
+                        to="/"
+                        className="inline-flex items-center gap-2 bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] text-sm font-black px-6 py-3 rounded-2xl shadow-md transition-all duration-200 hover:-translate-y-0.5"
+                      >
+                        Explorar catálogo <ArrowRight className="w-4 h-4" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('favorites')}
+                        className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold px-4 py-3 rounded-2xl border border-white/20 transition"
+                      >
+                        <Heart className="w-4 h-4 text-[#F2C14E]" /> Ver favoritos ({favoriteProducts.length})
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-3.5">
                     {cartItems.map((row) => {
                       const prod = products.find((p) => String(p.id) === String(row.productId));
                       const stockLimit = prod ? Number(prod.stock_quantity) || 0 : 99;
@@ -2069,13 +2134,13 @@ export default function ProfilePage({
                       return (
                         <div
                           key={row.lineKey}
-                          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                          className={`group p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
                             isRowOutOfStock
-                              ? 'border-red-300 bg-red-50/40'
-                              : 'border-slate-200 bg-slate-50/50'
+                              ? 'border-red-300 bg-red-50/50'
+                              : 'border-slate-200 bg-white hover:border-[#123B5D]/35'
                           }`}
                         >
-                          <div className="flex items-start gap-3">
+                          <div className="flex items-start gap-3.5">
                             <img
                               src={
                                 row.selectedImage ||
@@ -2085,7 +2150,7 @@ export default function ProfilePage({
                                 'https://placehold.co/100x100/e2e8f0/123B5D?text=MC'
                               }
                               alt={row.title}
-                              className="w-16 h-16 rounded-xl object-cover bg-white border border-slate-200 shrink-0"
+                              className="w-16 h-16 rounded-xl object-cover bg-white border border-slate-200 shrink-0 transition-transform duration-300 group-hover:scale-105"
                             />
                             <div className="space-y-1">
                               <p className="font-extrabold text-sm text-slate-900 break-words">
@@ -2108,18 +2173,18 @@ export default function ProfilePage({
                           </div>
 
                           <div className="flex items-center justify-between sm:justify-end gap-3">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
                               <button
                                 type="button"
                                 onClick={() =>
                                   onUpdateCartItemQty &&
                                   onUpdateCartItemQty(row.lineKey, (Number(row.quantity) || 1) - 1)
                                 }
-                                className="w-8 h-8 rounded-lg bg-white border border-slate-300 font-extrabold text-slate-800"
+                                className="w-7 h-7 rounded-lg bg-white border border-slate-200 font-extrabold text-slate-800 hover:bg-slate-100"
                               >
                                 -
                               </button>
-                              <span className="w-8 text-center text-sm font-extrabold">
+                              <span className="w-7 text-center text-sm font-extrabold">
                                 {row.quantity}
                               </span>
                               <button
@@ -2128,7 +2193,7 @@ export default function ProfilePage({
                                   onUpdateCartItemQty &&
                                   onUpdateCartItemQty(row.lineKey, (Number(row.quantity) || 1) + 1)
                                 }
-                                className="w-8 h-8 rounded-lg bg-white border border-slate-300 font-extrabold text-slate-800"
+                                className="w-7 h-7 rounded-lg bg-white border border-slate-200 font-extrabold text-slate-800 hover:bg-slate-100"
                               >
                                 +
                               </button>
@@ -2144,7 +2209,7 @@ export default function ProfilePage({
                               <button
                                 type="button"
                                 onClick={() => onRemoveCartItem(row.lineKey)}
-                                className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                                className="p-2 rounded-xl bg-red-50 text-[#D94F4F] hover:bg-red-100 transition"
                                 title="Quitar fila"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -2160,15 +2225,22 @@ export default function ProfilePage({
 
               <form
                 onSubmit={handleConfirmCartCheckout}
-                className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
+                className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 shadow-md space-y-4 h-fit lg:sticky lg:top-6"
               >
-                <h3 className="text-lg font-extrabold text-[#123B5D]">Resumen y confirmación</h3>
-                <div className="bg-slate-50 rounded-2xl p-4 space-y-1.5 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-slate-600">Total del pedido:</span>
-                    <strong className="text-[#123B5D] font-black">{formatCOP(cartTotalCOP)}</strong>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-black text-[#123B5D]">Resumen y confirmación</h3>
+                  <span className="text-[11px] font-extrabold bg-[#123B5D]/10 text-[#123B5D] px-2.5 py-0.5 rounded-full">
+                    {cartItems.length} fila(s)
+                  </span>
+                </div>
+                <div className="bg-gradient-to-r from-[#0C2942] to-[#123B5D] text-white rounded-2xl p-4 space-y-1.5 text-sm shadow-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-200 text-xs">Total del pedido:</span>
+                    <strong className="text-[#F2C14E] font-black text-lg">
+                      {formatCOP(cartTotalCOP)}
+                    </strong>
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-200/90">
                     {cartTotalCOP >= HIGH_VALUE_THRESHOLD_COP
                       ? 'Pedido de alto valor (>= 500.000 COP): sujeto a confirmación y acta de entrega.'
                       : 'Envío según modalidad del producto.'}
@@ -2185,7 +2257,7 @@ export default function ProfilePage({
                     value={cartAddress}
                     onChange={(e) => setCartAddress(e.target.value)}
                     placeholder="Calle / Carrera, barrio, ciudad"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none"
                   />
                 </div>
 
@@ -2199,7 +2271,7 @@ export default function ProfilePage({
                     value={cartPhone}
                     onChange={(e) => setCartPhone(e.target.value)}
                     placeholder="Ej: 300 000 0000"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none"
                   />
                 </div>
 
@@ -2210,7 +2282,7 @@ export default function ProfilePage({
                   <select
                     value={cartPaymentMethod}
                     onChange={(e) => setCartPaymentMethod(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
                   >
                     <option value="Pago en casa">Pago en casa</option>
                     <option value="Tarjeta">Tarjeta</option>
@@ -2226,14 +2298,14 @@ export default function ProfilePage({
                     value={cartNotes}
                     onChange={(e) => setCartNotes(e.target.value)}
                     placeholder="Horario, portería o referencias"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submittingCartOrder || cartItems.length === 0}
-                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm disabled:opacity-50"
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md transition-all duration-200 hover:-translate-y-0.5 disabled:opacity-50"
                 >
                   {submittingCartOrder ? 'Confirmando...' : 'Confirmar pedido del carrito'}
                 </button>
