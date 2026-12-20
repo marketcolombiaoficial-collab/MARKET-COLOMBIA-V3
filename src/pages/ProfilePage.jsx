@@ -33,6 +33,10 @@ import {
   Lock,
   ImagePlus,
   Wallet,
+  Send,
+  Shield,
+  Star,
+  Compass,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, generateOrderCode } from '../utils/formatCOP';
@@ -236,11 +240,11 @@ export default function ProfilePage({
   const [passwordUpdating, setPasswordUpdating] = useState(false);
 
   // Devoluciones y reembolsos (sin límite de cantidad + tipo explícito + evidencias)
-  const [requestKind, setRequestKind] = useState('return'); // 'return' | 'refund'
+  const [requestKind, setRequestKind] = useState('return');
   const [returnOrderId, setReturnOrderId] = useState('');
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
   const [returnNotes, setReturnNotes] = useState('');
-  const [evidenceFiles, setEvidenceFiles] = useState([]); // { name, previewUrl, file }
+  const [evidenceFiles, setEvidenceFiles] = useState([]);
   const [submittingReturn, setSubmittingReturn] = useState(false);
 
   const [cancelOrderTarget, setCancelOrderTarget] = useState(null);
@@ -1054,7 +1058,6 @@ export default function ProfilePage({
     const nextStatus =
       requestKind === 'return' ? 'Devolución solicitada' : 'Reembolso solicitado';
 
-    // Subir imágenes a Storage si el bucket existe; si no, guardar previews compactas o respaldo en notas
     const uploadedUrls = [];
     for (const item of evidenceFiles) {
       try {
@@ -1110,7 +1113,6 @@ export default function ProfilePage({
       .update(updatePayload)
       .eq('id', returnOrderId);
 
-    // Si la tabla orders aún no tiene la columna return_evidence_urls, reintentar sin ella
     if (error && String(error.message || '').toLowerCase().includes('return_evidence_urls')) {
       const { return_evidence_urls: _drop, ...fallbackPayload } = updatePayload;
       const retry = await supabase
@@ -1429,7 +1431,7 @@ export default function ProfilePage({
               MC
             </div>
             <h1 className="text-2xl font-extrabold text-[#123B5D]">
-              Perfil del Comprador · Market Colombia
+              Centro de comprador · Market Colombia
             </h1>
             <p className="text-xs sm:text-sm text-slate-600">
               {authMode === 'login'
@@ -1735,7 +1737,6 @@ export default function ProfilePage({
     })
     .map((r) => r.lineKey);
 
-  // Devolución: SOLO pedidos Entregados | Reembolso: cualquier pedido no cancelado
   const selectableRequestOrders = useMemo(() => {
     const q = returnSearch.trim().toLowerCase();
     return orders.filter((o) => {
@@ -1743,10 +1744,7 @@ export default function ProfilePage({
       if (requestKind === 'return' && statusStr !== 'Entregado') {
         return false;
       }
-      if (
-        requestKind === 'refund' &&
-        statusStr.toLowerCase().includes('cancelado')
-      ) {
+      if (requestKind === 'refund' && statusStr.toLowerCase().includes('cancelado')) {
         return false;
       }
       if (!q) return true;
@@ -1796,14 +1794,34 @@ export default function ProfilePage({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 bg-slate-50/50 rounded-[2rem]">
-      {/* Encabezado estilo retail */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#0C2942] via-[#123B5D] to-[#1D5482] text-white p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 shadow-lg border border-white/10">
-        <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#F2C14E] font-extrabold bg-white/10 px-3 py-1 rounded-full">
-            <Sparkles className="w-3.5 h-3.5" /> Centro del Comprador · Falabella Style
+    <div className="max-w-7xl mx-auto px-4 py-8 bg-gradient-to-b from-slate-50 via-white to-slate-50/80 rounded-[2rem]">
+      <style>{`
+        @keyframes mcFadeSlide {
+          from { opacity: 0; transform: translateY(10px) scale(0.99); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes mcPulseGlow {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(242, 193, 78, 0.28); }
+          50% { box-shadow: 0 0 0 8px rgba(242, 193, 78, 0); }
+        }
+        .mc-tab-enter {
+          animation: mcFadeSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .mc-glow-badge {
+          animation: mcPulseGlow 2.6s ease-in-out infinite;
+        }
+      `}</style>
+
+      {/* Encabezado principal (sin Falabella Style) */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#091F33] via-[#123B5D] to-[#1D5A8A] text-white p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 shadow-xl border border-white/10">
+        <div className="pointer-events-none absolute -right-14 -top-14 w-52 h-52 rounded-full bg-[#F2C14E]/15 blur-2xl" />
+        <div className="relative z-10">
+          <span className="mc-glow-badge inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#F2C14E] font-extrabold bg-white/10 px-3 py-1 rounded-full">
+            <Sparkles className="w-3.5 h-3.5" /> Centro de comprador
           </span>
-          <h1 className="text-2xl sm:text-3xl font-black mt-2">Mi Cuenta en Market Colombia</h1>
+          <h1 className="text-2xl sm:text-3xl font-black mt-2 tracking-tight">
+            Mi Cuenta en Market Colombia
+          </h1>
           <p className="text-xs sm:text-sm text-slate-200 mt-1">
             Cuenta conectada: <strong className="text-white">{user.email}</strong>
           </p>
@@ -1811,7 +1829,7 @@ export default function ProfilePage({
 
         <Link
           to="/"
-          className="inline-flex items-center gap-2 bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-xs sm:text-sm px-5 py-3 rounded-xl transition shadow"
+          className="relative z-10 inline-flex items-center gap-2 bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-xs sm:text-sm px-5 py-3 rounded-xl transition-all duration-200 hover:-translate-y-0.5 shadow-md"
         >
           Seguir comprando <ArrowRight className="w-4 h-4" />
         </Link>
@@ -1827,10 +1845,10 @@ export default function ProfilePage({
               key={card.key}
               type="button"
               onClick={() => openOrderFilter(card.key)}
-              className={`p-3.5 rounded-2xl border text-left transition-all ${
+              className={`p-3.5 rounded-2xl border text-left transition-all duration-200 hover:-translate-y-0.5 ${
                 isSelected
                   ? 'bg-[#123B5D] text-white border-[#123B5D] shadow-md'
-                  : 'bg-white text-slate-800 border-slate-200 hover:border-[#123B5D]/40 hover:shadow-sm'
+                  : 'bg-white text-slate-800 border-slate-200 hover:border-[#123B5D]/40 hover:shadow-md'
               }`}
             >
               <div className="flex items-center justify-between">
@@ -1953,10 +1971,10 @@ export default function ProfilePage({
                 setStatusMsg('');
                 setErrorMsg('');
               }}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 ${
                 active
-                  ? 'bg-[#123B5D] text-white shadow'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  ? 'bg-[#123B5D] text-white shadow-md -translate-y-0.5'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 hover:-translate-y-0.5'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -1976,14 +1994,14 @@ export default function ProfilePage({
       </div>
 
       {statusMsg && (
-        <div className="mb-6 bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center gap-2">
+        <div className="mc-tab-enter mb-6 bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center gap-2 shadow-xs">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
           <span>{statusMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="mb-6 bg-red-50 border border-red-300 text-[#D94F4F] px-4 py-3 rounded-2xl text-sm font-semibold">
+        <div className="mc-tab-enter mb-6 bg-red-50 border border-red-300 text-[#D94F4F] px-4 py-3 rounded-2xl text-sm font-semibold shadow-xs">
           {errorMsg}
         </div>
       )}
@@ -1993,7 +2011,7 @@ export default function ProfilePage({
           Cargando información de tu perfil...
         </div>
       ) : (
-        <>
+        <div key={activeSection} className="mc-tab-enter">
           {activeSection === 'cart' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -2708,7 +2726,6 @@ export default function ProfilePage({
                   </div>
                 </div>
 
-                {/* Selector explícito: Devolución vs Reembolso */}
                 <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl">
                   <button
                     type="button"
@@ -2746,7 +2763,6 @@ export default function ProfilePage({
                   )}
                 </div>
 
-                {/* Buscador visual */}
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -2758,7 +2774,6 @@ export default function ProfilePage({
                   />
                 </div>
 
-                {/* Selector visual con miniatura */}
                 <div className="max-h-64 overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100">
                   {selectableRequestOrders.length === 0 ? (
                     <p className="p-4 text-xs text-slate-500 text-center">
@@ -2864,7 +2879,6 @@ export default function ProfilePage({
                   />
                 </div>
 
-                {/* Adjuntar pruebas / evidencia (imágenes) */}
                 <div className="rounded-2xl border border-dashed border-[#123B5D]/40 bg-slate-50/70 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -3024,39 +3038,44 @@ export default function ProfilePage({
             </div>
           )}
 
+          {/* DIRECCIONES GUARDADAS — REDISEÑO PREMIUM CON ANIMACIONES */}
           {activeSection === 'addresses' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <form
                 onSubmit={handleAddAddress}
-                className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
+                className="lg:col-span-5 relative overflow-hidden bg-gradient-to-br from-white via-slate-50 to-sky-50/50 rounded-3xl border border-[#123B5D]/20 p-6 sm:p-7 shadow-md space-y-4 h-fit"
               >
-                <h2 className="text-lg font-extrabold text-[#123B5D]">
-                  Agregar nueva dirección
-                </h2>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-[#123B5D] text-[#F2C14E] flex items-center justify-center shadow">
+                    <Compass className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-[#123B5D]">Nueva dirección</h2>
+                    <p className="text-xs text-slate-500">
+                      Autocompleta envíos y entregas en segundos.
+                    </p>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Etiqueta
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Etiqueta</label>
                     <input
                       type="text"
                       value={addrLabel}
                       onChange={(e) => setAddrLabel(e.target.value)}
                       placeholder="Casa, Trabajo, Portería..."
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Teléfono de contacto
-                    </label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Teléfono</label>
                     <input
                       type="text"
                       value={addrPhone}
                       onChange={(e) => setAddrPhone(e.target.value)}
                       placeholder="Ej: 300 000 0000"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                     />
                   </div>
                 </div>
@@ -3070,7 +3089,7 @@ export default function ProfilePage({
                     value={addrCityDept}
                     onChange={(e) => setAddrCityDept(e.target.value)}
                     placeholder="Ej: Anserma, Caldas"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                   />
                 </div>
 
@@ -3084,7 +3103,7 @@ export default function ProfilePage({
                     value={addrLine}
                     onChange={(e) => setAddrLine(e.target.value)}
                     placeholder="Ej: Carrera 5 # 12-34, Barrio Centro"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                   />
                 </div>
 
@@ -3097,147 +3116,231 @@ export default function ProfilePage({
                     value={addrNotes}
                     onChange={(e) => setAddrNotes(e.target.value)}
                     placeholder="Casa blanca, portería, horario..."
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                   />
                 </div>
 
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <label className="flex items-center gap-2.5 text-xs font-bold text-slate-700 cursor-pointer bg-white/80 p-3 rounded-xl border border-slate-200">
                   <input
                     type="checkbox"
                     checked={addrDefault}
                     onChange={(e) => setAddrDefault(e.target.checked)}
+                    className="rounded accent-[#123B5D]"
                   />
                   Usar como dirección predeterminada al comprar
                 </label>
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm inline-flex items-center justify-center gap-1.5"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#F2C14E] to-amber-400 hover:brightness-105 text-[#123B5D] font-black text-sm inline-flex items-center justify-center gap-2 shadow-md transition-all duration-200 hover:-translate-y-0.5"
                 >
                   <Plus className="w-4 h-4" /> Guardar dirección
                 </button>
               </form>
 
-              <div className="lg:col-span-6 space-y-3">
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  Direcciones guardadas ({addresses.length})
-                </h2>
+              <div className="lg:col-span-7 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-black text-[#123B5D]">
+                    Direcciones guardadas ({addresses.length})
+                  </h2>
+                  <span className="text-xs font-bold text-slate-500">
+                    Toca Predeterminar para tu próximo envío
+                  </span>
+                </div>
+
                 {addresses.length === 0 ? (
-                  <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-                    No tienes direcciones guardadas aún. Guarda una aquí para autocompletar tus
-                    compras más rápido.
+                  <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+                    <MapPin className="w-8 h-8 text-[#123B5D] mx-auto opacity-60" />
+                    <p className="text-sm font-bold text-slate-700">
+                      No tienes direcciones guardadas aún.
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Guarda una aquí para autocompletar tus compras más rápido.
+                    </p>
                   </div>
                 ) : (
-                  addresses.map((addr) => (
-                    <div
-                      key={addr.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 flex items-start justify-between gap-3 shadow-sm hover:border-[#123B5D]/30 transition"
-                    >
-                      <div className="space-y-1 text-xs sm:text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-[#123B5D]">{addr.label}</span>
-                          {addr.is_default && (
-                            <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                              Predeterminada
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {addresses.map((addr) => (
+                      <div
+                        key={addr.id}
+                        className={`group rounded-3xl border p-5 flex flex-col justify-between gap-4 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg ${
+                          addr.is_default
+                            ? 'bg-gradient-to-br from-[#123B5D] to-[#1A4E7A] text-white border-[#123B5D]'
+                            : 'bg-white text-slate-800 border-slate-200 hover:border-[#123B5D]/40'
+                        }`}
+                      >
+                        <div className="space-y-1.5 text-xs sm:text-sm">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1.5 font-black ${
+                                addr.is_default ? 'text-[#F2C14E]' : 'text-[#123B5D]'
+                              }`}
+                            >
+                              <MapPin className="w-4 h-4" /> {addr.label}
                             </span>
+                            {addr.is_default && (
+                              <span className="text-[10px] font-black uppercase bg-[#F2C14E] text-[#123B5D] px-2.5 py-0.5 rounded-full">
+                                Predeterminada
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-extrabold text-sm leading-snug">{addr.address_line}</p>
+                          {addr.city_department && (
+                            <p
+                              className={`text-xs ${
+                                addr.is_default ? 'text-slate-200' : 'text-slate-600'
+                              }`}
+                            >
+                              {addr.city_department}
+                            </p>
+                          )}
+                          {addr.phone && (
+                            <p
+                              className={`text-xs ${
+                                addr.is_default ? 'text-slate-300' : 'text-slate-500'
+                              }`}
+                            >
+                              Tel: {addr.phone}
+                            </p>
+                          )}
+                          {addr.notes && (
+                            <p
+                              className={`text-xs italic ${
+                                addr.is_default ? 'text-amber-200/90' : 'text-slate-500'
+                              }`}
+                            >
+                              {addr.notes}
+                            </p>
                           )}
                         </div>
-                        <p className="font-bold text-slate-900">{addr.address_line}</p>
-                        {addr.city_department && (
-                          <p className="text-xs text-slate-600">{addr.city_department}</p>
-                        )}
-                        {addr.phone && (
-                          <p className="text-xs text-slate-500">Tel: {addr.phone}</p>
-                        )}
-                        {addr.notes && (
-                          <p className="text-xs text-slate-500">Nota: {addr.notes}</p>
-                        )}
-                      </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {!addr.is_default && (
+                        <div className="flex items-center justify-between gap-2 pt-3 border-t border-current/10">
+                          {!addr.is_default ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSetDefaultAddress(addr.id)}
+                              className="text-xs font-extrabold bg-slate-100 hover:bg-[#123B5D] hover:text-white text-[#123B5D] px-3 py-1.5 rounded-xl transition"
+                            >
+                              Predeterminar
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Activa en checkout
+                            </span>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleSetDefaultAddress(addr.id)}
-                            className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg"
+                            onClick={() => handleDeleteAddress(addr.id)}
+                            className={`p-2 rounded-xl transition ${
+                              addr.is_default
+                                ? 'bg-white/10 hover:bg-red-500 text-white'
+                                : 'bg-red-50 hover:bg-red-100 text-[#D94F4F]'
+                            }`}
+                            title="Eliminar dirección"
                           >
-                            Predeterminar
+                            <Trash2 className="w-4 h-4" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAddress(addr.id)}
-                          className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
           )}
 
+          {/* FAVORITOS Y DESEOS — REDISEÑO PREMIUM CON ANIMACIONES */}
           {activeSection === 'favorites' && (
-            <div className="space-y-4">
-              <h2 className="text-xl font-extrabold text-slate-900">
-                Favoritos y lista de deseos ({favoriteProducts.length})
-              </h2>
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-3xl border border-slate-200 p-5 shadow-xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-rose-50 text-[#D94F4F] border border-rose-200 flex items-center justify-center">
+                    <Heart className="w-5 h-5 fill-current" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-black text-[#123B5D]">
+                      Favoritos y lista de deseos ({favoriteProducts.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Tus productos guardados con acceso directo a la ficha y compra.
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to="/"
+                  className="text-xs font-extrabold bg-[#123B5D] hover:bg-[#0C2942] text-white px-4 py-2.5 rounded-xl transition"
+                >
+                  Descubrir más
+                </Link>
+              </div>
 
               {favoriteProducts.length === 0 ? (
-                <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-3">
-                  <p className="text-sm text-slate-600">
-                    Todavía no tienes productos guardados en favoritos. Toca el corazón en cualquier
-                    producto del catálogo para guardarlo aquí.
+                <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-12 text-center space-y-3">
+                  <Heart className="w-10 h-10 text-rose-300 mx-auto" />
+                  <p className="text-sm font-bold text-slate-700">
+                    Todavía no tienes productos guardados en favoritos.
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Toca el corazón en cualquier producto del catálogo para guardarlo aquí.
                   </p>
                   <Link
                     to="/"
-                    className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2.5 rounded-xl"
+                    className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-5 py-2.5 rounded-xl"
                   >
                     Ir al catálogo
                   </Link>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                   {favoriteProducts.map(({ favId, product }) => (
                     <div
                       key={favId}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 shadow-sm hover:border-[#123B5D]/30 transition"
+                      className="group bg-white rounded-3xl border border-slate-200 overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
                     >
-                      <Link to={`/producto/${product.slug}`} className="flex items-center gap-3">
-                        <img
-                          src={
-                            product.images?.[0] ||
-                            'https://placehold.co/120x120/e2e8f0/123B5D?text=MC'
-                          }
-                          alt={product.title}
-                          className="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0 border border-slate-200"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-bold text-sm text-slate-900 break-words">
-                            {product.title}
-                          </p>
-                          <p className="text-base font-black text-[#123B5D] mt-0.5">
+                      <div>
+                        <Link
+                          to={`/producto/${product.slug}`}
+                          className="relative block h-44 bg-slate-100 overflow-hidden"
+                        >
+                          <img
+                            src={
+                              product.images?.[0] ||
+                              'https://placehold.co/400x300/e2e8f0/123B5D?text=MC'
+                            }
+                            alt={product.title}
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <span className="absolute top-3 left-3 bg-[#123B5D]/90 backdrop-blur-xs text-[#F2C14E] text-[11px] font-black px-3 py-1 rounded-full shadow">
                             {formatCOP(product.price)}
-                          </p>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
+                          </span>
+                          <span className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/95 text-[#D94F4F] flex items-center justify-center shadow">
+                            <Star className="w-4 h-4 fill-[#F2C14E] text-[#F2C14E]" />
+                          </span>
+                        </Link>
+                        <div className="p-4 space-y-1">
+                          <Link
+                            to={`/producto/${product.slug}`}
+                            className="font-extrabold text-sm text-slate-900 hover:text-[#123B5D] line-clamp-2 transition"
+                          >
+                            {product.title}
+                          </Link>
+                          <p className="text-[11px] text-slate-500 font-semibold">
                             {product.seller_name || 'Market Colombia'}
                           </p>
                         </div>
-                      </Link>
+                      </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                      <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
                         <Link
                           to={`/producto/${product.slug}`}
-                          className="text-xs font-extrabold text-[#123B5D] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-black text-[#123B5D] hover:translate-x-0.5 transition"
                         >
-                          Ver producto
+                          Ver producto <ArrowRight className="w-3.5 h-3.5" />
                         </Link>
                         <button
                           type="button"
                           onClick={() => handleRemoveFavorite(favId)}
-                          className="text-xs font-bold text-[#D94F4F] hover:underline inline-flex items-center gap-1"
+                          className="text-xs font-bold text-[#D94F4F] hover:bg-red-50 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition"
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Quitar
                         </button>
@@ -3249,64 +3352,79 @@ export default function ProfilePage({
             </div>
           )}
 
+          {/* BUZÓN Y ACTAS — REDISEÑO PREMIUM CON ANIMACIONES */}
           {activeSection === 'mailbox_proofs' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <form
                 onSubmit={handleSendFeedbackToAdmin}
-                className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
+                className="lg:col-span-6 bg-gradient-to-br from-white to-slate-50 rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-4 h-fit"
               >
-                <h2 className="text-lg font-extrabold text-[#123B5D]">
-                  Buzón directo hacia Administración
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Envía dudas, novedades o comentarios al equipo de Market Colombia.
-                </p>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-[#123B5D] text-[#F2C14E] flex items-center justify-center shadow">
+                    <Send className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-[#123B5D]">
+                      Buzón directo hacia Administración
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Envía dudas, novedades o comentarios con respuesta visible aquí.
+                    </p>
+                  </div>
+                </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Asunto *
-                  </label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Asunto *</label>
                   <input
                     type="text"
                     required
                     value={feedbackSubject}
                     onChange={(e) => setFeedbackSubject(e.target.value)}
                     placeholder="Ej: Consulta sobre mi paquete o entrega"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Mensaje *
-                  </label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Mensaje *</label>
                   <textarea
                     rows="4"
                     required
                     value={feedbackBody}
                     onChange={(e) => setFeedbackBody(e.target.value)}
                     placeholder="Escribe tu mensaje..."
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-[#123B5D]/20 focus:border-[#123B5D] outline-none transition"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={sendingFeedback}
-                  className="w-full py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm disabled:opacity-50"
+                  className="w-full py-3.5 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-black text-sm inline-flex items-center justify-center gap-2 shadow-md transition-all duration-200 hover:-translate-y-0.5 disabled:opacity-50"
                 >
+                  <Send className="w-4 h-4" />
                   {sendingFeedback ? 'Enviando...' : 'Enviar al buzón'}
                 </button>
 
                 {feedbackMessages.length > 0 && (
-                  <div className="pt-3 border-t border-slate-100 space-y-2">
-                    <p className="text-xs font-extrabold text-slate-700">Mensajes enviados</p>
+                  <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                    <p className="text-xs font-black uppercase tracking-wider text-slate-500">
+                      Conversación enviada ({feedbackMessages.length})
+                    </p>
                     {feedbackMessages.map((m) => (
-                      <div key={m.id} className="p-3 rounded-xl bg-slate-50 text-xs space-y-1">
-                        <p className="font-bold text-slate-900">{m.subject}</p>
+                      <div
+                        key={m.id}
+                        className="p-3.5 rounded-2xl bg-white border border-slate-200 text-xs space-y-1.5 shadow-2xs transition hover:border-[#123B5D]/30"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-extrabold text-[#123B5D]">{m.subject}</p>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                            {m.status || 'Enviado'}
+                          </span>
+                        </div>
                         <p className="text-slate-600">{m.message}</p>
                         {m.admin_reply && (
-                          <p className="text-[#123B5D] font-semibold">
+                          <p className="text-emerald-900 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl font-semibold">
                             Respuesta admin: {m.admin_reply}
                           </p>
                         )}
@@ -3316,30 +3434,45 @@ export default function ProfilePage({
                 )}
               </form>
 
-              <div className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit">
-                <div className="flex items-center gap-2">
-                  <FileCheck2 className="w-5 h-5 text-[#123B5D]" />
-                  <h2 className="text-lg font-extrabold text-[#123B5D]">
-                    Actas y comprobantes de entrega
-                  </h2>
+              <div className="lg:col-span-6 bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-4 h-fit">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+                    <FileCheck2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-[#123B5D]">
+                      Actas y comprobantes de entrega
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Constancias emitidas por logística con confirmación de lectura.
+                    </p>
+                  </div>
                 </div>
                 {deliveryProofs.length === 0 ? (
-                  <p className="text-sm text-slate-500">
+                  <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
                     Aún no hay actas o comprobantes de entrega cargados para tus pedidos.
-                  </p>
+                  </div>
                 ) : (
                   <div className="space-y-3">
                     {deliveryProofs.map((proof) => (
                       <div
                         key={proof.id}
-                        className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2"
+                        className="p-4 rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white space-y-2.5 transition hover:border-[#123B5D]/40 hover:shadow-sm"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black text-[#123B5D]">
+                          <span className="text-xs font-black text-[#123B5D] bg-[#F2C14E]/25 px-3 py-1 rounded-full">
                             Pedido {proof.order_code}
                           </span>
-                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                            {proof.viewed_at ? 'Vista por el comprador' : proof.status || 'Enviada'}
+                          <span
+                            className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                              proof.viewed_at
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {proof.viewed_at
+                              ? 'Vista por el comprador'
+                              : proof.status || 'Enviada'}
                           </span>
                         </div>
                         {proof.image_url && (
@@ -3348,9 +3481,9 @@ export default function ProfilePage({
                             target="_blank"
                             rel="noreferrer"
                             onClick={() => handleMarkProofViewed(proof.id)}
-                            className="inline-block text-xs font-bold text-[#123B5D] underline"
+                            className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D] hover:underline"
                           >
-                            Abrir acta en imagen
+                            Abrir acta en imagen <ArrowRight className="w-3.5 h-3.5" />
                           </a>
                         )}
                       </div>
@@ -3361,19 +3494,23 @@ export default function ProfilePage({
             </div>
           )}
 
+          {/* PAGOS, SEGURIDAD Y AYUDA — REDISEÑO PREMIUM CON ANIMACIONES */}
           {activeSection === 'payments_help' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <div className="lg:col-span-6 space-y-5">
                 <form
                   onSubmit={handleAddPaymentPref}
-                  className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+                  className="bg-gradient-to-br from-white via-slate-50 to-amber-50/40 rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-4"
                 >
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-extrabold text-[#123B5D]">
-                      Formas de pago
-                    </h2>
-                    <span className="text-[11px] font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full">
-                      Métodos guardados
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-2xl bg-[#123B5D] text-[#F2C14E] flex items-center justify-center">
+                        <CreditCard className="w-5 h-5" />
+                      </div>
+                      <h2 className="text-lg font-black text-[#123B5D]">Formas de pago</h2>
+                    </div>
+                    <span className="text-[11px] font-extrabold bg-white border border-slate-200 text-slate-700 px-3 py-1 rounded-full">
+                      {paymentMethods.length} guardada(s)
                     </span>
                   </div>
                   <p className="text-xs text-slate-500">
@@ -3387,7 +3524,7 @@ export default function ProfilePage({
                     <select
                       value={payType}
                       onChange={(e) => setPayType(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
                     >
                       <option value="Pago en casa">Pago en casa</option>
                       <option value="Tarjeta">Tarjeta</option>
@@ -3405,7 +3542,7 @@ export default function ProfilePage({
                       value={payAlias}
                       onChange={(e) => setPayAlias(e.target.value)}
                       placeholder="Escribe aquí el nombre o banco de tu forma de pago"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                     />
                   </div>
 
@@ -3418,11 +3555,11 @@ export default function ProfilePage({
                       value={payHint}
                       onChange={(e) => setPayHint(e.target.value)}
                       placeholder="Ingresa el número completo de la tarjeta"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                     />
                   </div>
 
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <label className="flex items-center gap-2.5 text-xs font-bold text-slate-700 cursor-pointer bg-white/80 p-3 rounded-xl border border-slate-200">
                     <input
                       type="checkbox"
                       checked={payDefault}
@@ -3433,30 +3570,33 @@ export default function ProfilePage({
 
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-[#123B5D] text-white font-extrabold text-sm"
+                    className="w-full py-3.5 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-black text-sm shadow-md transition-all duration-200 hover:-translate-y-0.5"
                   >
                     Guardar forma de pago
                   </button>
                 </form>
 
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   {paymentMethods.map((pm) => (
                     <div
                       key={pm.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3"
+                      className="rounded-2xl bg-gradient-to-r from-[#0C2942] to-[#1A4E7A] text-white p-4 flex items-center justify-between gap-3 shadow-md transition-all duration-200 hover:-translate-y-0.5"
                     >
-                      <div>
-                        <p className="font-bold text-sm text-slate-900">
-                          {pm.method_type} · <span className="text-[#123B5D]">{pm.alias}</span>
-                        </p>
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <CreditCard className="w-4 h-4 text-[#F2C14E]" />
+                          <p className="font-extrabold text-sm">
+                            {pm.method_type} · <span className="text-[#F2C14E]">{pm.alias}</span>
+                          </p>
+                        </div>
                         {pm.reference_hint && (
-                          <p className="text-xs text-slate-500">{pm.reference_hint}</p>
+                          <p className="text-xs text-slate-200 pl-6">{pm.reference_hint}</p>
                         )}
                       </div>
                       <button
                         type="button"
                         onClick={() => handleDeletePaymentPref(pm.id)}
-                        className="p-2 rounded-lg bg-red-50 text-[#D94F4F]"
+                        className="p-2 rounded-xl bg-white/15 hover:bg-red-500 text-white transition"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -3468,17 +3608,21 @@ export default function ProfilePage({
               <div className="lg:col-span-6 space-y-6 h-fit">
                 <form
                   onSubmit={handleUpdatePassword}
-                  className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+                  className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-4"
                 >
-                  <div className="flex items-center gap-2">
-                    <KeyRound className="w-5 h-5 text-[#123B5D]" />
-                    <h2 className="text-lg font-extrabold text-[#123B5D]">
-                      Cambiar o restablecer contraseña
-                    </h2>
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-sky-50 text-[#123B5D] border border-sky-200 flex items-center justify-center">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-black text-[#123B5D]">
+                        Cambiar o restablecer contraseña
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Protege tu cuenta con mínimo 8 caracteres o solicita enlace al correo.
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Actualiza tu contraseña aquí o pídete un enlace por correo para recuperarla.
-                  </p>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -3489,7 +3633,7 @@ export default function ProfilePage({
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Mínimo 8 caracteres"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                     />
                   </div>
 
@@ -3502,7 +3646,7 @@ export default function ProfilePage({
                       value={newPasswordRepeat}
                       onChange={(e) => setNewPasswordRepeat(e.target.value)}
                       placeholder="Repite la nueva contraseña"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                     />
                     {newPasswordRepeat.length > 0 && newPassword !== newPasswordRepeat && (
                       <p className="mt-1 text-xs font-bold text-[#D94F4F]">
@@ -3511,11 +3655,11 @@ export default function ProfilePage({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2.5 pt-1">
                     <button
                       type="submit"
                       disabled={passwordUpdating}
-                      className="flex-1 py-3 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm disabled:opacity-50"
+                      className="flex-1 py-3 px-4 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-black text-sm transition disabled:opacity-50"
                     >
                       {passwordUpdating ? 'Actualizando...' : 'Guardar nueva contraseña'}
                     </button>
@@ -3523,21 +3667,21 @@ export default function ProfilePage({
                       type="button"
                       disabled={authLoading}
                       onClick={() => handleForgotPassword(user.email)}
-                      className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm inline-flex items-center gap-1.5"
+                      className="py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-[#123B5D] border border-amber-200 font-extrabold text-sm inline-flex items-center gap-1.5 transition"
                     >
                       <MailCheck className="w-4 h-4" /> Enviar enlace al correo
                     </button>
                   </div>
                 </form>
 
-                <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-3">
+                <div className="rounded-3xl bg-gradient-to-r from-[#123B5D] to-[#1A4E7A] text-white p-6 shadow-md space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <HelpCircle className="w-5 h-5 text-[#123B5D]" />
-                    <h2 className="text-lg font-extrabold text-[#123B5D]">
+                    <HelpCircle className="w-5 h-5 text-[#F2C14E]" />
+                    <h2 className="text-lg font-black">
                       Ayuda y soporte · {storeSettings?.store_name || 'Market Colombia'}
                     </h2>
                   </div>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-slate-200">
                     Si necesitas ayuda con tu pedido o cuenta, revisa tus notificaciones o envía una
                     solicitud desde la pestaña de devoluciones y reembolsos.
                   </p>
@@ -3630,7 +3774,7 @@ export default function ProfilePage({
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* Modal de cancelación antes del envío (Subbloque 6.7) */}
