@@ -48,6 +48,9 @@ import {
   Search,
   Star,
   Cpu,
+  Activity,
+  ShieldAlert,
+  Radar,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { formatCOP, slugify } from '../utils/formatCOP';
@@ -107,6 +110,26 @@ function normalizeEmail(val) {
   return (val || '').trim().toLowerCase();
 }
 
+function dedupeOrdersList(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const ord of list) {
+    if (!ord || typeof ord !== 'object') continue;
+    const key = ord.id
+      ? `id:${String(ord.id)}`
+      : ord.order_code
+      ? `code:${String(ord.order_code).trim().toLowerCase()}`
+      : `fp:${normalizeEmail(ord.buyer_email)}|${String(ord.product_name || '')}|${String(
+          ord.created_at || ''
+        )}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(ord);
+  }
+  return result;
+}
+
 function sanitizeAdminList(list) {
   if (!Array.isArray(list)) return [];
   return Array.from(
@@ -161,7 +184,7 @@ function saveBlockedUsersLocal(mapObj) {
   try {
     localStorage.setItem(BLOCKED_USERS_LOCAL_KEY, JSON.stringify(mapObj));
   } catch {
-    // Ignorar errores de almacenamiento local
+    // Ignorar
   }
 }
 
@@ -195,7 +218,7 @@ function saveGuidesLibraryToLocal(list) {
   try {
     localStorage.setItem(STORAGE_GUIDES_LIBRARY_KEY, JSON.stringify(list));
   } catch {
-    // Ignorar errores de almacenamiento local
+    // Ignorar
   }
 }
 
@@ -270,7 +293,6 @@ function extractSubmodelsText(prod) {
 function extractProductGuides(prod) {
   const raw = prod?.enabled_guides ?? prod?.guides;
   if (!raw) return [];
-
   if (Array.isArray(raw)) {
     return raw
       .map((g, idx) => {
@@ -292,7 +314,6 @@ function extractProductGuides(prod) {
       })
       .filter(Boolean);
   }
-
   return [];
 }
 
@@ -414,14 +435,14 @@ function OrderProductThumb({ ord, products = [], onPreview, size = 'md' }) {
       type="button"
       onClick={() => onPreview?.(thumbUrl)}
       title="Ampliar miniatura del producto"
-      className={`${sizeCls} relative rounded-2xl overflow-hidden border border-sky-300/60 bg-slate-950 shrink-0 shadow-[0_6px_18px_rgba(14,165,233,0.28)] hover:scale-105 hover:border-[#F2C14E] transition group`}
+      className={`${sizeCls} relative rounded-2xl overflow-hidden border border-cyan-300/70 bg-slate-950 shrink-0 shadow-[0_0_22px_rgba(34,211,238,0.35)] hover:scale-105 hover:border-[#F2C14E] transition group`}
     >
       <img
         src={thumbUrl}
         alt={ord?.product_name || 'Producto Market Colombia'}
         className="w-full h-full object-cover"
       />
-      <span className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-sky-400/15 via-transparent to-amber-300/20 opacity-0 group-hover:opacity-100 transition" />
+      <span className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-cyan-400/20 via-transparent to-amber-300/25 opacity-0 group-hover:opacity-100 transition" />
     </button>
   );
 }
@@ -454,11 +475,11 @@ function ProductReviewHoloPicker({
   return (
     <div className="relative space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-extrabold uppercase tracking-wider text-[#123B5D] flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-sky-600" />
+        <label className="text-xs font-extrabold uppercase tracking-wider text-cyan-200 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[#F2C14E]" />
           Selector visual 3D de producto para reseña
         </label>
-        <span className="text-[11px] font-bold text-slate-500">
+        <span className="text-[11px] font-bold text-cyan-100/75">
           {products.length} disponibles
         </span>
       </div>
@@ -466,11 +487,11 @@ function ProductReviewHoloPicker({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full mc-holo-3d-card rounded-2xl p-3 flex items-center justify-between gap-3 text-left border border-sky-300/60 bg-gradient-to-r from-[#071929] via-[#123B5D] to-[#174E78] text-white shadow-[0_12px_28px_-12px_rgba(14,165,233,0.55)] hover:border-[#F2C14E]/80 transition"
+        className="w-full mc-holo-3d-card rounded-2xl p-3 flex items-center justify-between gap-3 text-left border border-cyan-300/50 bg-gradient-to-r from-[#061524] via-[#0e395c] to-[#12517d] text-white hover:border-[#F2C14E]/80 transition"
       >
         {selectedProduct ? (
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-14 h-14 rounded-xl overflow-hidden border border-sky-300/50 bg-slate-950 shrink-0">
+            <div className="w-14 h-14 rounded-xl overflow-hidden border border-cyan-300/50 bg-slate-950 shrink-0">
               <img
                 src={
                   selectedProduct.images?.[0] ||
@@ -488,17 +509,17 @@ function ProductReviewHoloPicker({
                 <span className="px-2 py-0.5 rounded-full bg-[#F2C14E] text-[#071929] font-black">
                   {formatCOP(selectedProduct.price)}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/12 text-sky-100 font-semibold truncate max-w-[170px]">
+                <span className="px-2 py-0.5 rounded-full bg-white/12 text-cyan-100 font-semibold truncate max-w-[170px]">
                   {selectedProduct.seller_name || 'Market Colombia Oficial'}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-200 font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 font-bold">
                   {reviewsCountByProduct[selectedProduct.id] ?? 0} reseñas
                 </span>
               </div>
             </div>
           </div>
         ) : (
-          <span className="text-xs text-sky-100">Selecciona un producto...</span>
+          <span className="text-xs text-cyan-100">Selecciona un producto...</span>
         )}
         <ChevronDown
           className={`w-5 h-5 text-[#F2C14E] shrink-0 transition-transform ${
@@ -508,21 +529,21 @@ function ProductReviewHoloPicker({
       </button>
 
       {open && (
-        <div className="mc-holo-glass rounded-2xl border border-sky-300/60 p-3 shadow-2xl space-y-2.5 bg-slate-950/95 text-white">
+        <div className="rounded-2xl border border-cyan-300/50 p-3 shadow-2xl space-y-2.5 bg-slate-950/95 text-white">
           <div className="relative">
-            <Search className="w-4 h-4 text-sky-300 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-cyan-300 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filtrar producto por nombre, vendedor o marca..."
-              className="w-full rounded-xl bg-white/10 border border-sky-400/30 pl-9 pr-3 py-2 text-xs text-white placeholder:text-sky-200/60 focus:outline-none focus:border-[#F2C14E]"
+              className="w-full rounded-xl bg-white/10 border border-cyan-400/30 pl-9 pr-3 py-2 text-xs text-white placeholder:text-cyan-200/60 focus:outline-none focus:border-[#F2C14E]"
             />
           </div>
 
           <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
             {filtered.length === 0 ? (
-              <p className="text-xs text-sky-200/70 text-center py-4">
+              <p className="text-xs text-cyan-200/70 text-center py-4">
                 No hay productos que coincidan con &ldquo;{query}&rdquo;.
               </p>
             ) : (
@@ -541,8 +562,8 @@ function ProductReviewHoloPicker({
                     }}
                     className={`cursor-pointer rounded-xl p-2 flex items-center justify-between gap-2.5 border transition ${
                       isSelected
-                        ? 'bg-sky-500/25 border-[#F2C14E] shadow-[0_0_20px_rgba(242,193,78,0.22)]'
-                        : 'bg-white/5 border-white/10 hover:bg-white/12 hover:border-sky-300/50'
+                        ? 'bg-cyan-500/25 border-[#F2C14E] shadow-[0_0_20px_rgba(242,193,78,0.25)]'
+                        : 'bg-white/5 border-white/10 hover:bg-white/12 hover:border-cyan-300/50'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -552,7 +573,7 @@ function ProductReviewHoloPicker({
                           e.stopPropagation();
                           onPreviewImage?.(imgSrc);
                         }}
-                        className="w-11 h-11 rounded-lg overflow-hidden border border-sky-300/40 shrink-0 bg-slate-900"
+                        className="w-11 h-11 rounded-lg overflow-hidden border border-cyan-300/40 shrink-0 bg-slate-900"
                       >
                         <img
                           src={imgSrc}
@@ -564,12 +585,12 @@ function ProductReviewHoloPicker({
                         <p className="text-xs font-extrabold text-white truncate">
                           {p.title}
                         </p>
-                        <p className="text-[11px] text-sky-200/80 truncate">
+                        <p className="text-[11px] text-cyan-200/80 truncate">
                           {p.seller_name} · {formatCOP(p.price)}
                         </p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-200 shrink-0">
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 shrink-0">
                       {reviewsCountByProduct[p.id] ?? 0} res.
                     </span>
                   </div>
@@ -617,25 +638,25 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
     <div className="space-y-1.5">
       {visible ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs sm:text-sm font-bold text-slate-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+          <span className="font-mono text-xs sm:text-sm font-bold text-[#F2C14E] bg-slate-950/90 border border-amber-300/40 px-2.5 py-1 rounded-lg">
             {passwordValue || 'Sin clave registrada'}
           </span>
           <button
             type="button"
             onClick={handleHide}
-            className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold"
+            className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
           >
             Ocultar
           </button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm text-slate-500">••••••••</span>
+          <span className="font-mono text-sm text-cyan-200/70">••••••••</span>
           {!askingPin ? (
             <button
               type="button"
               onClick={handleOpenPin}
-              className="px-3 py-1 rounded-lg bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-bold"
+              className="px-3 py-1 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/40 text-white text-xs font-bold"
             >
               Ver
             </button>
@@ -647,12 +668,12 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 placeholder="PIN extra"
-                className="w-24 px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                className="w-24 px-2.5 py-1 text-xs border border-cyan-300/40 rounded-lg bg-slate-950 text-white"
                 autoFocus
               />
               <button
                 type="submit"
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold"
               >
                 Confirmar
               </button>
@@ -663,18 +684,18 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
                   setPin('');
                   setError('');
                 }}
-                className="px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 text-xs"
+                className="px-2.5 py-1 rounded-lg text-cyan-200/70 hover:text-white text-xs"
               >
                 Cancelar
               </button>
-              {error && <span className="text-xs font-bold text-[#D94F4F]">{error}</span>}
+              {error && <span className="text-xs font-bold text-rose-300">{error}</span>}
             </form>
           )}
         </div>
       )}
 
       {updatedAt && (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-cyan-200/65">
           Última actualización de clave: {new Date(updatedAt).toLocaleString('es-CO')}
         </p>
       )}
@@ -715,12 +736,15 @@ export default function AdminPage({
   );
 
   const [activeTab, setActiveTab] = useState('orders');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
   const [orders, setOrders] = useState([]);
   const [shipmentsByOrder, setShipmentsByOrder] = useState({});
   const [extraReturnRequestsByOrder, setExtraReturnRequestsByOrder] = useState({});
   const [confirmationDrafts, setConfirmationDrafts] = useState({});
   const [attemptReasonDrafts, setAttemptReasonDrafts] = useState({});
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [deletingOrderId, setDeletingOrderId] = useState(null);
   const [sellersList, setSellersList] = useState([]);
 
   const [mailboxItems, setMailboxItems] = useState(() => loadMailboxLocal());
@@ -820,6 +844,44 @@ export default function AdminPage({
     Boolean(session) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const isPanelUnlocked = isAuthorizedAdmin && (!twoFactorEnabled || secondFactorPassed);
 
+  const uniqueOrders = useMemo(() => dedupeOrdersList(orders), [orders]);
+
+  const orderMetrics = useMemo(() => {
+    const totalCop = uniqueOrders.reduce((acc, o) => acc + getOrderTotalCop(o), 0);
+    const highValueCount = uniqueOrders.filter(
+      (o) => Boolean(o.high_value_risk) || getOrderTotalCop(o) > HIGH_VALUE_THRESHOLD_COP
+    ).length;
+    const slaAlertsCount = uniqueOrders.filter(
+      (o) =>
+        o.status === 'Procesando' &&
+        getProcessingElapsedHours(o.processing_started_at || o.created_at) >=
+          SLA_PROCESSING_HOURS
+    ).length;
+    const pendingReturnsCount = uniqueOrders.filter((o) => Boolean(o.return_status)).length;
+    return { totalCop, highValueCount, slaAlertsCount, pendingReturnsCount };
+  }, [uniqueOrders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return uniqueOrders.filter((ord) => {
+      if (orderStatusFilter !== 'all' && ord.status !== orderStatusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        ord.order_code,
+        ord.buyer_email,
+        ord.buyer_name,
+        ord.product_name,
+        ord.selected_variant,
+        ord.delivery_address,
+        ord.status,
+      ]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [uniqueOrders, orderStatusFilter, orderSearch]);
+
   const logShipmentEvent = useCallback(
     async ({
       orderId,
@@ -842,7 +904,7 @@ export default function AdminPage({
           },
         ]);
       } catch {
-        // No bloquear el flujo si la bitácora aún no está disponible
+        // Ignorar si no existe
       }
     },
     [currentUserEmail]
@@ -858,7 +920,7 @@ export default function AdminPage({
         .update({ custom_guides: clean, updated_at: new Date().toISOString() })
         .eq('id', 1);
     } catch {
-      // Queda guardado en localStorage si la columna aún no existe
+      // Queda en localStorage
     }
   }, []);
 
@@ -875,7 +937,7 @@ export default function AdminPage({
         return;
       }
     } catch {
-      // Usar respaldo local si la tabla aún no existe
+      // Ignorar
     }
     setMailboxItems(localList);
   }, []);
@@ -895,7 +957,7 @@ export default function AdminPage({
         setReviewsCountByProduct(counts);
       }
     } catch {
-      // Ignorar si falla
+      // Ignorar
     }
   }, []);
 
@@ -923,7 +985,7 @@ export default function AdminPage({
     try {
       localStorage.setItem(STORAGE_EXTRA_ADMINS_KEY, JSON.stringify(list));
     } catch {
-      // Ignorar errores de almacenamiento local
+      // Ignorar
     }
   }, []);
 
@@ -1022,7 +1084,7 @@ export default function AdminPage({
         supabase.from('return_requests').select('*').order('created_at', { ascending: false }),
       ]);
 
-    const loadedOrders = ordRes.data || [];
+    const loadedOrders = dedupeOrdersList(ordRes.data || []);
     setOrders(loadedOrders);
     setBuyerAddresses(addrRes.data || []);
     setBuyerPayments(payRes.data || []);
@@ -1105,23 +1167,27 @@ export default function AdminPage({
     loadReviewsForProduct(reviewProductId);
   }, [reviewProductId, isPanelUnlocked, loadReviewsForProduct]);
 
-  const uniqueEmails = Array.from(
-    new Set(
-      [
-        ...orders.map((o) => o.buyer_email),
-        ...buyerAddresses.map((a) => a.buyer_email),
-        ...buyerPayments.map((p) => p.buyer_email),
-        ...buyerFavorites.map((f) => f.buyer_email),
-        ...buyerProfiles.map((pr) => pr.email),
-      ]
-        .filter(Boolean)
-        .map((e) => e.toLowerCase())
-    )
+  const uniqueEmails = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            ...uniqueOrders.map((o) => o.buyer_email),
+            ...buyerAddresses.map((a) => a.buyer_email),
+            ...buyerPayments.map((p) => p.buyer_email),
+            ...buyerFavorites.map((f) => f.buyer_email),
+            ...buyerProfiles.map((pr) => pr.email),
+          ]
+            .filter(Boolean)
+            .map((e) => normalizeEmail(e))
+        )
+      ),
+    [uniqueOrders, buyerAddresses, buyerPayments, buyerFavorites, buyerProfiles]
   );
 
   const activeBuyerFilter = selectedBuyerEmail || uniqueEmails[0] || '';
   const activeBuyerProfile = buyerProfiles.find(
-    (pr) => (pr.email || '').toLowerCase() === activeBuyerFilter
+    (pr) => normalizeEmail(pr.email) === activeBuyerFilter
   );
   const localFallbackRecord = activeBuyerFilter
     ? blockedUsersFallback[activeBuyerFilter]
@@ -1139,6 +1205,47 @@ export default function AdminPage({
     setBlockReasonInput(activeBlockedReason || '');
     setLastSupportLink('');
   }, [activeBuyerFilter, activeBlockedReason]);
+
+  const handleDeleteOrder = async (ord) => {
+    if (!ord?.id) return;
+    const confirmed = window.confirm(
+      `¿Eliminar permanentemente el pedido ${ord.order_code || ord.id} (incluidos sus paquetes/envíos)? Úsalo solo para pedidos de prueba o registros inválidos.`
+    );
+    if (!confirmed) return;
+
+    setDeletingOrderId(ord.id);
+    setFeedbackMsg('');
+
+    try {
+      await supabase.from('order_shipments').delete().eq('order_id', ord.id);
+      const { error } = await supabase.from('orders').delete().eq('id', ord.id);
+
+      if (error) {
+        setFeedbackMsg('No se pudo eliminar el pedido en Supabase: ' + error.message);
+        setDeletingOrderId(null);
+        return;
+      }
+
+      setOrders((prev) => prev.filter((o) => o.id !== ord.id));
+      setShipmentsByOrder((prev) => {
+        const next = { ...prev };
+        delete next[ord.id];
+        return next;
+      });
+      setReturnDrafts((prev) => {
+        const next = { ...prev };
+        delete next[ord.id];
+        return next;
+      });
+
+      playSoftSound('tap');
+      setFeedbackMsg(`Pedido ${ord.order_code || ord.id} eliminado del panel y de la base de datos.`);
+    } catch (err) {
+      setFeedbackMsg('Error al eliminar el pedido: ' + (err?.message || 'red'));
+    } finally {
+      setDeletingOrderId(null);
+    }
+  };
 
   const handleRequestHighValueConfirmation = async (ord) => {
     const msg = (
@@ -1506,22 +1613,16 @@ export default function AdminPage({
           .from('profiles')
           .update(nextBlockPayload)
           .eq('id', activeBuyerProfile.id);
-        if (!error) {
-          dbUpdated = true;
-        } else {
-          dbErrorMsg = error.message;
-        }
+        if (!error) dbUpdated = true;
+        else dbErrorMsg = error.message;
       } else {
         const { error } = await supabase
           .from('profiles')
           .upsert([{ email: activeBuyerFilter, ...nextBlockPayload }], {
             onConflict: 'email',
           });
-        if (!error) {
-          dbUpdated = true;
-        } else {
-          dbErrorMsg = error.message;
-        }
+        if (!error) dbUpdated = true;
+        else dbErrorMsg = error.message;
       }
     } catch (err) {
       dbErrorMsg = err?.message || 'Error de conexión';
@@ -1529,11 +1630,11 @@ export default function AdminPage({
 
     setBuyerProfiles((prev) => {
       const exists = prev.some(
-        (pr) => (pr.email || '').toLowerCase() === activeBuyerFilter
+        (pr) => normalizeEmail(pr.email) === activeBuyerFilter
       );
       if (exists) {
         return prev.map((pr) =>
-          (pr.email || '').toLowerCase() === activeBuyerFilter
+          normalizeEmail(pr.email) === activeBuyerFilter
             ? { ...pr, ...nextBlockPayload }
             : pr
         );
@@ -1562,36 +1663,25 @@ export default function AdminPage({
       return nextMap;
     });
 
-    if (!shouldBlock) {
-      setBlockReasonInput('');
-    }
-
+    if (!shouldBlock) setBlockReasonInput('');
     setSavingUserBlock(false);
     playSoftSound(shouldBlock ? 'tap' : 'success');
 
-    if (dbUpdated) {
-      setFeedbackMsg(
-        shouldBlock
-          ? `Usuario ${activeBuyerFilter} bloqueado (${new Date(nowIso).toLocaleString('es-CO')}).`
+    setFeedbackMsg(
+      dbUpdated
+        ? shouldBlock
+          ? `Usuario ${activeBuyerFilter} bloqueado.`
           : `Bloqueo retirado para ${activeBuyerFilter}.`
-      );
-    } else {
-      setFeedbackMsg(
-        shouldBlock
-          ? `Usuario ${activeBuyerFilter} marcado como bloqueado en este navegador${
-              dbErrorMsg ? ` (ejecuta el SQL en Supabase para sincronizar: ${dbErrorMsg})` : ''
-            }.`
-          : `Bloqueo retirado para ${activeBuyerFilter} en este navegador.`
-      );
-    }
+        : `Estado actualizado en este navegador${
+            dbErrorMsg ? ` (${dbErrorMsg})` : ''
+          }.`
+    );
   };
 
   const handleToggleSoundPreference = (checked) => {
     setSoundEnabled(checked);
     setSoundEffectsActive(checked);
-    if (checked) {
-      playSoftSound('success');
-    }
+    if (checked) playSoftSound('success');
     setFeedbackMsg(
       checked
         ? 'Sonidos interactivos suaves activados.'
@@ -1615,13 +1705,10 @@ export default function AdminPage({
     try {
       await supabase
         .from('store_feedback')
-        .update({
-          status: nextStatus,
-          admin_reply: replyText || null,
-        })
+        .update({ status: nextStatus, admin_reply: replyText || null })
         .eq('id', itemId);
     } catch {
-      // Ignorar si no existe en DB
+      // Ignorar
     }
     playSoftSound('tap');
     setFeedbackMsg(`Aviso marcado como "${nextStatus}".`);
@@ -1634,7 +1721,7 @@ export default function AdminPage({
     try {
       await supabase.from('store_feedback').delete().eq('id', itemId);
     } catch {
-      // Ignorar si no existe en DB
+      // Ignorar
     }
     playSoftSound('tap');
     setFeedbackMsg('Aviso eliminado del buzón.');
@@ -1733,7 +1820,10 @@ export default function AdminPage({
       }
       return {
         ...prev,
-        selectedGuides: [...current, { id: guide.id, title: guide.title, content: guide.content }],
+        selectedGuides: [
+          ...current,
+          { id: guide.id, title: guide.title, content: guide.content },
+        ],
       };
     });
   };
@@ -1861,9 +1951,7 @@ export default function AdminPage({
       setFeedbackMsg('El PIN debe tener entre 4 y 6 dígitos numéricos.');
       return;
     }
-    if (/^\d{4,6}$/.test(cleaned)) {
-      setAdminPin(cleaned);
-    }
+    if (/^\d{4,6}$/.test(cleaned)) setAdminPin(cleaned);
     playSoftSound('success');
     setFeedbackMsg(
       twoFactorEnabled
@@ -1890,9 +1978,7 @@ export default function AdminPage({
         const { data: publicUrlData } = supabase.storage
           .from('market-images')
           .getPublicUrl(fileName);
-        if (publicUrlData?.publicUrl) {
-          uploadedUrls.push(publicUrlData.publicUrl);
-        }
+        if (publicUrlData?.publicUrl) uploadedUrls.push(publicUrlData.publicUrl);
       }
     }
 
@@ -1913,9 +1999,7 @@ export default function AdminPage({
     e.preventDefault();
     e.stopPropagation();
     setIsDraggingImages(false);
-    if (e.dataTransfer?.files?.length) {
-      await uploadImageFileList(e.dataTransfer.files);
-    }
+    if (e.dataTransfer?.files?.length) await uploadImageFileList(e.dataTransfer.files);
   };
 
   const handleMoveProductImage = (idx, direction) => {
@@ -1958,11 +2042,8 @@ export default function AdminPage({
     playSoftSound('tap');
     setProductForm((prev) => {
       const next = { ...(prev.modelImages || {}) };
-      if (imageUrl) {
-        next[variantLabel] = imageUrl;
-      } else {
-        delete next[variantLabel];
-      }
+      if (imageUrl) next[variantLabel] = imageUrl;
+      else delete next[variantLabel];
       return { ...prev, modelImages: next };
     });
   };
@@ -2192,10 +2273,7 @@ export default function AdminPage({
     e.preventDefault();
     if (!newCategoryName.trim()) return;
     await supabase.from('categories').insert([
-      {
-        name: newCategoryName.trim(),
-        slug: slugify(newCategoryName.trim()),
-      },
+      { name: newCategoryName.trim(), slug: slugify(newCategoryName.trim()) },
     ]);
     setNewCategoryName('');
     playSoftSound('success');
@@ -2221,9 +2299,7 @@ export default function AdminPage({
 
   const handleStartEditReview = (rev) => {
     setEditingReviewId(rev.id);
-    if (rev.product_id && rev.product_id !== reviewProductId) {
-      setReviewProductId(rev.product_id);
-    }
+    if (rev.product_id && rev.product_id !== reviewProductId) setReviewProductId(rev.product_id);
     setReviewAuthor(rev.author_name || '');
     setReviewRating(Number(rev.rating) || 5);
     setReviewBadge(rev.badge_label || 'Compra verificada');
@@ -2323,7 +2399,6 @@ export default function AdminPage({
     }
 
     setSavingReview(false);
-
     if (saveError) {
       setFeedbackMsg('No se pudo guardar la reseña: ' + saveError.message);
       return;
@@ -2340,9 +2415,7 @@ export default function AdminPage({
 
   const handleDeleteReview = async (id) => {
     await supabase.from('product_reviews').delete().eq('id', id);
-    if (editingReviewId === id) {
-      resetReviewForm();
-    }
+    if (editingReviewId === id) resetReviewForm();
     setProductReviewsList((prev) => prev.filter((r) => r.id !== id));
     setReviewsCountByProduct((prev) => ({
       ...prev,
@@ -2420,17 +2493,17 @@ export default function AdminPage({
   if (!session || !isAuthorizedAdmin) {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8">
-          <h1 className="text-2xl font-extrabold text-[#123B5D]">
+        <div className="bg-slate-950 text-white rounded-3xl border border-cyan-400/40 shadow-2xl p-8">
+          <h1 className="text-2xl font-extrabold text-[#F2C14E]">
             Panel Privado · Market Colombia
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-cyan-100/75 mt-1">
             Acceso exclusivo para la cuenta líder y administradores autorizados.
           </p>
 
           <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-cyan-100 mb-1">
                 Correo administrador
               </label>
               <input
@@ -2438,30 +2511,30 @@ export default function AdminPage({
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-cyan-400/30 bg-white/10 px-3.5 py-2.5 text-sm text-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Contraseña</label>
+              <label className="block text-xs font-bold text-cyan-100 mb-1">Contraseña</label>
               <input
                 type="password"
                 required
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-cyan-400/30 bg-white/10 px-3.5 py-2.5 text-sm text-white"
               />
             </div>
 
             {loginError && (
-              <p className="text-xs font-semibold text-[#D94F4F] bg-red-50 p-2.5 rounded-xl">
+              <p className="text-xs font-semibold text-rose-200 bg-rose-950/80 border border-rose-500/40 p-2.5 rounded-xl">
                 {loginError}
               </p>
             )}
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm"
+              className="w-full py-3 rounded-xl bg-[#F2C14E] hover:bg-amber-300 text-slate-950 font-extrabold text-sm"
             >
               Entrar al panel
             </button>
@@ -2474,19 +2547,19 @@ export default function AdminPage({
   if (twoFactorEnabled && !secondFactorPassed) {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 space-y-4">
-          <div className="flex items-center gap-2 text-[#123B5D]">
+        <div className="bg-slate-950 text-white rounded-3xl border border-cyan-400/40 shadow-2xl p-8 space-y-4">
+          <div className="flex items-center gap-2 text-[#F2C14E]">
             <ShieldCheck className="w-6 h-6" />
             <h1 className="text-xl font-extrabold">Verificación en dos pasos</h1>
           </div>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-cyan-100/80">
             Sesión iniciada como <strong>{session.user?.email}</strong>. Ingresa tu PIN de
             seguridad para abrir el panel.
           </p>
 
           <form onSubmit={handleVerifySecondFactor} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-cyan-100 mb-1">
                 PIN de acceso (4 a 6 dígitos)
               </label>
               <input
@@ -2496,13 +2569,13 @@ export default function AdminPage({
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 placeholder="Ingresa tu PIN"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-cyan-400/30 bg-white/10 px-3.5 py-2.5 text-sm text-white"
                 autoFocus
               />
             </div>
 
             {pinError && (
-              <p className="text-xs font-semibold text-[#D94F4F] bg-red-50 p-2.5 rounded-xl">
+              <p className="text-xs font-semibold text-rose-200 bg-rose-950/80 border border-rose-500/40 p-2.5 rounded-xl">
                 {pinError}
               </p>
             )}
@@ -2510,14 +2583,14 @@ export default function AdminPage({
             <div className="flex items-center gap-2">
               <button
                 type="submit"
-                className="flex-1 py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-extrabold text-sm"
+                className="flex-1 py-3 rounded-xl bg-[#F2C14E] hover:bg-amber-300 text-slate-950 font-extrabold text-sm"
               >
                 Verificar y entrar
               </button>
               <button
                 type="button"
                 onClick={handleAdminLogout}
-                className="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+                className="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs"
               >
                 Salir
               </button>
@@ -2528,23 +2601,23 @@ export default function AdminPage({
     );
   }
 
-  const buyerFilteredOrders = orders.filter(
-    (o) => (o.buyer_email || '').toLowerCase() === activeBuyerFilter
+  const buyerFilteredOrders = uniqueOrders.filter(
+    (o) => normalizeEmail(o.buyer_email) === activeBuyerFilter
   );
   const buyerFilteredAddresses = buyerAddresses.filter(
-    (a) => (a.buyer_email || '').toLowerCase() === activeBuyerFilter
+    (a) => normalizeEmail(a.buyer_email) === activeBuyerFilter
   );
   const buyerFilteredPayments = buyerPayments.filter(
-    (p) => (p.buyer_email || '').toLowerCase() === activeBuyerFilter
+    (p) => normalizeEmail(p.buyer_email) === activeBuyerFilter
   );
   const buyerFilteredFavorites = buyerFavorites
-    .filter((f) => (f.buyer_email || '').toLowerCase() === activeBuyerFilter)
+    .filter((f) => normalizeEmail(f.buyer_email) === activeBuyerFilter)
     .map((f) => ({
       ...f,
       product: products.find((prod) => prod.id === f.product_id),
     }));
 
-  const returnOrders = orders.filter((o) => Boolean(o.return_status));
+  const returnOrders = uniqueOrders.filter((o) => Boolean(o.return_status));
   const filteredReturnOrders = returnOrders.filter((o) => {
     const st = String(o.return_status || '').toLowerCase();
     if (returnFilter === 'refund') return st.includes('reembolso');
@@ -2575,6 +2648,7 @@ export default function AdminPage({
       .filter(Boolean)
       .some((field) => String(field).toLowerCase().includes(q));
   });
+
   const previewUrlList = parseUrlLines(productForm.imageUrlsText);
   const activeFormImages =
     productForm.imageMode === 'url' ? previewUrlList : productForm.images;
@@ -2596,8 +2670,14 @@ export default function AdminPage({
           100% { background-position: 0% 50%; }
         }
         @keyframes mcHoloPrism {
-          0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0.45; }
-          50% { transform: translate3d(12px, -8px, 0) rotate(4deg); opacity: 0.78; }
+          0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0.48; }
+          50% { transform: translate3d(14px, -10px, 0) rotate(5deg); opacity: 0.85; }
+        }
+        @keyframes mcHoloScan {
+          0% { transform: translateY(-100%); opacity: 0; }
+          20% { opacity: 0.35; }
+          80% { opacity: 0.35; }
+          100% { transform: translateY(420%); opacity: 0; }
         }
         @keyframes mcTabReveal3d {
           from { opacity: 0; transform: perspective(1200px) rotateX(4deg) translateY(12px); }
@@ -2605,19 +2685,43 @@ export default function AdminPage({
         }
         .mc-holo-shell {
           position: relative;
-          background: linear-gradient(125deg, #051320 0%, #0F3556 32%, #146496 58%, #0E3A5D 82%, #F2C14E22 100%);
+          background: linear-gradient(125deg, #040e1a 0%, #0a2d4c 30%, #0e6094 56%, #0b3354 82%, #f2c14e2b 100%);
           background-size: 240% 240%;
-          animation: mcHolo3dSweep 11s ease infinite;
+          animation: mcHolo3dSweep 10s ease infinite;
+        }
+        .mc-holo-grid {
+          background-image:
+            linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+          background-size: 28px 28px;
+        }
+        .mc-holo-scanline {
+          position: absolute;
+          inset-inline: 0;
+          height: 36%;
+          background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.16), transparent);
+          animation: mcHoloScan 7.5s linear infinite;
+          pointer-events: none;
         }
         .mc-holo-border {
-          border: 1px solid rgba(125, 211, 252, 0.45);
+          border: 1px solid rgba(103, 232, 249, 0.45);
           box-shadow:
-            0 24px 54px -22px rgba(14, 165, 233, 0.52),
-            0 0 0 1px rgba(242, 193, 78, 0.16),
-            inset 0 1px 0 rgba(255, 255, 255, 0.28);
+            0 24px 58px -22px rgba(6, 182, 212, 0.48),
+            0 0 0 1px rgba(242, 193, 78, 0.18),
+            inset 0 1px 0 rgba(255, 255, 255, 0.25);
         }
         .mc-holo-prism {
           animation: mcHoloPrism 7s ease-in-out infinite;
+        }
+        .mc-holo-panel {
+          position: relative;
+          overflow: hidden;
+          background: linear-gradient(160deg, rgba(6, 20, 36, 0.96) 0%, rgba(10, 35, 60, 0.94) 55%, rgba(6, 18, 32, 0.98) 100%);
+          border: 1px solid rgba(56, 189, 248, 0.34);
+          box-shadow:
+            0 22px 50px -24px rgba(2, 132, 199, 0.45),
+            inset 0 1px 0 rgba(186, 230, 253, 0.2);
+          color: #f8fafc;
         }
         .mc-holo-3d-card {
           position: relative;
@@ -2630,39 +2734,40 @@ export default function AdminPage({
           inset: 0;
           border-radius: inherit;
           pointer-events: none;
-          background: linear-gradient(115deg, rgba(255,255,255,0.22) 0%, rgba(56,189,248,0.08) 38%, rgba(242,193,78,0.12) 70%, transparent 100%);
-          opacity: 0.55;
+          background: linear-gradient(120deg, rgba(34,211,238,0.14) 0%, rgba(255,255,255,0.06) 42%, rgba(242,193,78,0.12) 78%, transparent 100%);
+          opacity: 0.7;
         }
         .mc-holo-3d-card:hover {
-          transform: perspective(1100px) translateY(-3px) rotateX(1.2deg);
-          border-color: rgba(56, 189, 248, 0.65);
+          transform: perspective(1150px) translateY(-3px) rotateX(1.2deg);
+          border-color: rgba(34, 211, 238, 0.7);
           box-shadow:
-            0 22px 44px -22px rgba(14, 116, 144, 0.48),
-            0 0 24px -10px rgba(242, 193, 78, 0.35);
+            0 24px 48px -22px rgba(6, 182, 212, 0.5),
+            0 0 26px -10px rgba(242, 193, 78, 0.38);
         }
         .mc-tab-reveal {
-          animation: mcTabReveal3d 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+          animation: mcTabReveal3d 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
         }
       `}</style>
 
-      {/* Cabecera Holográfica 3D Market Colombia */}
-      <div className="relative overflow-hidden mc-holo-shell mc-holo-border text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
+      {/* Cabecera Holográfica 3D Unificada */}
+      <div className="relative overflow-hidden mc-holo-shell mc-holo-grid mc-holo-border text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="mc-holo-scanline" />
         <div className="pointer-events-none absolute -top-12 -left-10 w-64 h-64 rounded-full bg-cyan-400/25 blur-3xl mc-holo-prism" />
         <div className="pointer-events-none absolute -bottom-16 right-12 w-72 h-72 rounded-full bg-amber-300/20 blur-3xl mc-holo-prism" />
-        <div className="relative z-10 space-y-1">
+        <div className="relative z-10 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-[#F2C14E] font-extrabold bg-white/12 border border-sky-200/30 px-3 py-1 rounded-full backdrop-blur-md">
+            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-[#F2C14E] font-extrabold bg-white/12 border border-cyan-200/35 px-3 py-1 rounded-full backdrop-blur-md">
               <Cpu className="w-3.5 h-3.5" />
-              Market Colombia Holo-3D {isLeadAdmin ? '· Cuenta Líder' : '· Admin Autorizado'}
+              Market Colombia Holo-3D v2 {isLeadAdmin ? '· Cuenta Líder' : '· Admin Autorizado'}
             </span>
-            <span className="text-[11px] font-bold text-sky-100/90 bg-sky-500/20 border border-sky-300/30 px-2.5 py-0.5 rounded-full">
-              Miniaturas sincronizadas
+            <span className="text-[11px] font-bold text-cyan-100 bg-cyan-500/20 border border-cyan-300/35 px-2.5 py-0.5 rounded-full">
+              Pedidos deduplicados · Eliminación activa
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
             Panel de Control · Market Colombia
           </h1>
-          <p className="text-xs text-sky-100/90">Sesión: {session.user?.email}</p>
+          <p className="text-xs text-cyan-100/90">Sesión: {session.user?.email}</p>
         </div>
 
         <button
@@ -2676,7 +2781,7 @@ export default function AdminPage({
       {/* Pestañas Holográficas */}
       <div className="flex flex-wrap gap-2 mt-6 mb-6">
         {[
-          { id: 'orders', label: `Novedades y Pedidos (${orders.length})`, icon: Bell },
+          { id: 'orders', label: `Novedades y Pedidos (${uniqueOrders.length})`, icon: Bell },
           {
             id: 'returns',
             label: `Devoluciones / Reembolsos (${returnOrders.length})`,
@@ -2707,10 +2812,10 @@ export default function AdminPage({
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
                 active
                   ? 'mc-holo-shell mc-holo-border text-white -translate-y-0.5'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/50'
+                  : 'bg-slate-950/90 text-cyan-100 border border-cyan-400/25 hover:border-cyan-300/60 hover:bg-slate-900'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-4 h-4 text-[#F2C14E]" />
               {tab.label}
             </button>
           );
@@ -2718,37 +2823,106 @@ export default function AdminPage({
       </div>
 
       {feedbackMsg && (
-        <div className="mc-tab-reveal mb-6 bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center gap-2 shadow-sm">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div className="mc-tab-reveal mb-6 bg-emerald-950/90 border border-emerald-400/50 text-emerald-100 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center gap-2 shadow-lg">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           <span>{feedbackMsg}</span>
         </div>
       )}
 
       <div key={activeTab} className="mc-tab-reveal">
         {activeTab === 'orders' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-extrabold text-slate-900">
-                Centro de Novedades — Pedidos recibidos
-              </h2>
-              <button
-                onClick={fetchOrdersAndProfiles}
-                className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
-              >
-                Actualizar lista
-              </button>
+          <div className="space-y-5">
+            {/* Barra de KPIs Holográficos 3D */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                  <Radar className="w-3.5 h-3.5" /> Pedidos reales
+                </span>
+                <p className="text-2xl font-black text-white mt-1">{uniqueOrders.length}</p>
+                <p className="text-[11px] text-cyan-100/70">Sin duplicados en vista</p>
+              </div>
+              <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F2C14E] flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5" /> Volumen COP
+                </span>
+                <p className="text-xl font-black text-[#F2C14E] mt-1">
+                  {formatCOP(orderMetrics.totalCop)}
+                </p>
+                <p className="text-[11px] text-cyan-100/70">Suma de pedidos activos</p>
+              </div>
+              <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5" /> Alto valor
+                </span>
+                <p className="text-2xl font-black text-white mt-1">
+                  {orderMetrics.highValueCount}
+                </p>
+                <p className="text-[11px] text-cyan-100/70">Superan $500.000 COP</p>
+              </div>
+              <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" /> Alertas SLA
+                </span>
+                <p className="text-2xl font-black text-white mt-1">
+                  {orderMetrics.slaAlertsCount}
+                </p>
+                <p className="text-[11px] text-cyan-100/70">
+                  {orderMetrics.pendingReturnsCount} devoluciones/reembolsos
+                </p>
+              </div>
+            </div>
+
+            <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-xl font-extrabold text-white">
+                  Centro de Novedades — Pedidos recibidos
+                </h2>
+                <p className="text-xs text-cyan-200/75">
+                  Filtra por estado, busca por ID/correo y elimina pedidos de prueba con un clic.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-cyan-300 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="Buscar ID, correo o producto..."
+                    className="rounded-xl bg-slate-950/80 border border-cyan-400/35 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-cyan-200/50"
+                  />
+                </div>
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  className="rounded-xl bg-slate-950/80 border border-cyan-400/35 px-3 py-1.5 text-xs font-bold text-cyan-100"
+                >
+                  <option value="all">Todos los estados</option>
+                  {ORDER_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={fetchOrdersAndProfiles}
+                  className="text-xs font-bold bg-cyan-500/20 border border-cyan-300/40 text-white px-3 py-1.5 rounded-xl hover:bg-cyan-500/35"
+                >
+                  Actualizar lista
+                </button>
+              </div>
             </div>
 
             {loadingOrders ? (
-              <p className="text-sm text-slate-500">Cargando pedidos...</p>
-            ) : orders.length === 0 ? (
-              <div className="bg-white p-10 rounded-3xl border border-slate-200 text-center text-slate-500">
-                Aún no han llegado pedidos. Cuando alguien compre en la tienda, aparecerán aquí con
-                todos sus datos completos.
+              <p className="text-sm text-cyan-200">Cargando pedidos...</p>
+            ) : filteredOrders.length === 0 ? (
+              <div className="mc-holo-panel p-10 rounded-3xl text-center text-cyan-100/80">
+                No hay pedidos que coincidan con el filtro actual.
               </div>
             ) : (
               <div className="space-y-4">
-                {orders.map((ord) => {
+                {filteredOrders.map((ord) => {
                   const totalCop = getOrderTotalCop(ord);
                   const isHighValue =
                     Boolean(ord.high_value_risk) || totalCop > HIGH_VALUE_THRESHOLD_COP;
@@ -2763,19 +2937,19 @@ export default function AdminPage({
                   return (
                     <div
                       key={ord.id}
-                      className="mc-holo-3d-card bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4"
+                      className="mc-holo-panel mc-holo-3d-card rounded-3xl p-5 sm:p-6 space-y-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-cyan-400/20">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="bg-[#123B5D] text-[#F2C14E] text-xs font-black px-3 py-1 rounded-full">
+                          <span className="bg-[#F2C14E] text-slate-950 text-xs font-black px-3 py-1 rounded-full">
                             ID: {ord.order_code}
                           </span>
-                          <span className="text-xs text-slate-500">
+                          <span className="text-xs text-cyan-200/75">
                             {new Date(ord.created_at).toLocaleString('es-CO')}
                           </span>
                           {isHighValue && (
-                            <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
-                              <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
+                            <span className="inline-flex items-center gap-1 bg-amber-400/20 text-amber-200 border border-amber-300/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                              <AlertTriangle className="w-3.5 h-3.5" />
                               Interno: &gt; $500.000 COP
                             </span>
                           )}
@@ -2783,26 +2957,25 @@ export default function AdminPage({
                             <button
                               type="button"
                               onClick={() => setActiveTab('returns')}
-                              className="inline-flex items-center gap-1 bg-sky-100 text-sky-900 border border-sky-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
+                              className="inline-flex items-center gap-1 bg-cyan-400/20 text-cyan-100 border border-cyan-300/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
                             >
                               <ImageIcon className="w-3 h-3" /> {evidences.length} imagen(es)
-                              adjunta(s)
                             </button>
                           )}
                           {isOrderSlaAlert && (
-                            <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            <span className="inline-flex items-center gap-1 bg-rose-500/20 text-rose-200 border border-rose-400/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               <Clock className="w-3.5 h-3.5" />
-                              SLA Procesando ({Math.floor(orderElapsedHours)} h)
+                              SLA ({Math.floor(orderElapsedHours)} h)
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <label className="text-xs font-bold text-slate-600">Estado:</label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-xs font-bold text-cyan-200">Estado:</label>
                           <select
                             value={ord.status}
                             onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
-                            className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-slate-50"
+                            className="rounded-xl border border-cyan-300/35 px-3 py-1.5 text-xs font-bold bg-slate-950/90 text-white"
                           >
                             {ORDER_STATUSES.map((st) => (
                               <option key={st} value={st}>
@@ -2810,58 +2983,68 @@ export default function AdminPage({
                               </option>
                             ))}
                           </select>
+                          <button
+                            type="button"
+                            disabled={deletingOrderId === ord.id}
+                            onClick={() => handleDeleteOrder(ord)}
+                            title="Eliminar pedido (ideal para pedidos de prueba)"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 text-xs font-extrabold disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {deletingOrderId === ord.id ? 'Eliminando...' : 'Eliminar pedido'}
+                          </button>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
-                        <div className="p-3 rounded-xl bg-slate-50">
-                          <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                        <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-400/20">
+                          <span className="text-[11px] font-bold uppercase text-cyan-300/80 block">
                             Cuenta Google / Gmail
                           </span>
-                          <p className="font-bold text-slate-900 break-all">{ord.buyer_email}</p>
+                          <p className="font-bold text-white break-all">{ord.buyer_email}</p>
                           {ord.buyer_name && (
-                            <p className="text-xs text-slate-600">{ord.buyer_name}</p>
+                            <p className="text-xs text-cyan-100/75">{ord.buyer_name}</p>
                           )}
                         </div>
 
-                        <div className="p-3 rounded-xl bg-slate-50 flex items-center gap-3">
+                        <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-400/20 flex items-center gap-3">
                           <OrderProductThumb
                             ord={ord}
                             products={products}
                             onPreview={setLightboxUrl}
                           />
                           <div className="min-w-0">
-                            <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                            <span className="text-[11px] font-bold uppercase text-cyan-300/80 block">
                               Producto y Modelo
                             </span>
-                            <p className="font-bold text-slate-900 truncate">{ord.product_name}</p>
-                            <p className="text-xs text-slate-600">
-                              Modelo/Variante: <strong>{ord.selected_variant || 'Único'}</strong> ·
-                              Cant: {ord.quantity} · Vendedor: {ord.seller_name}
+                            <p className="font-bold text-white truncate">{ord.product_name}</p>
+                            <p className="text-xs text-cyan-100/75">
+                              Modelo: <strong>{ord.selected_variant || 'Único'}</strong> · Cant:{' '}
+                              {ord.quantity} · {ord.seller_name}
                             </p>
                           </div>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-slate-50">
-                          <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                        <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-400/20">
+                          <span className="text-[11px] font-bold uppercase text-cyan-300/80 block">
                             Envío y Pago
                           </span>
-                          <p className="font-bold text-[#123B5D]">
+                          <p className="font-bold text-[#F2C14E]">
                             {ord.shipping_type} · {formatCOP(totalCop)}
                           </p>
-                          <p className="text-xs text-slate-800 mt-0.5">
+                          <p className="text-xs text-cyan-100/80 mt-0.5">
                             Pago: <strong>{ord.payment_method}</strong>
                             {ord.card_reference ? ` · Ref/Tarjeta: ${ord.card_reference}` : ''}
                           </p>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 md:col-span-2 lg:col-span-3">
-                          <span className="text-[11px] font-bold uppercase text-amber-800 block">
+                        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-300/35 md:col-span-2 lg:col-span-3">
+                          <span className="text-[11px] font-bold uppercase text-amber-300 block">
                             Dirección de entrega completa
                           </span>
-                          <p className="font-bold text-slate-900">{ord.delivery_address}</p>
+                          <p className="font-bold text-white">{ord.delivery_address}</p>
                           {ord.delivery_notes && (
-                            <p className="text-xs text-slate-700 mt-1">
+                            <p className="text-xs text-amber-100/85 mt-1">
                               <strong>Notas del comprador:</strong> {ord.delivery_notes}
                             </p>
                           )}
@@ -2869,12 +3052,12 @@ export default function AdminPage({
                       </div>
 
                       {isHighValue && (
-                        <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2.5">
+                        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-300/35 space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold text-amber-950">
+                            <span className="text-xs font-extrabold text-amber-200">
                               Solicitud de confirmación al cliente (uso interno: supera $500.000 COP)
                             </span>
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-amber-300 text-amber-900">
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-amber-300/40 text-amber-200">
                               Respuesta cliente: {ord.buyer_confirmation_status || 'not_needed'}
                             </span>
                           </div>
@@ -2886,7 +3069,7 @@ export default function AdminPage({
                                 onClick={() =>
                                   setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: tpl }))
                                 }
-                                className="text-[11px] font-bold bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-1 rounded-lg"
+                                className="text-[11px] font-bold bg-slate-950/80 hover:bg-amber-400/20 text-amber-200 border border-amber-300/35 px-2.5 py-1 rounded-lg"
                               >
                                 Plantilla {i + 1}
                               </button>
@@ -2903,12 +3086,12 @@ export default function AdminPage({
                                 }))
                               }
                               placeholder="Mensaje editable para pedir confirmación al cliente..."
-                              className="flex-1 rounded-xl border border-amber-300 px-3 py-2 text-xs bg-white"
+                              className="flex-1 rounded-xl border border-amber-300/35 px-3 py-2 text-xs bg-slate-950/80 text-white"
                             />
                             <button
                               type="button"
                               onClick={() => handleRequestHighValueConfirmation(ord)}
-                              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-extrabold shrink-0"
+                              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#F2C14E] hover:bg-amber-300 text-slate-950 text-xs font-extrabold shrink-0"
                             >
                               <Send className="w-3.5 h-3.5" />
                               Solicitar confirmación
@@ -2917,16 +3100,17 @@ export default function AdminPage({
                         </div>
                       )}
 
-                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="p-4 rounded-2xl bg-slate-950/70 border border-cyan-400/25 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-xs font-extrabold uppercase text-[#123B5D] flex items-center gap-1.5">
-                            <Truck className="w-4 h-4" /> Paquetes / sub-envíos ({orderShipments.length})
+                          <h3 className="text-xs font-extrabold uppercase text-cyan-200 flex items-center gap-1.5">
+                            <Truck className="w-4 h-4 text-[#F2C14E]" /> Paquetes / sub-envíos (
+                            {orderShipments.length})
                           </h3>
                           <div className="flex flex-wrap gap-1.5">
                             <button
                               type="button"
                               onClick={() => handleCreateShipmentForOrder(ord, 'Envío Col')}
-                              className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-[#123B5D]"
+                              className="px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-300/35 hover:bg-cyan-500/35 text-[11px] font-bold text-white"
                             >
                               + Paquete Envío Col
                             </button>
@@ -2935,7 +3119,7 @@ export default function AdminPage({
                               onClick={() =>
                                 handleCreateShipmentForOrder(ord, 'Envío International')
                               }
-                              className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-[#123B5D]"
+                              className="px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-300/35 hover:bg-cyan-500/35 text-[11px] font-bold text-white"
                             >
                               + Paquete International
                             </button>
@@ -2943,7 +3127,7 @@ export default function AdminPage({
                         </div>
 
                         {orderShipments.length === 0 ? (
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-cyan-200/65">
                             Aún no se han creado paquetes independientes para este pedido.
                           </p>
                         ) : (
@@ -2958,28 +3142,28 @@ export default function AdminPage({
                               return (
                                 <div
                                   key={sh.id}
-                                  className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs"
+                                  className="bg-slate-900/90 rounded-2xl border border-cyan-400/25 p-3.5 space-y-2.5 text-xs"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap items-center gap-2">
-                                      <span className="font-extrabold text-[#123B5D]">
+                                      <span className="font-extrabold text-[#F2C14E]">
                                         {sh.shipment_code}
                                       </span>
-                                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
+                                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-cyan-100 font-bold text-[11px]">
                                         {sh.shipping_type}
                                       </span>
                                       {sh.stock_deducted_at && (
-                                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-bold text-[11px]">
                                           Stock descontado (1x)
                                         </span>
                                       )}
                                       {slaAlert && (
-                                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold text-[11px]">
+                                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 font-bold text-[11px]">
                                           SLA {Math.floor(hours)} h en Procesando
                                         </span>
                                       )}
                                       {lockedForSecondary && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold text-[11px]">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 font-bold text-[11px]">
                                           <Lock className="w-3 h-3" /> Bloqueado tras Enviado
                                         </span>
                                       )}
@@ -2991,7 +3175,7 @@ export default function AdminPage({
                                       onChange={(e) =>
                                         handleUpdateShipmentStatus(ord, sh, e.target.value)
                                       }
-                                      className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold bg-slate-50 disabled:opacity-60"
+                                      className="rounded-lg border border-cyan-300/35 px-2.5 py-1 text-xs font-bold bg-slate-950 text-white disabled:opacity-60"
                                     >
                                       {SHIPMENT_STATUS_OPTIONS.map((st) => (
                                         <option key={st} value={st}>
@@ -3001,8 +3185,8 @@ export default function AdminPage({
                                     </select>
                                   </div>
 
-                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                                    <div className="text-[11px] text-slate-600">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-cyan-400/15">
+                                    <div className="text-[11px] text-cyan-100/80">
                                       Intentos fallidos: <strong>{attempts}/3</strong>
                                       {sh.last_attempt_reason
                                         ? ` · Último: ${sh.last_attempt_reason}`
@@ -3028,7 +3212,7 @@ export default function AdminPage({
                                               [sh.id]: e.target.value,
                                             }))
                                           }
-                                          className="rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-white disabled:opacity-60"
+                                          className="rounded-lg border border-cyan-300/35 px-2 py-1 text-[11px] bg-slate-950 text-white disabled:opacity-60"
                                         >
                                           {DELIVERY_FAIL_REASONS.map((r) => (
                                             <option key={r} value={r}>
@@ -3040,7 +3224,7 @@ export default function AdminPage({
                                           type="button"
                                           disabled={lockedForSecondary}
                                           onClick={() => handleRegisterDeliveryAttempt(ord, sh)}
-                                          className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[11px] font-bold"
+                                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-extrabold"
                                         >
                                           Registrar fallo #{attempts + 1}
                                         </button>
@@ -3063,9 +3247,9 @@ export default function AdminPage({
 
         {activeTab === 'returns' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-extrabold text-slate-900 mr-2">
+                <h2 className="text-xl font-extrabold text-white mr-2">
                   Solicitudes de Devoluciones y Reembolsos
                 </h2>
                 {[
@@ -3080,8 +3264,8 @@ export default function AdminPage({
                     onClick={() => setReturnFilter(f.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
                       returnFilter === f.id
-                        ? 'mc-holo-shell text-white border-sky-300'
-                        : 'bg-white text-slate-700 border-slate-300'
+                        ? 'mc-holo-shell text-white border-cyan-300'
+                        : 'bg-slate-950/80 text-cyan-100 border-cyan-400/25'
                     }`}
                   >
                     {f.label}
@@ -3090,14 +3274,14 @@ export default function AdminPage({
               </div>
               <button
                 onClick={fetchOrdersAndProfiles}
-                className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
+                className="text-xs font-bold bg-cyan-500/20 border border-cyan-300/40 text-white px-3 py-1.5 rounded-xl"
               >
                 Actualizar solicitudes
               </button>
             </div>
 
             {filteredReturnOrders.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+              <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-cyan-100/75">
                 No hay solicitudes de devolución o reembolso en este filtro.
               </div>
             ) : (
@@ -3111,9 +3295,9 @@ export default function AdminPage({
                   return (
                     <div
                       key={ord.id}
-                      className="mc-holo-3d-card bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+                      className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-400/20 pb-3">
                         <div className="flex items-center gap-3">
                           <OrderProductThumb
                             ord={ord}
@@ -3121,20 +3305,20 @@ export default function AdminPage({
                             onPreview={setLightboxUrl}
                           />
                           <div>
-                            <span className="bg-[#123B5D] text-[#F2C14E] text-xs font-black px-3 py-1 rounded-full">
+                            <span className="bg-[#F2C14E] text-slate-950 text-xs font-black px-3 py-1 rounded-full">
                               {ord.order_code}
                             </span>
-                            <span className="ml-2 font-bold text-sm text-slate-900">
+                            <span className="ml-2 font-bold text-sm text-white">
                               {ord.product_name} ({formatCOP(ord.product_price)})
                             </span>
                           </div>
                         </div>
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs text-cyan-200/80">
                           Comprador: <strong>{ord.buyer_email}</strong>
                         </span>
                       </div>
 
-                      <div className="text-xs sm:text-sm space-y-1 bg-slate-50 p-4 rounded-2xl">
+                      <div className="text-xs sm:text-sm space-y-1 bg-slate-950/75 border border-cyan-400/20 p-4 rounded-2xl">
                         <p>
                           <strong>Motivo del comprador:</strong>{' '}
                           {ord.return_reason || 'No indicado'}
@@ -3147,12 +3331,12 @@ export default function AdminPage({
                       </div>
 
                       <div className="space-y-2">
-                        <p className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
-                          <ImageIcon className="w-4 h-4" /> Imágenes adjuntas de la solicitud (
+                        <p className="text-xs font-extrabold text-cyan-200 flex items-center gap-1.5">
+                          <ImageIcon className="w-4 h-4 text-[#F2C14E]" /> Imágenes adjuntas (
                           {evidences.length})
                         </p>
                         {evidences.length === 0 ? (
-                          <p className="text-xs text-slate-400 italic">
+                          <p className="text-xs text-cyan-200/55 italic">
                             Sin imágenes adjuntas en esta solicitud.
                           </p>
                         ) : (
@@ -3162,7 +3346,7 @@ export default function AdminPage({
                                 key={`${ord.id}_ev_${i}`}
                                 type="button"
                                 onClick={() => setLightboxUrl(url)}
-                                className="w-24 h-24 rounded-2xl overflow-hidden border border-sky-200 bg-slate-100 hover:scale-105 transition"
+                                className="w-24 h-24 rounded-2xl overflow-hidden border border-cyan-300/45 bg-slate-950 hover:scale-105 transition"
                               >
                                 <img
                                   src={url}
@@ -3177,7 +3361,7 @@ export default function AdminPage({
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                          <label className="block text-xs font-bold text-cyan-100 mb-1">
                             Estado de la solicitud
                           </label>
                           <select
@@ -3188,7 +3372,7 @@ export default function AdminPage({
                                 [ord.id]: { ...draft, return_status: e.target.value },
                               }))
                             }
-                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold bg-white"
+                            className="w-full rounded-xl border border-cyan-300/35 px-3 py-2 text-xs font-bold bg-slate-950 text-white"
                           >
                             {RETURN_STATUS_OPTIONS.map((st) => (
                               <option key={st} value={st}>
@@ -3199,7 +3383,7 @@ export default function AdminPage({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                          <label className="block text-xs font-bold text-cyan-100 mb-1">
                             Nota / respuesta para el comprador
                           </label>
                           <input
@@ -3212,14 +3396,14 @@ export default function AdminPage({
                               }))
                             }
                             placeholder="Ej: Aprobada, revisaremos entrega..."
-                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                            className="w-full rounded-xl border border-cyan-300/35 px-3 py-2 text-xs bg-slate-950 text-white"
                           />
                         </div>
 
                         <button
                           type="button"
                           onClick={() => handleSaveReturnDecision(ord.id)}
-                          className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs"
+                          className="py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs"
                         >
                           Guardar resolución y notificar
                         </button>
@@ -3234,19 +3418,19 @@ export default function AdminPage({
 
         {activeTab === 'buyers' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3 h-fit">
-              <h2 className="text-base font-extrabold text-[#123B5D]">
+            <div className="lg:col-span-4 mc-holo-panel rounded-3xl p-5 space-y-3 h-fit">
+              <h2 className="text-base font-extrabold text-[#F2C14E]">
                 Compradores registrados ({uniqueEmails.length})
               </h2>
               {uniqueEmails.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-cyan-200/70">
                   Aún no hay actividad de compradores en pedidos, direcciones o favoritos.
                 </p>
               ) : (
                 <div className="space-y-1.5">
                   {uniqueEmails.map((em) => {
                     const prof = buyerProfiles.find(
-                      (pr) => (pr.email || '').toLowerCase() === em
+                      (pr) => normalizeEmail(pr.email) === em
                     );
                     const fb = blockedUsersFallback[em];
                     const blockedRow = Boolean(prof?.is_blocked ?? fb?.is_blocked);
@@ -3257,19 +3441,13 @@ export default function AdminPage({
                         onClick={() => setSelectedBuyerEmail(em)}
                         className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-between gap-2 ${
                           activeBuyerFilter === em
-                            ? 'mc-holo-shell text-white'
-                            : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            ? 'mc-holo-shell border border-cyan-300 text-white'
+                            : 'bg-slate-950/75 text-cyan-100 border border-cyan-400/15 hover:border-cyan-300/45'
                         }`}
                       >
                         <span className="truncate">{em}</span>
                         {blockedRow && (
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 font-extrabold ${
-                              activeBuyerFilter === em
-                                ? 'bg-red-500 text-white'
-                                : 'bg-red-100 text-[#D94F4F]'
-                            }`}
-                          >
+                          <span className="text-[10px] px-2 py-0.5 rounded-full shrink-0 font-extrabold bg-rose-500 text-white">
                             Bloqueado
                           </span>
                         )}
@@ -3282,57 +3460,57 @@ export default function AdminPage({
 
             <div className="lg:col-span-8 space-y-5">
               {!activeBuyerFilter ? (
-                <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                <div className="mc-holo-panel rounded-3xl p-8 text-center text-sm text-cyan-200/75">
                   Selecciona un comprador para ver toda su información.
                 </div>
               ) : (
                 <>
-                  <div className="mc-holo-3d-card bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+                  <div className="mc-holo-panel mc-holo-3d-card rounded-3xl p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-slate-400">
-                          Perfil inspeccionado
+                        <span className="text-[11px] font-bold uppercase text-cyan-300">
+                          Perfil inspeccionado · Holo-ID
                         </span>
-                        <h3 className="text-lg font-extrabold text-[#123B5D] break-all">
+                        <h3 className="text-lg font-extrabold text-white break-all">
                           {activeBuyerFilter}
                         </h3>
                         {activeBuyerProfile?.full_name && (
-                          <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                          <p className="text-xs font-semibold text-cyan-100 mt-0.5">
                             Nombre: {activeBuyerProfile.full_name}
                           </p>
                         )}
-                        <p className="text-xs text-slate-500 mt-1">
+                        <p className="text-xs text-cyan-200/75 mt-1">
                           {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
                           direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
                           {buyerFilteredFavorites.length} favoritos
                         </p>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5 text-[11px] text-slate-600">
-                          <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-                            <span className="font-bold text-slate-400 uppercase block">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5 text-[11px]">
+                          <div className="bg-slate-950/75 px-3 py-2 rounded-xl border border-cyan-400/20">
+                            <span className="font-bold text-cyan-300/80 uppercase block">
                               Cuenta creada
                             </span>
-                            <span className="font-semibold text-slate-800">
+                            <span className="font-semibold text-white">
                               {activeBuyerProfile?.created_at
                                 ? new Date(activeBuyerProfile.created_at).toLocaleString('es-CO')
                                 : 'Sin registro'}
                             </span>
                           </div>
-                          <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-                            <span className="font-bold text-slate-400 uppercase block">
+                          <div className="bg-slate-950/75 px-3 py-2 rounded-xl border border-cyan-400/20">
+                            <span className="font-bold text-cyan-300/80 uppercase block">
                               Último inicio de sesión
                             </span>
-                            <span className="font-semibold text-slate-800">
+                            <span className="font-semibold text-white">
                               {activeBuyerProfile?.last_login_at
                                 ? new Date(activeBuyerProfile.last_login_at).toLocaleString('es-CO')
                                 : 'Sin registro'}
                             </span>
                           </div>
-                          <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-                            <span className="font-bold text-slate-400 uppercase block">
+                          <div className="bg-slate-950/75 px-3 py-2 rounded-xl border border-cyan-400/20">
+                            <span className="font-bold text-cyan-300/80 uppercase block">
                               Última conexión
                             </span>
-                            <span className="font-semibold text-slate-800">
+                            <span className="font-semibold text-white">
                               {activeBuyerProfile?.last_seen_at
                                 ? new Date(activeBuyerProfile.last_seen_at).toLocaleString('es-CO')
                                 : 'Sin registro'}
@@ -3346,7 +3524,7 @@ export default function AdminPage({
                           type="button"
                           disabled={generatingSupportLink}
                           onClick={handleGenerateSupportLink}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] disabled:opacity-50 text-white text-xs font-extrabold"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/45 disabled:opacity-50 text-white text-xs font-extrabold"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           {generatingSupportLink
@@ -3357,8 +3535,8 @@ export default function AdminPage({
                         <span
                           className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full border ${
                             isActiveBuyerBlocked
-                              ? 'bg-red-50 text-[#D94F4F] border-red-200'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? 'bg-rose-500/20 text-rose-200 border-rose-400/45'
+                              : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
                           }`}
                         >
                           {isActiveBuyerBlocked ? 'Cuenta bloqueada' : 'Cuenta activa'}
@@ -3367,26 +3545,26 @@ export default function AdminPage({
                     </div>
 
                     {lastSupportLink && (
-                      <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-slate-600 font-semibold">
+                      <div className="p-3 rounded-2xl bg-slate-950/80 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-cyan-100 font-semibold">
                           Enlace de un solo uso listo:
                         </span>
                         <button
                           type="button"
                           onClick={() => navigator.clipboard?.writeText(lastSupportLink)}
-                          className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-bold text-[#123B5D] hover:bg-slate-100"
+                          className="px-3 py-1 rounded-lg bg-[#F2C14E] font-extrabold text-slate-950"
                         >
                           Copiar enlace
                         </button>
                       </div>
                     )}
 
-                    <div className="p-4 rounded-2xl bg-sky-50/60 border border-sky-200 space-y-2.5">
+                    <div className="p-4 rounded-2xl bg-cyan-950/50 border border-cyan-400/30 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
-                          <Monitor className="w-4 h-4" /> Telemetría y dispositivo (español)
+                        <h4 className="font-extrabold text-xs uppercase text-cyan-200 flex items-center gap-1.5">
+                          <Monitor className="w-4 h-4 text-[#F2C14E]" /> Telemetría y dispositivo
                         </h4>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-cyan-200/70">
                           {activeBuyerProfile?.telemetry_updated_at
                             ? `Actualizado: ${new Date(
                                 activeBuyerProfile.telemetry_updated_at
@@ -3396,56 +3574,53 @@ export default function AdminPage({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                        <div className="bg-white px-3 py-2 rounded-xl border border-sky-100">
-                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        <div className="bg-slate-950/80 px-3 py-2 rounded-xl border border-cyan-400/20">
+                          <span className="text-[10px] font-bold uppercase text-cyan-300/80 block">
                             Dispositivo / Navegador
                           </span>
-                          <span className="font-bold text-slate-800">
+                          <span className="font-bold text-white">
                             {activeBuyerProfile?.last_device_summary || 'No registrado'}
                           </span>
                         </div>
-
-                        <div className="bg-white px-3 py-2 rounded-xl border border-sky-100">
-                          <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+                        <div className="bg-slate-950/80 px-3 py-2 rounded-xl border border-cyan-400/20">
+                          <span className="text-[10px] font-bold uppercase text-cyan-300/80 flex items-center gap-1">
                             <Globe className="w-3 h-3" /> Ubicación aproximada
                           </span>
-                          <span className="font-bold text-slate-800">
+                          <span className="font-bold text-white">
                             {activeBuyerProfile?.last_country_city || 'No registrada'}
                           </span>
                         </div>
-
-                        <div className="bg-white px-3 py-2 rounded-xl border border-sky-100">
-                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        <div className="bg-slate-950/80 px-3 py-2 rounded-xl border border-cyan-400/20">
+                          <span className="text-[10px] font-bold uppercase text-cyan-300/80 block">
                             IP de red
                           </span>
-                          <span className="font-mono font-bold text-slate-800">
+                          <span className="font-mono font-bold text-[#F2C14E]">
                             {activeBuyerProfile?.last_ip || 'No registrada'}
                           </span>
                         </div>
                       </div>
 
                       {activeBuyerProfile?.last_user_agent && (
-                        <p className="text-[11px] text-slate-600 bg-white/80 px-3 py-1.5 rounded-xl border border-sky-100 break-all">
+                        <p className="text-[11px] text-cyan-100/80 bg-slate-950/75 px-3 py-1.5 rounded-xl border border-cyan-400/20 break-all">
                           <strong>User-Agent:</strong> {activeBuyerProfile.last_user_agent}
                         </p>
                       )}
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-3">
-                      <h4 className="font-extrabold text-xs uppercase text-[#123B5D] flex items-center gap-1.5">
-                        <Ban className="w-4 h-4 text-[#D94F4F]" /> Bloqueo por infracción (motivo y
-                        fecha)
+                    <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-400/35 space-y-3">
+                      <h4 className="font-extrabold text-xs uppercase text-rose-200 flex items-center gap-1.5">
+                        <Ban className="w-4 h-4" /> Bloqueo por infracción (motivo y fecha)
                       </h4>
 
                       {isActiveBuyerBlocked && (
-                        <div className="bg-white p-3 rounded-xl border border-red-200 text-xs space-y-1">
-                          <p className="font-extrabold text-[#D94F4F]">
+                        <div className="bg-slate-950/85 p-3 rounded-xl border border-rose-400/40 text-xs space-y-1">
+                          <p className="font-extrabold text-rose-300">
                             Bloqueado desde:{' '}
                             {activeBlockedAt
                               ? new Date(activeBlockedAt).toLocaleString('es-CO')
                               : 'Fecha registrada'}
                           </p>
-                          <p className="text-slate-700">
+                          <p className="text-cyan-100">
                             <strong>Motivo:</strong>{' '}
                             {activeBlockedReason || 'Infracción registrada'}
                           </p>
@@ -3458,14 +3633,14 @@ export default function AdminPage({
                           placeholder="Motivo de infracción o fraude (obligatorio para bloquear)..."
                           value={blockReasonInput}
                           onChange={(e) => setBlockReasonInput(e.target.value)}
-                          className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                          className="flex-1 rounded-xl border border-rose-400/35 px-3 py-2 text-xs bg-slate-950/85 text-white"
                         />
                         {!isActiveBuyerBlocked ? (
                           <button
                             type="button"
                             disabled={savingUserBlock}
                             onClick={() => handleToggleUserBlock(true)}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#D94F4F] hover:bg-red-700 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
                           >
                             <Ban className="w-3.5 h-3.5" />
                             {savingUserBlock ? 'Bloqueando...' : 'Bloquear usuario'}
@@ -3475,7 +3650,7 @@ export default function AdminPage({
                             type="button"
                             disabled={savingUserBlock}
                             onClick={() => handleToggleUserBlock(false)}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold shrink-0"
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold shrink-0"
                           >
                             <Unlock className="w-3.5 h-3.5" />
                             {savingUserBlock ? 'Desbloqueando...' : 'Desbloquear usuario'}
@@ -3484,9 +3659,9 @@ export default function AdminPage({
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-slate-100">
-                      <h4 className="font-extrabold text-xs uppercase text-slate-600 mb-2 flex items-center gap-1.5">
-                        <KeyRound className="w-4 h-4 text-[#123B5D]" /> Clave de acceso del cliente
+                    <div className="pt-3 border-t border-cyan-400/20">
+                      <h4 className="font-extrabold text-xs uppercase text-cyan-200 mb-2 flex items-center gap-1.5">
+                        <KeyRound className="w-4 h-4 text-[#F2C14E]" /> Clave de acceso del cliente
                       </h4>
                       <ClientPasswordCell
                         passwordValue={activeBuyerProfile?.client_access_key}
@@ -3496,65 +3671,71 @@ export default function AdminPage({
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
-                    <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-[#123B5D]" /> Direcciones guardadas
+                  <div className="mc-holo-panel rounded-3xl p-5 space-y-3">
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-[#F2C14E]" /> Direcciones guardadas
                     </h4>
                     {buyerFilteredAddresses.length === 0 ? (
-                      <p className="text-xs text-slate-500">Sin direcciones guardadas.</p>
+                      <p className="text-xs text-cyan-200/70">Sin direcciones guardadas.</p>
                     ) : (
                       buyerFilteredAddresses.map((a) => (
-                        <div key={a.id} className="bg-slate-50 p-3 rounded-2xl text-xs">
-                          <p className="font-bold text-slate-900">
+                        <div
+                          key={a.id}
+                          className="bg-slate-950/75 border border-cyan-400/20 p-3 rounded-2xl text-xs"
+                        >
+                          <p className="font-bold text-white">
                             {a.label} {a.is_default ? '(Predeterminada)' : ''} — {a.address_line}
                           </p>
                           {a.city_department && (
-                            <p className="text-slate-600">{a.city_department}</p>
+                            <p className="text-cyan-200/80">{a.city_department}</p>
                           )}
-                          {a.phone && <p className="text-slate-500">Tel: {a.phone}</p>}
+                          {a.phone && <p className="text-cyan-200/65">Tel: {a.phone}</p>}
                         </div>
                       ))
                     )}
                   </div>
 
-                  <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
-                    <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                      <CreditCard className="w-4 h-4 text-[#123B5D]" /> Preferencias de pago
+                  <div className="mc-holo-panel rounded-3xl p-5 space-y-3">
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <CreditCard className="w-4 h-4 text-[#F2C14E]" /> Preferencias de pago
                     </h4>
                     {buyerFilteredPayments.length === 0 ? (
-                      <p className="text-xs text-slate-500">Sin preferencias de pago guardadas.</p>
+                      <p className="text-xs text-cyan-200/70">Sin preferencias de pago guardadas.</p>
                     ) : (
                       buyerFilteredPayments.map((pm) => (
-                        <div key={pm.id} className="bg-slate-50 p-3 rounded-2xl text-xs">
-                          <p className="font-bold text-slate-900">
+                        <div
+                          key={pm.id}
+                          className="bg-slate-950/75 border border-cyan-400/20 p-3 rounded-2xl text-xs"
+                        >
+                          <p className="font-bold text-white">
                             {pm.method_type} · {pm.alias}
                           </p>
                           {pm.reference_hint && (
-                            <p className="text-slate-600">{pm.reference_hint}</p>
+                            <p className="text-cyan-200/80">{pm.reference_hint}</p>
                           )}
                         </div>
                       ))
                     )}
                   </div>
 
-                  <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
-                    <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                      <Heart className="w-4 h-4 text-[#D94F4F]" /> Favoritos guardados
+                  <div className="mc-holo-panel rounded-3xl p-5 space-y-3">
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <Heart className="w-4 h-4 text-rose-400" /> Favoritos guardados
                     </h4>
                     {buyerFilteredFavorites.length === 0 ? (
-                      <p className="text-xs text-slate-500">Sin productos favoritos.</p>
+                      <p className="text-xs text-cyan-200/70">Sin productos favoritos.</p>
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {buyerFilteredFavorites.map((f) => (
                           <span
                             key={f.id}
-                            className="inline-flex items-center gap-2 text-xs font-bold bg-red-50 text-slate-800 border border-red-200 px-3 py-1.5 rounded-xl"
+                            className="inline-flex items-center gap-2 text-xs font-bold bg-rose-500/15 text-white border border-rose-400/35 px-3 py-1.5 rounded-xl"
                           >
                             {f.product?.images?.[0] && (
                               <button
                                 type="button"
                                 onClick={() => setLightboxUrl(f.product.images[0])}
-                                className="w-6 h-6 rounded-md overflow-hidden border border-red-200 shrink-0"
+                                className="w-6 h-6 rounded-md overflow-hidden border border-rose-300/40 shrink-0"
                               >
                                 <img
                                   src={f.product.images[0]}
@@ -3570,17 +3751,17 @@ export default function AdminPage({
                     )}
                   </div>
 
-                  <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
-                    <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                      <Package className="w-4 h-4 text-[#123B5D]" /> Historial de pedidos
+                  <div className="mc-holo-panel rounded-3xl p-5 space-y-3">
+                    <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <Package className="w-4 h-4 text-[#F2C14E]" /> Historial de pedidos
                     </h4>
                     {buyerFilteredOrders.length === 0 ? (
-                      <p className="text-xs text-slate-500">Sin pedidos registrados.</p>
+                      <p className="text-xs text-cyan-200/70">Sin pedidos registrados.</p>
                     ) : (
                       buyerFilteredOrders.map((o) => (
                         <div
                           key={o.id}
-                          className="bg-slate-50 p-3.5 rounded-2xl text-xs flex flex-wrap items-center gap-3"
+                          className="bg-slate-950/75 border border-cyan-400/20 p-3.5 rounded-2xl text-xs flex flex-wrap items-center gap-3"
                         >
                           <OrderProductThumb
                             ord={o}
@@ -3589,14 +3770,14 @@ export default function AdminPage({
                             size="sm"
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="font-extrabold text-slate-900">
+                            <p className="font-extrabold text-white">
                               {o.order_code} · {o.product_name} ({formatCOP(o.product_price)})
                             </p>
-                            <p className="text-slate-600">
+                            <p className="text-cyan-200/80">
                               Estado: <strong>{o.status}</strong> · Entrega: {o.delivery_address}
                             </p>
                             {o.return_status && (
-                              <p className="text-amber-800 font-semibold mt-0.5">
+                              <p className="text-amber-300 font-semibold mt-0.5">
                                 Devolución/Reembolso: {o.return_status}
                               </p>
                             )}
@@ -3616,7 +3797,7 @@ export default function AdminPage({
             <div className="lg:col-span-7 space-y-6">
               <form
                 onSubmit={handleSaveProduct}
-                className="mc-holo-3d-card bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
+                className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
               >
                 <div className="flex items-center justify-between border-b pb-3">
                   <h2 className="text-lg font-extrabold text-[#123B5D]">
@@ -3696,7 +3877,6 @@ export default function AdminPage({
                     <input
                       type="number"
                       min="0"
-                      placeholder="Ej: 120000 (solo si está en oferta)"
                       value={productForm.compare_at_price}
                       onChange={(e) =>
                         setProductForm({ ...productForm, compare_at_price: e.target.value })
@@ -3787,7 +3967,6 @@ export default function AdminPage({
                           className="w-full h-9 rounded-lg border border-slate-300 bg-white cursor-pointer"
                         />
                       </div>
-
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Color de texto
@@ -3801,7 +3980,6 @@ export default function AdminPage({
                           className="w-full h-9 rounded-lg border border-slate-300 bg-white cursor-pointer"
                         />
                       </div>
-
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Brillo de etiqueta
@@ -3896,7 +4074,6 @@ export default function AdminPage({
                       />
                       Disponible para compra
                     </label>
-
                     <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
@@ -3912,7 +4089,7 @@ export default function AdminPage({
                   <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="block text-xs font-extrabold text-slate-800">
-                        Imágenes del producto * (elige subir archivo o URL directa)
+                        Imágenes del producto *
                       </label>
                       <div className="flex rounded-xl bg-white border border-slate-300 p-0.5 text-xs font-bold">
                         <button
@@ -3924,10 +4101,10 @@ export default function AdminPage({
                               imageUrlsText: '',
                             }))
                           }
-                          className={`px-3 py-1 rounded-lg transition ${
+                          className={`px-3 py-1 rounded-lg ${
                             productForm.imageMode === 'upload'
                               ? 'bg-[#123B5D] text-white'
-                              : 'text-slate-600 hover:bg-slate-100'
+                              : 'text-slate-600'
                           }`}
                         >
                           Subir archivo
@@ -3941,10 +4118,10 @@ export default function AdminPage({
                               images: [],
                             }))
                           }
-                          className={`px-3 py-1 rounded-lg transition ${
+                          className={`px-3 py-1 rounded-lg ${
                             productForm.imageMode === 'url'
                               ? 'bg-[#123B5D] text-white'
-                              : 'text-slate-600 hover:bg-slate-100'
+                              : 'text-slate-600'
                           }`}
                         >
                           URL directa
@@ -3971,20 +4148,12 @@ export default function AdminPage({
                             : 'border-slate-300 bg-white'
                         }`}
                       >
-                        <Upload
-                          className={`w-6 h-6 mx-auto ${
-                            isDraggingImages ? 'text-sky-600' : 'text-[#123B5D]'
-                          }`}
-                        />
+                        <Upload className="w-6 h-6 mx-auto text-[#123B5D]" />
                         <p className="text-xs font-bold text-slate-800">
-                          {isDraggingImages
-                            ? 'Suelta tus imágenes aquí para adjuntarlas'
-                            : 'Arrastra y suelta tus fotos aquí o selecciona desde tu dispositivo'}
+                          Arrastra tus fotos aquí o selecciona desde tu dispositivo
                         </p>
-                        <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#0C2942]">
-                          <span>
-                            {uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}
-                          </span>
+                        <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
+                          <span>{uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}</span>
                           <input
                             type="file"
                             multiple
@@ -3993,7 +4162,6 @@ export default function AdminPage({
                             className="hidden"
                           />
                         </label>
-
                         {productForm.images.length > 0 && (
                           <div className="flex flex-wrap justify-center gap-2 pt-2">
                             {productForm.images.map((url, i) => (
@@ -4006,7 +4174,6 @@ export default function AdminPage({
                                   <button
                                     type="button"
                                     onClick={() => handleMoveProductImage(i, -1)}
-                                    className="p-0.5"
                                   >
                                     <ChevronUp className="w-3 h-3 -rotate-90" />
                                   </button>
@@ -4018,14 +4185,13 @@ export default function AdminPage({
                                         images: productForm.images.filter((_, idx) => idx !== i),
                                       })
                                     }
-                                    className="p-0.5 text-rose-300"
+                                    className="text-rose-300"
                                   >
                                     <X className="w-3 h-3" />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleMoveProductImage(i, 1)}
-                                    className="p-0.5"
                                   >
                                     <ChevronDown className="w-3 h-3 -rotate-90" />
                                   </button>
@@ -4036,51 +4202,25 @@ export default function AdminPage({
                         )}
                       </div>
                     ) : (
-                      <div className="space-y-2">
-                        <textarea
-                          rows="3"
-                          placeholder="Pega uno o varios enlaces directos de imagen (uno por línea, ej: https://.../foto.jpg)"
-                          value={productForm.imageUrlsText}
-                          onChange={(e) =>
-                            setProductForm({ ...productForm, imageUrlsText: e.target.value })
-                          }
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                        />
-                        {previewUrlList.length > 0 && (
-                          <div className="flex flex-wrap gap-2">
-                            {previewUrlList.map((url, idx) => (
-                              <img
-                                key={idx}
-                                src={url}
-                                alt=""
-                                className="w-14 h-14 rounded-lg object-cover border bg-slate-100"
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      <textarea
+                        rows="3"
+                        placeholder="Pega enlaces directos de imagen (uno por línea)"
+                        value={productForm.imageUrlsText}
+                        onChange={(e) =>
+                          setProductForm({ ...productForm, imageUrlsText: e.target.value })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                      />
                     )}
                   </div>
 
                   <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-                        <Video className="w-4 h-4 text-[#123B5D]" />
-                        Video del producto (opcional — máximo 1 video, recomendado hasta 30 s)
-                      </label>
-                      {productForm.video_url && (
-                        <button
-                          type="button"
-                          onClick={() => setProductForm({ ...productForm, video_url: '' })}
-                          className="text-xs font-bold text-[#D94F4F] hover:underline"
-                        >
-                          Quitar video
-                        </button>
-                      )}
-                    </div>
+                    <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                      <Video className="w-4 h-4 text-[#123B5D]" /> Video del producto (opcional)
+                    </label>
                     <input
                       type="url"
-                      placeholder="Enlace directo (.mp4 / .webm) o enlace de YouTube"
+                      placeholder="Enlace directo (.mp4 / .webm) o YouTube"
                       value={productForm.video_url}
                       onChange={(e) =>
                         setProductForm({ ...productForm, video_url: e.target.value })
@@ -4090,50 +4230,45 @@ export default function AdminPage({
                   </div>
 
                   <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
-                          <Layers className="w-4 h-4" />
-                          Casillas personalizadas de este producto (opcionales)
-                        </label>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                        <Layers className="w-4 h-4" /> Casillas personalizadas
+                      </label>
                       <button
                         type="button"
                         onClick={handleAddCustomSpecRow}
-                        className="inline-flex items-center gap-1 bg-[#123B5D] text-white text-xs font-bold px-3 py-1.5 rounded-xl hover:bg-[#0C2942]"
+                        className="inline-flex items-center gap-1 bg-[#123B5D] text-white text-xs font-bold px-3 py-1.5 rounded-xl"
                       >
                         <Plus className="w-3.5 h-3.5" /> Agregar casilla
                       </button>
                     </div>
-
                     {productForm.customSpecs.map((row, index) => (
                       <div
                         key={index}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-slate-200"
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border"
                       >
                         <input
                           type="text"
-                          placeholder="Nombre (ej: Voltaje, Material)"
+                          placeholder="Nombre"
                           value={row.label}
                           onChange={(e) =>
                             handleUpdateCustomSpecRow(index, 'label', e.target.value)
                           }
-                          className="sm:col-span-5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-5 rounded-lg border px-2.5 py-1.5 text-xs"
                         />
                         <input
                           type="text"
-                          placeholder="Valor (ej: 110 V, Aluminio)"
+                          placeholder="Valor"
                           value={row.value}
                           onChange={(e) =>
                             handleUpdateCustomSpecRow(index, 'value', e.target.value)
                           }
-                          className="sm:col-span-6 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-6 rounded-lg border px-2.5 py-1.5 text-xs"
                         />
                         <button
                           type="button"
                           onClick={() => handleRemoveCustomSpecRow(index)}
-                          title="Quitar casilla"
-                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-red-50 text-[#D94F4F]"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -4142,88 +4277,55 @@ export default function AdminPage({
                   </div>
 
                   <div className="sm:col-span-2 space-y-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Modelos / colores (opcional, separados por coma)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ej: Negro, Verde, Azul"
-                        value={productForm.variantsText}
-                        onChange={(e) =>
-                          setProductForm({ ...productForm, variantsText: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                      />
-                    </div>
-
+                    <input
+                      type="text"
+                      placeholder="Modelos / colores (separados por coma)"
+                      value={productForm.variantsText}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, variantsText: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
                     {activeVariantLabels.length > 0 && activeFormImages.length > 0 && (
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                        <p className="text-xs font-extrabold text-[#123B5D]">
-                          Foto por modelo (opcional)
-                        </p>
-                        <div className="space-y-2">
-                          {activeVariantLabels.map((vLabel) => (
-                            <div
-                              key={vLabel}
-                              className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border border-slate-200"
+                      <div className="p-3.5 rounded-2xl bg-slate-50 border space-y-2">
+                        <p className="text-xs font-extrabold text-[#123B5D]">Foto por modelo</p>
+                        {activeVariantLabels.map((vLabel) => (
+                          <div
+                            key={vLabel}
+                            className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border"
+                          >
+                            <span className="text-xs font-bold">{vLabel}</span>
+                            <select
+                              value={productForm.modelImages?.[vLabel] || ''}
+                              onChange={(e) => handleSetModelImage(vLabel, e.target.value)}
+                              className="rounded-lg border px-2.5 py-1 text-xs bg-white"
                             >
-                              <span className="text-xs font-bold text-slate-800">{vLabel}</span>
-                              <select
-                                value={productForm.modelImages?.[vLabel] || ''}
-                                onChange={(e) => handleSetModelImage(vLabel, e.target.value)}
-                                className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white"
-                              >
-                                <option value="">Sin foto vinculada</option>
-                                {activeFormImages.map((imgUrl, idx) => (
-                                  <option key={idx} value={imgUrl}>
-                                    Foto #{idx + 1}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ))}
-                        </div>
+                              <option value="">Sin foto vinculada</option>
+                              {activeFormImages.map((imgUrl, idx) => (
+                                <option key={idx} value={imgUrl}>
+                                  Foto #{idx + 1}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
                       </div>
                     )}
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Submodelos o tallas (opcional, separados por coma)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ej: S, M, L, XL"
-                        value={productForm.submodelsText}
-                        onChange={(e) =>
-                          setProductForm({ ...productForm, submodelsText: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      placeholder="Submodelos o tallas (separados por coma)"
+                      value={productForm.submodelsText}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, submodelsText: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
-                        <BookOpen className="w-4 h-4" />
-                        Mis guías guardadas
-                      </span>
-                      {guideDraftId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGuideDraftId(null);
-                            setGuideDraftTitle('');
-                            setGuideDraftContent('');
-                          }}
-                          className="text-xs font-bold text-slate-600 hover:underline"
-                        >
-                          Cancelar edición de guía
-                        </button>
-                      )}
-                    </div>
-
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border space-y-3">
+                    <span className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                      <BookOpen className="w-4 h-4" /> Mis guías guardadas
+                    </span>
                     <div className="flex flex-wrap gap-2">
                       {guidesLibrary.map((guide) => {
                         const isChecked = (productForm.selectedGuides || []).some(
@@ -4235,7 +4337,7 @@ export default function AdminPage({
                         return (
                           <div
                             key={guide.id}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
                               isChecked
                                 ? 'bg-[#123B5D] text-white border-[#123B5D]'
                                 : 'bg-white text-slate-700 border-slate-300'
@@ -4252,14 +4354,13 @@ export default function AdminPage({
                             <button
                               type="button"
                               onClick={() => handleEditGuideInLibrary(guide)}
-                              className="p-0.5 rounded"
                             >
                               <Edit3 className="w-3 h-3" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteGuideFromLibrary(guide.id)}
-                              className="p-0.5 rounded text-[#D94F4F]"
+                              className="text-[#D94F4F]"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -4267,26 +4368,25 @@ export default function AdminPage({
                         );
                       })}
                     </div>
-
-                    <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2.5">
+                    <div className="p-3 rounded-2xl bg-white border space-y-2">
                       <input
                         type="text"
                         placeholder="Nombre de la guía"
                         value={guideDraftTitle}
                         onChange={(e) => setGuideDraftTitle(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                        className="w-full rounded-xl border px-3 py-2 text-xs"
                       />
                       <textarea
-                        rows="3"
+                        rows="2"
                         placeholder="Información de la guía..."
                         value={guideDraftContent}
                         onChange={(e) => setGuideDraftContent(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                        className="w-full rounded-xl border px-3 py-2 text-xs"
                       />
                       <button
                         type="button"
                         onClick={handleSaveGuideToLibrary}
-                        className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-xl"
+                        className="inline-flex items-center gap-1.5 bg-emerald-600 text-white font-bold text-xs px-4 py-2 rounded-xl"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         {guideDraftId ? 'Guardar cambios de la guía' : 'Guardar guía'}
@@ -4294,55 +4394,40 @@ export default function AdminPage({
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Marca</label>
-                    <input
-                      type="text"
-                      value={productForm.brand}
-                      onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Medidas</label>
-                    <input
-                      type="text"
-                      value={productForm.dimensions}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, dimensions: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Especificaciones técnicas
-                    </label>
-                    <textarea
-                      rows="2"
-                      value={productForm.specifications}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, specifications: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Descripción general
-                    </label>
-                    <textarea
-                      rows="3"
-                      value={productForm.description}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, description: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    placeholder="Marca"
+                    value={productForm.brand}
+                    onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Medidas"
+                    value={productForm.dimensions}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, dimensions: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <textarea
+                    rows="2"
+                    placeholder="Especificaciones técnicas"
+                    value={productForm.specifications}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, specifications: e.target.value })
+                    }
+                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <textarea
+                    rows="3"
+                    placeholder="Descripción general"
+                    value={productForm.description}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, description: e.target.value })
+                    }
+                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
                 </div>
 
                 <button
@@ -4365,13 +4450,13 @@ export default function AdminPage({
             </div>
 
             <div className="lg:col-span-5 space-y-3">
-              <h2 className="text-lg font-extrabold text-slate-900">
+              <h2 className="text-lg font-extrabold text-white">
                 Catálogo actual ({products.length})
               </h2>
               {products.map((p) => (
                 <div
                   key={p.id}
-                  className="mc-holo-3d-card bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3 shadow-sm"
+                  className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <button
@@ -4379,50 +4464,46 @@ export default function AdminPage({
                       onClick={() =>
                         setLightboxUrl(
                           p.images?.[0] ||
-                            'https://placehold.co/100x100/e2e8f0/123B5D?text=MC'
+                            'https://placehold.co/100x100/071929/F2C14E?text=MC'
                         )
                       }
-                      className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-100 border border-sky-200"
+                      className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-950 border border-cyan-300/40"
                     >
                       <img
                         src={
                           p.images?.[0] ||
-                          'https://placehold.co/100x100/e2e8f0/123B5D?text=MC'
+                          'https://placehold.co/100x100/071929/F2C14E?text=MC'
                         }
                         alt=""
                         className="w-full h-full object-cover"
                       />
                     </button>
                     <div className="min-w-0">
-                      <p className="font-bold text-sm text-slate-900 truncate">{p.title}</p>
-                      <p className="text-xs font-extrabold text-[#123B5D]">
+                      <p className="font-bold text-sm text-white truncate">{p.title}</p>
+                      <p className="text-xs font-extrabold text-[#F2C14E]">
                         {formatCOP(p.price)} · {p.shipping_type}
                       </p>
-                      <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                      <p className="text-[11px] text-cyan-200/75 flex items-center gap-1 truncate">
                         <Store className="w-3 h-3" /> {p.seller_name} · Stock: {p.stock_quantity}
                       </p>
                     </div>
                   </div>
-
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       onClick={() => handleDuplicateAsOtherSeller(p)}
-                      title="Duplicar con otro vendedor"
-                      className="p-2 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100"
+                      className="p-2 rounded-lg bg-amber-400/20 text-amber-200"
                     >
                       <Copy className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleEditProduct(p)}
-                      title="Editar"
-                      className="p-2 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      className="p-2 rounded-lg bg-white/10 text-white"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleDeleteProduct(p.id)}
-                      title="Eliminar"
-                      className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                      className="p-2 rounded-lg bg-rose-500/20 text-rose-200"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -4439,17 +4520,17 @@ export default function AdminPage({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <form
               onSubmit={handleSaveReview}
-              className="mc-holo-3d-card bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
+              className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4 h-fit"
             >
-              <div className="flex items-center justify-between gap-2 border-b pb-3">
-                <h2 className="text-lg font-extrabold text-[#123B5D]">
+              <div className="flex items-center justify-between gap-2 border-b border-cyan-400/20 pb-3">
+                <h2 className="text-lg font-extrabold text-white">
                   {editingReviewId ? 'Editar reseña existente' : 'Agregar y moderar reseñas'}
                 </h2>
                 {editingReviewId && (
                   <button
                     type="button"
                     onClick={resetReviewForm}
-                    className="text-xs text-[#D94F4F] font-bold hover:underline"
+                    className="text-xs text-rose-300 font-bold hover:underline"
                   >
                     Cancelar edición
                   </button>
@@ -4466,24 +4547,22 @@ export default function AdminPage({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-cyan-100 mb-1">
                     Comprador *
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Ej: Paulita, Carlos..."
                     value={reviewAuthor}
                     onChange={(e) => setReviewAuthor(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   />
                 </div>
-
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Calificación visual
+                  <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    Calificación
                   </label>
-                  <div className="flex items-center gap-1 rounded-xl border border-slate-300 px-2.5 py-2 bg-slate-50">
+                  <div className="flex items-center gap-1 rounded-xl border border-cyan-400/30 px-2.5 py-2 bg-slate-950/85">
                     {[1, 2, 3, 4, 5].map((starVal) => (
                       <button
                         key={starVal}
@@ -4492,27 +4571,24 @@ export default function AdminPage({
                           setReviewRating(starVal);
                           playSoftSound('tap');
                         }}
-                        className="p-0.5 transition hover:scale-110"
-                        title={`${starVal} estrellas`}
                       >
                         <Star
                           className={`w-4 h-4 ${
                             starVal <= Number(reviewRating)
-                              ? 'fill-[#F2C14E] text-[#D99B16]'
-                              : 'text-slate-300'
+                              ? 'fill-[#F2C14E] text-[#F2C14E]'
+                              : 'text-slate-600'
                           }`}
                         />
                       </button>
                     ))}
                   </div>
                 </div>
-
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Etiqueta</label>
+                  <label className="block text-xs font-bold text-cyan-100 mb-1">Etiqueta</label>
                   <select
                     value={reviewBadge}
                     onChange={(e) => setReviewBadge(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                    className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   >
                     <option value="Compra verificada">Compra verificada</option>
                     <option value="Compra verificada · Devolución">
@@ -4522,30 +4598,25 @@ export default function AdminPage({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Fecha</label>
-                <input
-                  type="date"
-                  value={reviewDate}
-                  onChange={(e) => setReviewDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
+              <input
+                type="date"
+                value={reviewDate}
+                onChange={(e) => setReviewDate(e.target.value)}
+                className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+              />
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Comentario *</label>
-                <textarea
-                  rows="3"
-                  required
-                  value={reviewComment}
-                  onChange={(e) => setReviewComment(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
+              <textarea
+                rows="3"
+                required
+                placeholder="Comentario *"
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+              />
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-[#123B5D] cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-300/35 text-xs font-bold text-white cursor-pointer">
                     <Camera className="w-3.5 h-3.5" />
                     <span>{uploadingReviewFiles ? 'Subiendo...' : 'Fotos'}</span>
                     <input
@@ -4556,8 +4627,7 @@ export default function AdminPage({
                       className="hidden"
                     />
                   </label>
-
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-xs font-bold text-slate-700 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-cyan-300/25 text-xs font-bold text-cyan-100 cursor-pointer">
                     <Paperclip className="w-3.5 h-3.5" />
                     <span>Otros archivos</span>
                     <input
@@ -4568,51 +4638,28 @@ export default function AdminPage({
                     />
                   </label>
                 </div>
-
                 <div className="flex gap-2">
                   <input
                     type="url"
-                    placeholder="Agregar enlace de referencia (opcional)"
+                    placeholder="Enlace de referencia (opcional)"
                     value={reviewExtraLink}
                     onChange={(e) => setReviewExtraLink(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
+                    className="flex-1 rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-1.5 text-xs text-white"
                   />
                   <button
                     type="button"
                     onClick={handleAddAdminReviewLink}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-xs font-bold text-slate-800"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 text-xs font-bold text-white"
                   >
                     <Link2 className="w-3.5 h-3.5" /> Añadir
                   </button>
                 </div>
-
-                {reviewAttachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {reviewAttachments.map((att, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white border border-slate-200 px-2.5 py-1 rounded-lg"
-                      >
-                        <span className="truncate max-w-[160px]">{att.name}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReviewAttachments((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="text-[#D94F4F] font-bold"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
               </div>
 
               <button
                 type="submit"
                 disabled={savingReview}
-                className="w-full py-3 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] disabled:opacity-50 text-white font-extrabold text-sm"
+                className="w-full py-3 rounded-xl bg-[#F2C14E] hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-extrabold text-sm"
               >
                 {savingReview
                   ? 'Guardando reseña...'
@@ -4623,7 +4670,7 @@ export default function AdminPage({
             </form>
 
             <div className="space-y-3">
-              <div className="flex items-center gap-3 bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
+              <div className="mc-holo-panel flex items-center gap-3 rounded-2xl p-3">
                 <OrderProductThumb
                   ord={{
                     product_id: activeReviewProduct?.id,
@@ -4634,7 +4681,7 @@ export default function AdminPage({
                   onPreview={setLightboxUrl}
                   size="sm"
                 />
-                <h2 className="text-lg font-extrabold text-slate-900">
+                <h2 className="text-lg font-extrabold text-white">
                   Reseñas de {activeReviewProduct?.title || 'producto'} ({productReviewsList.length})
                 </h2>
               </div>
@@ -4645,24 +4692,22 @@ export default function AdminPage({
                 return (
                   <div
                     key={r.id}
-                    className={`mc-holo-3d-card bg-white rounded-2xl border p-4 flex items-start justify-between gap-3 transition ${
-                      isBeingEdited
-                        ? 'border-[#123B5D] ring-2 ring-[#123B5D]/20'
-                        : 'border-slate-200'
+                    className={`mc-holo-panel mc-holo-3d-card rounded-2xl p-4 flex items-start justify-between gap-3 ${
+                      isBeingEdited ? 'ring-2 ring-[#F2C14E]' : ''
                     }`}
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-bold text-sm text-slate-900">
+                        <p className="font-bold text-sm text-white">
                           {r.author_name} · {r.rating} ★ ({r.review_date})
                         </p>
                         {r.badge_label && (
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
                             {r.badge_label}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-600">{r.comment}</p>
+                      <p className="text-xs text-cyan-100/85">{r.comment}</p>
                       {atts.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           {atts.map((att, idx) =>
@@ -4671,7 +4716,7 @@ export default function AdminPage({
                                 key={idx}
                                 type="button"
                                 onClick={() => setLightboxUrl(att.url)}
-                                className="w-12 h-12 rounded-lg overflow-hidden border bg-slate-50"
+                                className="w-12 h-12 rounded-lg overflow-hidden border border-cyan-300/40 bg-slate-950"
                               >
                                 <img
                                   src={att.url}
@@ -4685,7 +4730,7 @@ export default function AdminPage({
                                 href={att.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#123B5D] bg-slate-100 px-2 py-1 rounded-lg"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-200 bg-white/10 px-2 py-1 rounded-lg"
                               >
                                 {att.type === 'link' ? (
                                   <ExternalLink className="w-3 h-3" />
@@ -4703,16 +4748,14 @@ export default function AdminPage({
                       <button
                         type="button"
                         onClick={() => handleStartEditReview(r)}
-                        title="Editar reseña"
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        className="p-1.5 rounded-lg bg-white/10 text-white"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteReview(r.id)}
-                        title="Eliminar reseña"
-                        className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[#D94F4F]"
+                        className="p-1.5 rounded-lg bg-rose-500/20 text-rose-200"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -4726,8 +4769,8 @@ export default function AdminPage({
 
         {activeTab === 'mailbox' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-extrabold text-slate-900">
+            <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-extrabold text-white">
                 Buzón de sugerencias y avisos ({filteredMailboxItems.length}/{mailboxItems.length})
               </h2>
               <div className="flex flex-wrap items-center gap-2">
@@ -4736,12 +4779,12 @@ export default function AdminPage({
                   value={mailboxSearch}
                   onChange={(e) => setMailboxSearch(e.target.value)}
                   placeholder="Buscar por asunto, correo, tipo o mensaje..."
-                  className="w-60 rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white"
+                  className="w-60 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-1.5 text-xs text-white"
                 />
                 <button
                   type="button"
                   onClick={fetchMailbox}
-                  className="text-xs font-bold bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
+                  className="text-xs font-bold bg-cyan-500/20 border border-cyan-300/40 text-white px-3 py-1.5 rounded-xl"
                 >
                   Actualizar buzón
                 </button>
@@ -4749,7 +4792,7 @@ export default function AdminPage({
             </div>
 
             {filteredMailboxItems.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+              <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-cyan-200/75">
                 {mailboxItems.length === 0
                   ? 'Aún no hay sugerencias ni avisos en el buzón.'
                   : 'No hay avisos que coincidan con la búsqueda.'}
@@ -4763,32 +4806,32 @@ export default function AdminPage({
                   return (
                     <div
                       key={m.id}
-                      className="mc-holo-3d-card bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3"
+                      className="mc-holo-panel mc-holo-3d-card rounded-2xl p-5 space-y-3"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-[#123B5D]">
+                            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200">
                               {m.kind || 'Sugerencia'}
                             </span>
-                            <span className="text-xs font-bold text-slate-900">{senderLabel}</span>
+                            <span className="text-xs font-bold text-white">{senderLabel}</span>
                             {emailLabel && (
-                              <span className="text-xs text-slate-500">({emailLabel})</span>
+                              <span className="text-xs text-cyan-200/70">({emailLabel})</span>
                             )}
                             <span
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
                                 m.status === 'Resuelto'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-amber-50 text-amber-800'
+                                  ? 'bg-emerald-500/20 text-emerald-200'
+                                  : 'bg-amber-400/20 text-amber-200'
                               }`}
                             >
                               {m.status || 'Nuevo'}
                             </span>
                           </div>
-                          <p className="text-sm font-extrabold text-[#123B5D] pt-1">
+                          <p className="text-sm font-extrabold text-[#F2C14E] pt-1">
                             Asunto: {subjectText}
                           </p>
-                          <p className="text-sm text-slate-700">{m.message}</p>
+                          <p className="text-sm text-cyan-100">{m.message}</p>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -4800,15 +4843,14 @@ export default function AdminPage({
                                 m.status === 'Resuelto' ? 'Nuevo' : 'Resuelto'
                               )
                             }
-                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white"
                           >
                             {m.status === 'Resuelto' ? 'Marcar nuevo' : 'Marcar resuelto'}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteMailboxItem(m.id)}
-                            title="Eliminar mensaje"
-                            className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
+                            className="p-2 rounded-lg bg-rose-500/20 text-rose-200"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -4826,12 +4868,12 @@ export default function AdminPage({
                             }))
                           }
                           placeholder="Respuesta oficial para el comprador..."
-                          className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs bg-slate-50"
+                          className="flex-1 rounded-xl border border-cyan-400/30 px-3 py-2 text-xs bg-slate-950/85 text-white"
                         />
                         <button
                           type="button"
                           onClick={() => handleUpdateMailboxStatus(m.id, 'Resuelto')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#123B5D] text-white text-xs font-extrabold"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F2C14E] text-slate-950 text-xs font-extrabold"
                         >
                           <Reply className="w-3.5 h-3.5" /> Responder y resolver
                         </button>
@@ -4845,30 +4887,30 @@ export default function AdminPage({
         )}
 
         {activeTab === 'categories' && (
-          <div className="max-w-xl bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
-            <h2 className="text-lg font-extrabold text-[#123B5D]">Gestionar categorías</h2>
+          <div className="max-w-xl mc-holo-panel rounded-3xl p-6 space-y-5">
+            <h2 className="text-lg font-extrabold text-[#F2C14E]">Gestionar categorías</h2>
             <form onSubmit={handleCreateCategory} className="flex gap-2">
               <input
                 type="text"
-                placeholder="Nueva categoría (ej: Tecnología, Hogar, Juguetes...)"
+                placeholder="Nueva categoría..."
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="flex-1 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
               />
               <button
                 type="submit"
-                className="bg-[#123B5D] text-white font-bold px-4 py-2 rounded-xl text-sm inline-flex items-center gap-1"
+                className="bg-[#F2C14E] text-slate-950 font-extrabold px-4 py-2 rounded-xl text-sm inline-flex items-center gap-1"
               >
                 <Plus className="w-4 h-4" /> Crear
               </button>
             </form>
-            <div className="divide-y">
+            <div className="divide-y divide-cyan-400/15">
               {categories.map((c) => (
                 <div key={c.id} className="py-2.5 flex items-center justify-between text-sm">
-                  <span className="font-semibold text-slate-800">{c.name}</span>
+                  <span className="font-semibold text-white">{c.name}</span>
                   <button
                     onClick={() => handleDeleteCategory(c.id)}
-                    className="text-xs text-[#D94F4F] hover:underline"
+                    className="text-xs text-rose-300 hover:underline"
                   >
                     Eliminar
                   </button>
@@ -4880,16 +4922,16 @@ export default function AdminPage({
 
         {activeTab === 'settings' && (
           <div className="max-w-4xl space-y-6">
-            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-3">
-              <h2 className="text-lg font-extrabold text-[#123B5D] flex items-center gap-2">
+            <div className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-3">
+              <h2 className="text-lg font-extrabold text-[#F2C14E] flex items-center gap-2">
                 <Volume2 className="w-5 h-5" /> Sonidos interactivos suaves
               </h2>
-              <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-950/75 border border-cyan-400/25 cursor-pointer">
                 <div>
-                  <p className="text-sm font-bold text-slate-900">
+                  <p className="text-sm font-bold text-white">
                     Activar sonidos suaves en acciones clave
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-cyan-200/75">
                     Reproduce un tono discreto al guardar, publicar o editar en la tienda.
                   </p>
                 </div>
@@ -4902,20 +4944,25 @@ export default function AdminPage({
               </label>
             </div>
 
-            <SoundSettingsPanel initialSoundsMap={customSoundsMap} onSaved={safeRefresh} />
+            <div className="mc-holo-panel rounded-3xl p-4">
+              <SoundSettingsPanel initialSoundsMap={customSoundsMap} onSaved={safeRefresh} />
+            </div>
 
-            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+            <div className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-5">
               <div>
-                <h2 className="text-lg font-extrabold text-[#123B5D]">
+                <h2 className="text-lg font-extrabold text-[#F2C14E]">
                   Administradores y Doble Barrera
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-cyan-200/75 mt-0.5">
                   Cuenta líder fija: <strong>{LEAD_ADMIN_EMAIL}</strong>.
                 </p>
               </div>
 
-              <form onSubmit={handleUpdatePinAnd2FA} className="space-y-3 border-b pb-5">
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+              <form
+                onSubmit={handleUpdatePinAnd2FA}
+                className="space-y-3 border-b border-cyan-400/20 pb-5"
+              >
+                <label className="flex items-center gap-2 text-xs font-bold text-cyan-100 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={twoFactorEnabled}
@@ -4927,7 +4974,7 @@ export default function AdminPage({
 
                 <div className="flex flex-wrap items-end gap-2">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       PIN actual o nuevo (4 a 6 dígitos)
                     </label>
                     <input
@@ -4936,13 +4983,13 @@ export default function AdminPage({
                       value={newPinInput}
                       disabled={!isLeadAdmin}
                       onChange={(e) => setNewPinInput(e.target.value)}
-                      className="w-40 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-40 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={!isLeadAdmin}
-                    className="bg-[#123B5D] disabled:opacity-50 text-white font-extrabold px-4 py-2 rounded-xl text-xs"
+                    className="bg-[#F2C14E] disabled:opacity-50 text-slate-950 font-extrabold px-4 py-2 rounded-xl text-xs"
                   >
                     Guardar PIN / 2FA
                   </button>
@@ -4950,7 +4997,7 @@ export default function AdminPage({
               </form>
 
               <div className="space-y-3">
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 className="text-sm font-extrabold text-white">
                   Correos administradores adicionales
                 </h3>
                 <form onSubmit={handleAddExtraAdmin} className="flex gap-2">
@@ -4960,12 +5007,12 @@ export default function AdminPage({
                     value={newAdminEmail}
                     disabled={!isLeadAdmin}
                     onChange={(e) => setNewAdminEmail(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="flex-1 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   />
                   <button
                     type="submit"
                     disabled={!isLeadAdmin}
-                    className="bg-emerald-600 disabled:opacity-50 text-white font-extrabold px-4 py-2 rounded-xl text-xs"
+                    className="bg-emerald-500 disabled:opacity-50 text-slate-950 font-extrabold px-4 py-2 rounded-xl text-xs"
                   >
                     Agregar correo
                   </button>
@@ -4973,12 +5020,12 @@ export default function AdminPage({
 
                 {extraAdmins.map((em) => (
                   <div key={em} className="py-2 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-800">{em}</span>
+                    <span className="font-semibold text-cyan-100">{em}</span>
                     {isLeadAdmin && (
                       <button
                         type="button"
                         onClick={() => handleRemoveExtraAdmin(em)}
-                        className="text-[#D94F4F] font-bold hover:underline"
+                        className="text-rose-300 font-bold hover:underline"
                       >
                         Quitar
                       </button>
@@ -4990,9 +5037,9 @@ export default function AdminPage({
 
             <form
               onSubmit={handleSaveSettings}
-              className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4"
+              className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4"
             >
-              <h2 className="text-lg font-extrabold text-[#123B5D]">
+              <h2 className="text-lg font-extrabold text-[#F2C14E]">
                 Identidad y correo de contacto
               </h2>
               <input
@@ -5001,13 +5048,13 @@ export default function AdminPage({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, store_name: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
               />
               <input
                 type="text"
                 value={settingsForm.slogan}
                 onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
               />
               <input
                 type="text"
@@ -5015,7 +5062,7 @@ export default function AdminPage({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
               />
               <input
                 type="email"
@@ -5023,21 +5070,23 @@ export default function AdminPage({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, contact_email: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
               />
               <button
                 type="submit"
-                className="bg-[#123B5D] text-white font-extrabold px-6 py-2.5 rounded-xl text-sm"
+                className="bg-[#F2C14E] text-slate-950 font-extrabold px-6 py-2.5 rounded-xl text-sm"
               >
                 Guardar configuración
               </button>
             </form>
 
-            <LeaderControlPanel
-              currentUserEmail={session?.user?.email || ''}
-              leaderEmail={LEAD_ADMIN_EMAIL}
-              onSaved={safeRefresh}
-            />
+            <div className="mc-holo-panel rounded-3xl p-4">
+              <LeaderControlPanel
+                currentUserEmail={session?.user?.email || ''}
+                leaderEmail={LEAD_ADMIN_EMAIL}
+                onSaved={safeRefresh}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -5049,7 +5098,7 @@ export default function AdminPage({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-3xl w-full bg-slate-950 text-white rounded-3xl border border-sky-400/50 p-4 shadow-2xl space-y-3"
+            className="max-w-3xl w-full bg-slate-950 text-white rounded-3xl border border-cyan-400/50 p-4 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase text-[#F2C14E]">
