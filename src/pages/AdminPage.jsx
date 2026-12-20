@@ -1206,6 +1206,23 @@ export default function AdminPage({
     setLastSupportLink('');
   }, [activeBuyerFilter, activeBlockedReason]);
 
+  const getDefaultSeller = useCallback(
+    () =>
+      sellersList.find((s) => s.name === 'Market Colombia Oficial') ||
+      sellersList[0] ||
+      null,
+    [sellersList]
+  );
+
+  const handleResetProductForm = useCallback(() => {
+    const def = getDefaultSeller();
+    setProductForm({
+      ...emptyProduct,
+      seller_id: def?.id || '',
+      seller_name: def?.name || 'Market Colombia Oficial',
+    });
+  }, [getDefaultSeller]);
+
   const handleDeleteOrder = async (ord) => {
     if (!ord?.id) return;
     const confirmed = window.confirm(
@@ -1239,7 +1256,9 @@ export default function AdminPage({
       });
 
       playSoftSound('tap');
-      setFeedbackMsg(`Pedido ${ord.order_code || ord.id} eliminado del panel y de la base de datos.`);
+      setFeedbackMsg(
+        `Pedido ${ord.order_code || ord.id} eliminado del panel y de la base de datos.`
+      );
     } catch (err) {
       setFeedbackMsg('Error al eliminar el pedido: ' + (err?.message || 'red'));
     } finally {
@@ -2048,9 +2067,6 @@ export default function AdminPage({
     });
   };
 
-  const getDefaultSeller = () =>
-    sellersList.find((s) => s.name === 'Market Colombia Oficial') || sellersList[0] || null;
-
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     setFeedbackMsg('');
@@ -2165,12 +2181,7 @@ export default function AdminPage({
     setFeedbackMsg(
       productForm.id ? 'Producto actualizado correctamente.' : 'Producto publicado con éxito.'
     );
-    const def = getDefaultSeller();
-    setProductForm({
-      ...emptyProduct,
-      seller_id: def?.id || '',
-      seller_name: def?.name || 'Market Colombia Oficial',
-    });
+    handleResetProductForm();
     safeRefresh();
   };
 
@@ -2832,7 +2843,6 @@ export default function AdminPage({
       <div key={activeTab} className="mc-tab-reveal">
         {activeTab === 'orders' && (
           <div className="space-y-5">
-            {/* Barra de KPIs Holográficos 3D */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
@@ -3797,17 +3807,17 @@ export default function AdminPage({
             <div className="lg:col-span-7 space-y-6">
               <form
                 onSubmit={handleSaveProduct}
-                className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
+                className="mc-holo-panel rounded-3xl p-6 space-y-5"
               >
-                <div className="flex items-center justify-between border-b pb-3">
-                  <h2 className="text-lg font-extrabold text-[#123B5D]">
+                <div className="flex items-center justify-between border-b border-cyan-400/20 pb-3">
+                  <h2 className="text-lg font-extrabold text-[#F2C14E]">
                     {productForm.id ? 'Editar producto' : 'Publicar nuevo producto'}
                   </h2>
                   {productForm.id && (
                     <button
                       type="button"
-                      onClick={() => setProductForm(emptyProduct)}
-                      className="text-xs text-[#D94F4F] font-bold hover:underline"
+                      onClick={handleResetProductForm}
+                      className="text-xs text-rose-300 font-bold hover:underline"
                     >
                       Cancelar edición
                     </button>
@@ -3816,7 +3826,7 @@ export default function AdminPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Nombre del producto (opcional)
                     </label>
                     <input
@@ -3824,12 +3834,12 @@ export default function AdminPage({
                       placeholder="Ej: Audífonos inalámbricos o Parrilla eléctrica"
                       value={productForm.title}
                       onChange={(e) => setProductForm({ ...productForm, title: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Vendedor asignado *
                     </label>
                     <select
@@ -3842,7 +3852,7 @@ export default function AdminPage({
                           seller_name: chosen?.name || productForm.seller_name,
                         });
                       }}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     >
                       {sellersList.length === 0 ? (
                         <option value="">Market Colombia Oficial</option>
@@ -3857,7 +3867,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Precio fijo en COP *
                     </label>
                     <input
@@ -3866,12 +3876,12 @@ export default function AdminPage({
                       min="0"
                       value={productForm.price}
                       onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Precio anterior / oferta (opcional)
                     </label>
                     <input
@@ -3881,12 +3891,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, compare_at_price: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Categoría (opcional)
                     </label>
                     <select
@@ -3894,7 +3904,7 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, category_id: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     >
                       <option value="">Sin categoría</option>
                       {categories.map((c) => (
@@ -3906,7 +3916,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Modalidad de envío
                     </label>
                     <select
@@ -3914,7 +3924,7 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, shipping_type: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     >
                       {SHIPPING_MODES.map((m) => (
                         <option key={m} value={m}>
@@ -3924,9 +3934,9 @@ export default function AdminPage({
                     </select>
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-sky-50/60 border border-sky-200 space-y-3">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-cyan-950/50 border border-cyan-400/30 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                      <label className="text-xs font-extrabold text-[#F2C14E] flex items-center gap-1.5">
                         <Sparkles className="w-4 h-4" />
                         Etiqueta personalizada para este producto (opcional)
                       </label>
@@ -3936,7 +3946,7 @@ export default function AdminPage({
                           onClick={() =>
                             setProductForm((prev) => ({ ...prev, custom_badge_text: '' }))
                           }
-                          className="text-xs font-bold text-[#D94F4F] hover:underline"
+                          className="text-xs font-bold text-rose-300 hover:underline"
                         >
                           Quitar etiqueta
                         </button>
@@ -3950,12 +3960,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, custom_badge_text: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      className="w-full rounded-xl border border-cyan-400/30 px-3 py-2 text-sm bg-slate-950/85 text-white"
                     />
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        <label className="block text-[11px] font-bold text-cyan-100 mb-1">
                           Color de fondo
                         </label>
                         <input
@@ -3964,11 +3974,11 @@ export default function AdminPage({
                           onChange={(e) =>
                             setProductForm({ ...productForm, custom_badge_bg: e.target.value })
                           }
-                          className="w-full h-9 rounded-lg border border-slate-300 bg-white cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-cyan-400/30 bg-slate-950 cursor-pointer"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        <label className="block text-[11px] font-bold text-cyan-100 mb-1">
                           Color de texto
                         </label>
                         <input
@@ -3977,11 +3987,11 @@ export default function AdminPage({
                           onChange={(e) =>
                             setProductForm({ ...productForm, custom_badge_color: e.target.value })
                           }
-                          className="w-full h-9 rounded-lg border border-slate-300 bg-white cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-cyan-400/30 bg-slate-950 cursor-pointer"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        <label className="block text-[11px] font-bold text-cyan-100 mb-1">
                           Brillo de etiqueta
                         </label>
                         <select
@@ -3989,7 +3999,7 @@ export default function AdminPage({
                           onChange={(e) =>
                             setProductForm({ ...productForm, custom_badge_glow: e.target.value })
                           }
-                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-bold bg-white"
+                          className="w-full h-9 rounded-lg border border-cyan-400/30 px-2.5 text-xs font-bold bg-slate-950 text-white"
                         >
                           <option value="none">Sin brillo</option>
                           <option value="soft">Brillo suave</option>
@@ -4000,7 +4010,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Unidades disponibles (Stock) *
                     </label>
                     <input
@@ -4011,18 +4021,18 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, stock_quantity: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Estado de publicación
                     </label>
                     <select
                       value={productForm.status}
                       onChange={(e) => setProductForm({ ...productForm, status: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     >
                       <option value="published">Publicado (Visible)</option>
                       <option value="draft">Borrador (Oculto)</option>
@@ -4031,7 +4041,7 @@ export default function AdminPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Estrellas mostradas (1.0 a 5.0)
                     </label>
                     <input
@@ -4043,12 +4053,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, rating_override: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-cyan-100 mb-1">
                       Ventas este mes (número) *
                     </label>
                     <input
@@ -4059,12 +4069,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, monthly_sales_count: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
                   <div className="sm:col-span-2 flex flex-wrap items-center gap-6">
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-bold text-cyan-100 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={productForm.is_available}
@@ -4074,7 +4084,7 @@ export default function AdminPage({
                       />
                       Disponible para compra
                     </label>
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs font-bold text-cyan-100 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={productForm.show_public_stats}
@@ -4086,12 +4096,12 @@ export default function AdminPage({
                     </label>
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="block text-xs font-extrabold text-slate-800">
+                      <label className="block text-xs font-extrabold text-white">
                         Imágenes del producto *
                       </label>
-                      <div className="flex rounded-xl bg-white border border-slate-300 p-0.5 text-xs font-bold">
+                      <div className="flex rounded-xl bg-slate-900 border border-cyan-400/30 p-0.5 text-xs font-bold">
                         <button
                           type="button"
                           onClick={() =>
@@ -4103,8 +4113,8 @@ export default function AdminPage({
                           }
                           className={`px-3 py-1 rounded-lg ${
                             productForm.imageMode === 'upload'
-                              ? 'bg-[#123B5D] text-white'
-                              : 'text-slate-600'
+                              ? 'bg-[#F2C14E] text-slate-950'
+                              : 'text-cyan-100'
                           }`}
                         >
                           Subir archivo
@@ -4120,8 +4130,8 @@ export default function AdminPage({
                           }
                           className={`px-3 py-1 rounded-lg ${
                             productForm.imageMode === 'url'
-                              ? 'bg-[#123B5D] text-white'
-                              : 'text-slate-600'
+                              ? 'bg-[#F2C14E] text-slate-950'
+                              : 'text-cyan-100'
                           }`}
                         >
                           URL directa
@@ -4144,15 +4154,15 @@ export default function AdminPage({
                         onDrop={handleDropImages}
                         className={`p-5 rounded-2xl border-2 border-dashed transition text-center space-y-2 ${
                           isDraggingImages
-                            ? 'border-sky-500 bg-sky-50/90 ring-4 ring-sky-200'
-                            : 'border-slate-300 bg-white'
+                            ? 'border-cyan-300 bg-cyan-950/60 ring-4 ring-cyan-400/20'
+                            : 'border-cyan-400/35 bg-slate-900/80'
                         }`}
                       >
-                        <Upload className="w-6 h-6 mx-auto text-[#123B5D]" />
-                        <p className="text-xs font-bold text-slate-800">
+                        <Upload className="w-6 h-6 mx-auto text-[#F2C14E]" />
+                        <p className="text-xs font-bold text-white">
                           Arrastra tus fotos aquí o selecciona desde tu dispositivo
                         </p>
-                        <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
+                        <label className="inline-flex items-center gap-2 bg-[#F2C14E] text-slate-950 text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer">
                           <span>{uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}</span>
                           <input
                             type="file"
@@ -4167,10 +4177,10 @@ export default function AdminPage({
                             {productForm.images.map((url, i) => (
                               <div
                                 key={`${url}-${i}`}
-                                className="relative w-20 h-20 rounded-xl overflow-hidden border bg-slate-100"
+                                className="relative w-20 h-20 rounded-xl overflow-hidden border border-cyan-300/40 bg-slate-950"
                               >
                                 <img src={url} alt="" className="w-full h-full object-cover" />
-                                <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 flex items-center justify-between px-1 py-0.5 text-white">
+                                <div className="absolute inset-x-0 bottom-0 bg-slate-950/85 flex items-center justify-between px-1 py-0.5 text-white">
                                   <button
                                     type="button"
                                     onClick={() => handleMoveProductImage(i, -1)}
@@ -4209,14 +4219,14 @@ export default function AdminPage({
                         onChange={(e) =>
                           setProductForm({ ...productForm, imageUrlsText: e.target.value })
                         }
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                        className="w-full rounded-xl border border-cyan-400/30 px-3 py-2 text-xs bg-slate-900 text-white"
                       />
                     )}
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-                      <Video className="w-4 h-4 text-[#123B5D]" /> Video del producto (opcional)
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-2">
+                    <label className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                      <Video className="w-4 h-4 text-[#F2C14E]" /> Video del producto (opcional)
                     </label>
                     <input
                       type="url"
@@ -4225,19 +4235,19 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, video_url: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                      className="w-full rounded-xl border border-cyan-400/30 px-3 py-2 text-xs bg-slate-900 text-white"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-500/10 border border-amber-300/30 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                      <label className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5">
                         <Layers className="w-4 h-4" /> Casillas personalizadas
                       </label>
                       <button
                         type="button"
                         onClick={handleAddCustomSpecRow}
-                        className="inline-flex items-center gap-1 bg-[#123B5D] text-white text-xs font-bold px-3 py-1.5 rounded-xl"
+                        className="inline-flex items-center gap-1 bg-[#F2C14E] text-slate-950 text-xs font-extrabold px-3 py-1.5 rounded-xl"
                       >
                         <Plus className="w-3.5 h-3.5" /> Agregar casilla
                       </button>
@@ -4245,7 +4255,7 @@ export default function AdminPage({
                     {productForm.customSpecs.map((row, index) => (
                       <div
                         key={index}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border"
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-slate-950/85 p-2.5 rounded-xl border border-cyan-400/20"
                       >
                         <input
                           type="text"
@@ -4254,7 +4264,7 @@ export default function AdminPage({
                           onChange={(e) =>
                             handleUpdateCustomSpecRow(index, 'label', e.target.value)
                           }
-                          className="sm:col-span-5 rounded-lg border px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-5 rounded-lg border border-cyan-400/25 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                         />
                         <input
                           type="text"
@@ -4263,12 +4273,12 @@ export default function AdminPage({
                           onChange={(e) =>
                             handleUpdateCustomSpecRow(index, 'value', e.target.value)
                           }
-                          className="sm:col-span-6 rounded-lg border px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-6 rounded-lg border border-cyan-400/25 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                         />
                         <button
                           type="button"
                           onClick={() => handleRemoveCustomSpecRow(index)}
-                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-red-50 text-[#D94F4F]"
+                          className="sm:col-span-1 flex justify-center p-1.5 rounded-lg bg-rose-500/20 text-rose-200"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -4284,21 +4294,21 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, variantsText: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                     {activeVariantLabels.length > 0 && activeFormImages.length > 0 && (
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border space-y-2">
-                        <p className="text-xs font-extrabold text-[#123B5D]">Foto por modelo</p>
+                      <div className="p-3.5 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-2">
+                        <p className="text-xs font-extrabold text-cyan-200">Foto por modelo</p>
                         {activeVariantLabels.map((vLabel) => (
                           <div
                             key={vLabel}
-                            className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border"
+                            className="flex items-center justify-between gap-2 bg-slate-900 p-2 rounded-xl border border-cyan-400/20"
                           >
-                            <span className="text-xs font-bold">{vLabel}</span>
+                            <span className="text-xs font-bold text-white">{vLabel}</span>
                             <select
                               value={productForm.modelImages?.[vLabel] || ''}
                               onChange={(e) => handleSetModelImage(vLabel, e.target.value)}
-                              className="rounded-lg border px-2.5 py-1 text-xs bg-white"
+                              className="rounded-lg border border-cyan-400/30 px-2.5 py-1 text-xs bg-slate-950 text-white"
                             >
                               <option value="">Sin foto vinculada</option>
                               {activeFormImages.map((imgUrl, idx) => (
@@ -4318,12 +4328,12 @@ export default function AdminPage({
                       onChange={(e) =>
                         setProductForm({ ...productForm, submodelsText: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                     />
                   </div>
 
-                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border space-y-3">
-                    <span className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-3">
+                    <span className="text-xs font-extrabold text-[#F2C14E] flex items-center gap-1.5">
                       <BookOpen className="w-4 h-4" /> Mis guías guardadas
                     </span>
                     <div className="flex flex-wrap gap-2">
@@ -4339,8 +4349,8 @@ export default function AdminPage({
                             key={guide.id}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
                               isChecked
-                                ? 'bg-[#123B5D] text-white border-[#123B5D]'
-                                : 'bg-white text-slate-700 border-slate-300'
+                                ? 'bg-cyan-500/30 text-white border-cyan-300'
+                                : 'bg-slate-900 text-cyan-100 border-cyan-400/25'
                             }`}
                           >
                             <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -4360,7 +4370,7 @@ export default function AdminPage({
                             <button
                               type="button"
                               onClick={() => handleDeleteGuideFromLibrary(guide.id)}
-                              className="text-[#D94F4F]"
+                              className="text-rose-300"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -4368,25 +4378,25 @@ export default function AdminPage({
                         );
                       })}
                     </div>
-                    <div className="p-3 rounded-2xl bg-white border space-y-2">
+                    <div className="p-3 rounded-2xl bg-slate-900 border border-cyan-400/20 space-y-2">
                       <input
                         type="text"
                         placeholder="Nombre de la guía"
                         value={guideDraftTitle}
                         onChange={(e) => setGuideDraftTitle(e.target.value)}
-                        className="w-full rounded-xl border px-3 py-2 text-xs"
+                        className="w-full rounded-xl border border-cyan-400/25 bg-slate-950 px-3 py-2 text-xs text-white"
                       />
                       <textarea
                         rows="2"
                         placeholder="Información de la guía..."
                         value={guideDraftContent}
                         onChange={(e) => setGuideDraftContent(e.target.value)}
-                        className="w-full rounded-xl border px-3 py-2 text-xs"
+                        className="w-full rounded-xl border border-cyan-400/25 bg-slate-950 px-3 py-2 text-xs text-white"
                       />
                       <button
                         type="button"
                         onClick={handleSaveGuideToLibrary}
-                        className="inline-flex items-center gap-1.5 bg-emerald-600 text-white font-bold text-xs px-4 py-2 rounded-xl"
+                        className="inline-flex items-center gap-1.5 bg-emerald-500 text-slate-950 font-extrabold text-xs px-4 py-2 rounded-xl"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         {guideDraftId ? 'Guardar cambios de la guía' : 'Guardar guía'}
@@ -4399,7 +4409,7 @@ export default function AdminPage({
                     placeholder="Marca"
                     value={productForm.brand}
                     onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   />
                   <input
                     type="text"
@@ -4408,7 +4418,7 @@ export default function AdminPage({
                     onChange={(e) =>
                       setProductForm({ ...productForm, dimensions: e.target.value })
                     }
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   />
                   <textarea
                     rows="2"
@@ -4417,7 +4427,7 @@ export default function AdminPage({
                     onChange={(e) =>
                       setProductForm({ ...productForm, specifications: e.target.value })
                     }
-                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="sm:col-span-2 rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   />
                   <textarea
                     rows="3"
@@ -4426,14 +4436,14 @@ export default function AdminPage({
                     onChange={(e) =>
                       setProductForm({ ...productForm, description: e.target.value })
                     }
-                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    className="sm:col-span-2 rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={savingProduct}
-                  className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow"
+                  className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow"
                 >
                   {savingProduct
                     ? 'Guardando...'
