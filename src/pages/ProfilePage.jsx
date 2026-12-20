@@ -484,6 +484,26 @@ export default function ProfilePage({
     });
   }, [orders]);
 
+  // MOVIDO ARRIBA DE LOS RETURNS TEMPRANOS para corregir Minified React error #310
+  const selectableRequestOrders = useMemo(() => {
+    const q = returnSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      const statusStr = String(o.status || '');
+      if (requestKind === 'return' && statusStr !== 'Entregado') {
+        return false;
+      }
+      if (requestKind === 'refund' && statusStr.toLowerCase().includes('cancelado')) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(o.order_code || '').toLowerCase().includes(q) ||
+        String(o.product_name || '').toLowerCase().includes(q) ||
+        String(o.selected_variant || '').toLowerCase().includes(q)
+      );
+    });
+  }, [orders, returnSearch, requestKind]);
+
   const markNotificationsAsRead = useCallback(async () => {
     if (!buyerEmail) return;
     const unreadOrders = orders.filter((o) => o.last_status_seen_by_buyer === false);
@@ -1752,25 +1772,6 @@ export default function ProfilePage({
       return !prod.is_available || stockLimit <= 0 || Number(row.quantity) > stockLimit;
     })
     .map((r) => r.lineKey);
-
-  const selectableRequestOrders = useMemo(() => {
-    const q = returnSearch.trim().toLowerCase();
-    return orders.filter((o) => {
-      const statusStr = String(o.status || '');
-      if (requestKind === 'return' && statusStr !== 'Entregado') {
-        return false;
-      }
-      if (requestKind === 'refund' && statusStr.toLowerCase().includes('cancelado')) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(o.order_code || '').toLowerCase().includes(q) ||
-        String(o.product_name || '').toLowerCase().includes(q) ||
-        String(o.selected_variant || '').toLowerCase().includes(q)
-      );
-    });
-  }, [orders, returnSearch, requestKind]);
 
   const selectedReturnOrder = orders.find((o) => String(o.id) === String(returnOrderId));
   const requestHistoryOrders = orders.filter((o) => Boolean(o.return_status));
