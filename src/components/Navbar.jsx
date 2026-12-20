@@ -57,7 +57,7 @@ export default function Navbar({
       ? groupedNotifications.map((grp) => {
           const first = (grp.items && grp.items[0]) || {};
           return {
-            key: grp.groupKey,
+            key: grp.groupKey || first.id || first.orderCode,
             orderId: first.orderId || grp.orderId || null,
             orderCode: first.orderCode || '',
             title: first.productName || grp.title || 'Actualización de pedido',
@@ -82,10 +82,15 @@ export default function Navbar({
           count: 1,
         }));
 
-  const goToOrder = (orderId) => {
+  const goToOrder = (orderId, orderCode, markKey) => {
     setBellOpen(false);
+    if (markKey && typeof onMarkNotificationsRead === 'function') {
+      onMarkNotificationsRead(markKey);
+    }
     if (orderId) {
       navigate(`/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`);
+    } else if (orderCode) {
+      navigate(`/perfil?tab=orders&code=${encodeURIComponent(String(orderCode))}`);
     } else {
       navigate('/perfil?tab=notifications');
     }
@@ -136,12 +141,20 @@ export default function Navbar({
                 title="Notificaciones y perfil"
                 className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
               >
-                <User className="w-4 h-4 text-[#F2C14E]" />
+                <Bell className="w-4 h-4 text-[#F2C14E]" />
                 {user && unreadNotifications > 0 && (
                   <span className="absolute -top-1 -right-1 bg-[#D94F4F] text-white text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center">
                     {unreadNotifications > 9 ? '9+' : unreadNotifications}
                   </span>
                 )}
+              </Link>
+
+              <Link
+                to="/perfil"
+                title="Mi perfil"
+                className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+              >
+                <User className="w-4 h-4 text-white" />
               </Link>
 
               {user && (
@@ -236,7 +249,7 @@ export default function Navbar({
                           : 'Todo al día'}
                       </p>
                     </div>
-                    {typeof onMarkNotificationsRead === 'function' && (
+                    {typeof onMarkNotificationsRead === 'function' && unreadNotifications > 0 && (
                       <button
                         type="button"
                         onClick={() => onMarkNotificationsRead(null)}
@@ -253,7 +266,7 @@ export default function Navbar({
                         <p>No hay notificaciones recientes.</p>
                         <button
                           type="button"
-                          onClick={() => goToOrder(null)}
+                          onClick={() => goToOrder(null, null, null)}
                           className="text-[#123B5D] font-bold underline"
                         >
                           Abrir centro de notificaciones
@@ -264,12 +277,16 @@ export default function Navbar({
                         <div
                           key={item.key}
                           className={`p-3.5 space-y-2 ${
-                            item.needsConfirm ? 'bg-amber-50/70' : 'bg-white'
+                            item.needsConfirm
+                              ? 'bg-amber-50/70'
+                              : item.unreadCount > 0
+                              ? 'bg-sky-50/50'
+                              : 'bg-white'
                           }`}
                         >
                           <button
                             type="button"
-                            onClick={() => goToOrder(item.orderId)}
+                            onClick={() => goToOrder(item.orderId, item.orderCode, item.key)}
                             className="w-full flex items-start gap-3 text-left"
                           >
                             {item.thumbnail && (
@@ -284,6 +301,11 @@ export default function Navbar({
                                 {item.orderCode && (
                                   <span className="text-[10px] font-black text-[#123B5D] bg-slate-100 px-2 py-0.5 rounded-full">
                                     #{item.orderCode}
+                                  </span>
+                                )}
+                                {item.unreadCount > 0 && !item.needsConfirm && (
+                                  <span className="text-[10px] font-black text-white bg-[#123B5D] px-2 py-0.5 rounded-full">
+                                    Sin leer
                                   </span>
                                 )}
                                 {item.needsConfirm && (
@@ -344,7 +366,7 @@ export default function Navbar({
                             )}
                             <button
                               type="button"
-                              onClick={() => goToOrder(item.orderId)}
+                              onClick={() => goToOrder(item.orderId, item.orderCode, item.key)}
                               className="inline-flex items-center gap-1 text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded-lg ml-auto"
                             >
                               Ver pedido <ExternalLink className="w-3 h-3" />
