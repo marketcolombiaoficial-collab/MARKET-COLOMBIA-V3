@@ -10,13 +10,16 @@ export default function ProductCard({ product, categoryName, user }) {
   const [togglingFav, setTogglingFav] = useState(false);
   const [resolvedEmail, setResolvedEmail] = useState(user?.email?.toLowerCase() || '');
 
+  const productId = product?.id;
+  const productSlug = product?.slug || productId;
+
   const mainImage =
-    product.images && product.images.length > 0
+    Array.isArray(product?.images) && product.images.length > 0
       ? product.images[0]
       : 'https://placehold.co/600x600/e2e8f0/123B5D?text=Market+Colombia';
 
-  const isInStock = product.is_available && Number(product.stock_quantity) > 0;
-  const rating = Number(product.rating_override || 5).toFixed(1);
+  const isInStock = Boolean(product?.is_available) && Number(product?.stock_quantity) > 0;
+  const rating = Number(product?.rating_override || 5).toFixed(1);
 
   useEffect(() => {
     let active = true;
@@ -25,9 +28,11 @@ export default function ProductCard({ product, categoryName, user }) {
         if (active) setResolvedEmail(user.email.toLowerCase());
         return;
       }
-      const { data } = await supabase.auth.getSession();
-      const sessionEmail = data?.session?.user?.email?.toLowerCase() || '';
-      if (active) setResolvedEmail(sessionEmail);
+      try {
+        const { data } = await supabase.auth.getSession();
+        const sessionEmail = data?.session?.user?.email?.toLowerCase() || '';
+        if (active) setResolvedEmail(sessionEmail);
+      } catch {}
     }
     syncEmail();
     return () => {
@@ -38,24 +43,30 @@ export default function ProductCard({ product, categoryName, user }) {
   useEffect(() => {
     let active = true;
     async function checkFavorite() {
-      if (!resolvedEmail || !product?.id) {
+      if (!resolvedEmail || !productId) {
         if (active) setIsFavorite(false);
         return;
       }
-      const { data } = await supabase
-        .from('buyer_favorites')
-        .select('id')
-        .ilike('buyer_email', resolvedEmail)
-        .eq('product_id', product.id)
-        .maybeSingle();
+      try {
+        const { data } = await supabase
+          .from('buyer_favorites')
+          .select('id')
+          .ilike('buyer_email', resolvedEmail)
+          .eq('product_id', productId)
+          .maybeSingle();
 
-      if (active) setIsFavorite(Boolean(data));
+        if (active) setIsFavorite(Boolean(data));
+      } catch {
+        if (active) setIsFavorite(false);
+      }
     }
     checkFavorite();
     return () => {
       active = false;
     };
-  }, [resolvedEmail, product?.id]);
+  }, [resolvedEmail, productId]);
+
+  if (!product) return null;
 
   const handleToggleFavorite = async (e) => {
     e.preventDefault();
@@ -63,9 +74,11 @@ export default function ProductCard({ product, categoryName, user }) {
 
     let emailToUse = resolvedEmail;
     if (!emailToUse) {
-      const { data } = await supabase.auth.getSession();
-      emailToUse = data?.session?.user?.email?.toLowerCase() || '';
-      if (emailToUse) setResolvedEmail(emailToUse);
+      try {
+        const { data } = await supabase.auth.getSession();
+        emailToUse = data?.session?.user?.email?.toLowerCase() || '';
+        if (emailToUse) setResolvedEmail(emailToUse);
+      } catch {}
     }
 
     if (!emailToUse) {
@@ -73,39 +86,41 @@ export default function ProductCard({ product, categoryName, user }) {
       return;
     }
 
-    if (togglingFav) return;
+    if (togglingFav || !productId) return;
     setTogglingFav(true);
 
-    if (isFavorite) {
-      await supabase
-        .from('buyer_favorites')
-        .delete()
-        .ilike('buyer_email', emailToUse)
-        .eq('product_id', product.id);
-      setIsFavorite(false);
-    } else {
-      await supabase.from('buyer_favorites').insert([
-        {
-          buyer_email: emailToUse,
-          product_id: product.id,
-        },
-      ]);
-      setIsFavorite(true);
-    }
+    try {
+      if (isFavorite) {
+        await supabase
+          .from('buyer_favorites')
+          .delete()
+          .ilike('buyer_email', emailToUse)
+          .eq('product_id', productId);
+        setIsFavorite(false);
+      } else {
+        await supabase.from('buyer_favorites').insert([
+          {
+            buyer_email: emailToUse,
+            product_id: productId,
+          },
+        ]);
+        setIsFavorite(true);
+      }
+    } catch {}
 
     setTogglingFav(false);
   };
 
   return (
     <Link
-      to={`/producto/${product.slug}`}
+      to={`/producto/${productSlug}`}
       className="group bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all flex flex-col justify-between"
     >
       <div>
         <div className="relative aspect-square bg-slate-100 overflow-hidden">
           <img
             src={mainImage}
-            alt={product.title}
+            alt={product.title || 'Producto'}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
           />
@@ -147,7 +162,7 @@ export default function ProductCard({ product, categoryName, user }) {
           )}
 
           <h3 className="font-bold text-slate-900 text-sm sm:text-base line-clamp-2 mt-0.5 group-hover:text-[#123B5D]">
-            {product.title}
+            {product.title || 'Producto'}
           </h3>
 
           <div className="flex items-center gap-2 mt-2">
