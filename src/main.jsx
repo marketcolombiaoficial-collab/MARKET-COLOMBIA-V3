@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './index.css';
 import { registerMarketServiceWorker } from './utils/registerServiceWorker';
@@ -69,21 +70,14 @@ class AppErrorBoundary extends React.Component {
   }
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('error', (event) => {
-    console.error('MC_WINDOW_ERROR:', event?.error || event?.message || event);
-  });
-  window.addEventListener('unhandledrejection', (event) => {
-    console.error('MC_UNHANDLED_REJECTION:', event?.reason || event);
-  });
-}
-
 registerMarketServiceWorker();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <App />
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
     </AppErrorBoundary>
   </React.StrictMode>
 );
