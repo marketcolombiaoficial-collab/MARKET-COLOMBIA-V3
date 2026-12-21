@@ -31,37 +31,38 @@ const DEFAULT_NOTIFICATION_PREFS = {
   mailbox: true,
 };
 
-function readInitialCartItems() {
+function safeReadStorageJson(key, fallback) {
+  if (typeof window === 'undefined') return fallback;
   try {
-    const raw = localStorage.getItem(CART_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
   } catch {
-    return [];
+    return fallback;
   }
+}
+
+function safeWriteStorageJson(key, value) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+function readInitialCartItems() {
+  const parsed = safeReadStorageJson(CART_STORAGE_KEY, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 function readNotificationPrefs() {
-  try {
-    const raw = localStorage.getItem(NOTIF_PREFS_STORAGE_KEY);
-    if (!raw) return DEFAULT_NOTIFICATION_PREFS;
-    const parsed = JSON.parse(raw);
-    return { ...DEFAULT_NOTIFICATION_PREFS, ...(parsed || {}) };
-  } catch {
-    return DEFAULT_NOTIFICATION_PREFS;
-  }
+  const parsed = safeReadStorageJson(NOTIF_PREFS_STORAGE_KEY, null);
+  if (!parsed || typeof parsed !== 'object') return DEFAULT_NOTIFICATION_PREFS;
+  return { ...DEFAULT_NOTIFICATION_PREFS, ...parsed };
 }
 
 function readNotificationFeed() {
-  try {
-    const raw = localStorage.getItem(NOTIF_FEED_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeReadStorageJson(NOTIF_FEED_STORAGE_KEY, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 function buildCartLineKey(item) {
@@ -82,6 +83,9 @@ class SectionBoundary extends React.Component {
   static getDerivedStateFromError(error) {
     return { error: error || new Error('Error sin mensaje en la vista') };
   }
+  componentDidCatch(error, info) {
+    console.error(`MC_SECTION_ERROR[${this.props.name || 'sección'}]:`, error, info);
+  }
   render() {
     if (this.state.error) {
       return (
@@ -90,7 +94,7 @@ class SectionBoundary extends React.Component {
             Falló la vista ({this.props.name || 'sección'})
           </h2>
           <p className="text-xs font-mono break-all">
-            {this.state.error?.message || 'Error sin mensaje'}
+            {this.state.error?.name || 'Error'}: {this.state.error?.message || '(sin mensaje)'}
           </p>
         </div>
       );
@@ -114,27 +118,26 @@ export default function App() {
   const seenEventIdsRef = useRef(new Set());
 
   useEffect(() => {
-    try {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartItems));
-    } catch {}
+    safeWriteStorageJson(CART_STORAGE_KEY, cartItems);
   }, [cartItems]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(NOTIF_PREFS_STORAGE_KEY, JSON.stringify(notificationPrefs));
-    } catch {}
+    safeWriteStorageJson(NOTIF_PREFS_STORAGE_KEY, notificationPrefs);
   }, [notificationPrefs]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        NOTIF_FEED_STORAGE_KEY,
-        JSON.stringify(notificationItems.slice(0, 80))
-      );
-    } catch {}
+    safeWriteStorageJson(
+      NOTIF_FEED_STORAGE_KEY,
+      (Array.isArray(notificationItems) ? notificationItems : []).slice(0, 80)
+    );
   }, [notificationItems]);
 
   const handleUpdateNotificationPrefs = useCallback(async (patchOrUpdater) => {
+    const wantsPush =
+      typeof patchOrUpdater === 'function'
+        ? false
+        : Boolean(patchOrUpdater?.webPushEnabled);
+
     setNotificationPrefs((prev) => {
       const next =
         typeof patchOrUpdater === 'function'
@@ -144,9 +147,9 @@ export default function App() {
     });
 
     if (
+      wantsPush &&
       typeof window !== 'undefined' &&
       'Notification' in window &&
-      patchOrUpdater?.webPushEnabled === true &&
       Notification.permission === 'default'
     ) {
       try {
@@ -248,47 +251,42 @@ export default function App() {
     return Array.from(map.values());
   }, [notificationItems, notificationPrefs.groupByOrder]);
 
-  const handleMarkNotificationsRead = useCallback(async (groupKey = null) => {
-    setNotificationItems((prev) =>
-      (Array.isArray(prev) ? prev : []).map((row) => {
-        if (!groupKey || row.groupKey === groupKey) {
-          return { ...row, read: true };
-        }
-        return row;
-      })
-    );
-    if (!groupKey && user?.email) {
-      try {
-        await supabase
-          .from('orders')
-          .update({ last_status_seen_by_buyer: true })
-          .ilike('buyer_email', user.email)
-          .eq('last_status_seen_by_buyer', false);
-      } catch {}
-      setUnreadNotifications(0);
-    }
-  }, [user?.email]);
+  const handleMarkNotificationsRead = useCallback(
+    async (groupKey = null) => {
+      setNotificationItems((prev) =>
+        (Array.isArray(prev) ? prev : []).map((row) => {
+          if (!groupKey || row.groupKey === groupKey) {
+            return { ...row, read: true };
+          }
+          return row;
+        })
+      );
+      if (!groupKey && user?.email) {
+        try {
+          await supabase
+            .from('orders')
+            .update({ last_status_seen_by_buyer: true })
+            .ilike('buyer_email', user.email)
+            .eq('last_status_seen_by_buyer', false);
+        } catch {}
+        setUnreadNotifications(0);
+      }
+    },
+    [user?.email]
+  );
 
   const hasShipmentStockBeenDeducted = useCallback((shipmentKey) => {
     if (!shipmentKey) return false;
-    try {
-      const raw = localStorage.getItem(DEDUCTED_SHIPMENTS_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      return Array.isArray(list) && list.includes(String(shipmentKey));
-    } catch {
-      return false;
-    }
+    const list = safeReadStorageJson(DEDUCTED_SHIPMENTS_KEY, []);
+    return Array.isArray(list) && list.includes(String(shipmentKey));
   }, []);
 
   const markShipmentStockDeducted = useCallback((shipmentKey) => {
     if (!shipmentKey) return;
-    try {
-      const raw = localStorage.getItem(DEDUCTED_SHIPMENTS_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      const set = new Set(Array.isArray(list) ? list.map(String) : []);
-      set.add(String(shipmentKey));
-      localStorage.setItem(DEDUCTED_SHIPMENTS_KEY, JSON.stringify(Array.from(set).slice(-300)));
-    } catch {}
+    const list = safeReadStorageJson(DEDUCTED_SHIPMENTS_KEY, []);
+    const set = new Set(Array.isArray(list) ? list.map(String) : []);
+    set.add(String(shipmentKey));
+    safeWriteStorageJson(DEDUCTED_SHIPMENTS_KEY, Array.from(set).slice(-300));
   }, []);
 
   const handleAddToCart = useCallback((item) => {
@@ -359,10 +357,12 @@ export default function App() {
   const handleClearCart = useCallback(() => setCartItems([]), []);
 
   const applyStoreSettings = useCallback((settingsRow) => {
-    if (!settingsRow) return;
+    if (!settingsRow || typeof settingsRow !== 'object') return;
     setStoreSettings({ ...STORE_DEFAULTS, ...settingsRow });
     if (settingsRow.custom_sounds && typeof settingsRow.custom_sounds === 'object') {
-      setGlobalCustomSounds(settingsRow.custom_sounds, { overwriteLocal: true });
+      try {
+        setGlobalCustomSounds(settingsRow.custom_sounds, { overwriteLocal: true });
+      } catch {}
     }
   }, []);
 
@@ -400,128 +400,178 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    setSoundVolume(getSoundVolume());
+    try {
+      setSoundVolume(getSoundVolume());
+    } catch {}
     loadStoreData();
   }, [loadStoreData]);
 
   useEffect(() => {
-    const channel = supabase
-      .channel('app_store_settings_realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'store_settings', filter: 'id=eq.1' },
-        (payload) => {
-          if (payload?.new) applyStoreSettings(payload.new);
-        }
-      )
-      .subscribe();
+    let channel = null;
+    try {
+      channel = supabase
+        .channel('app_store_settings_realtime')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'store_settings', filter: 'id=eq.1' },
+          (payload) => {
+            if (payload?.new) applyStoreSettings(payload.new);
+          }
+        )
+        .subscribe();
+    } catch {
+      channel = null;
+    }
     return () => {
-      supabase.removeChannel(channel);
+      if (channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {}
+      }
     };
   }, [applyStoreSettings]);
 
   useEffect(() => {
-    const channel = supabase
-      .channel('app_orders_shipments_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
-        const row = payload?.new || payload?.old;
-        if (!row) return;
-        const matchesUser =
-          user?.email &&
-          row.buyer_email &&
-          String(row.buyer_email).toLowerCase() === String(user.email).toLowerCase();
-        if (matchesUser) {
-          refreshUnreadNotifications(user);
+    let channel = null;
+    try {
+      channel = supabase
+        .channel('app_orders_shipments_realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
+          const row = payload?.new || payload?.old;
+          if (!row) return;
+          const matchesUser =
+            user?.email &&
+            row.buyer_email &&
+            String(row.buyer_email).toLowerCase() === String(user.email).toLowerCase();
+          if (matchesUser) {
+            refreshUnreadNotifications(user);
+            pushUnifiedNotification({
+              dedupId: `order_${row.id}_${row.status || payload.eventType}`,
+              category: 'orders',
+              groupKey: `order_${row.id}`,
+              orderId: row.id,
+              status: row.status,
+              title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
+              body: row.delivery_note || 'Hubo un cambio en tu pedido.',
+            });
+          }
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'order_shipments' }, (payload) => {
+          const row = payload?.new || payload?.old;
+          if (!row) return;
           pushUnifiedNotification({
-            dedupId: `order_${row.id}_${row.status || payload.eventType}`,
-            category: 'orders',
-            groupKey: `order_${row.id}`,
-            orderId: row.id,
+            dedupId: `ship_${row.id}_${row.status || payload.eventType}_${row.attempt_count || 0}`,
+            category: 'shipments',
+            groupKey: `order_${row.order_id || row.id}`,
+            orderId: row.order_id || null,
+            shipmentId: row.id,
             status: row.status,
-            title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
-            body: row.delivery_note || 'Hubo un cambio en tu pedido.',
+            title: `Paquete ${row.package_label || ''} · ${row.status || 'Actualizado'}`.trim(),
+            body:
+              row.fail_reason ||
+              (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
           });
-        }
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_shipments' }, (payload) => {
-        const row = payload?.new || payload?.old;
-        if (!row) return;
-        pushUnifiedNotification({
-          dedupId: `ship_${row.id}_${row.status || payload.eventType}_${row.attempt_count || 0}`,
-          category: 'shipments',
-          groupKey: `order_${row.order_id || row.id}`,
-          orderId: row.order_id || null,
-          shipmentId: row.id,
-          status: row.status,
-          title: `Paquete ${row.package_label || ''} · ${row.status || 'Actualizado'}`.trim(),
-          body:
-            row.fail_reason ||
-            (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
-        });
-      })
-      .subscribe();
+        })
+        .subscribe();
+    } catch {
+      channel = null;
+    }
     return () => {
-      supabase.removeChannel(channel);
+      if (channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {}
+      }
     };
   }, [user, refreshUnreadNotifications, pushUnifiedNotification]);
 
   useEffect(() => {
-    supabase.auth
-      .getUser()
-      .then(({ data }) => {
-        const currentUser = data?.user || null;
+    let authListener = null;
+    try {
+      supabase.auth
+        .getUser()
+        .then(({ data }) => {
+          const currentUser = data?.user || null;
+          setUser(currentUser);
+          refreshUnreadNotifications(currentUser);
+        })
+        .catch(() => {});
+      const sub = supabase.auth.onAuthStateChange((_event, session) => {
+        const currentUser = session?.user || null;
         setUser(currentUser);
         refreshUnreadNotifications(currentUser);
-      })
-      .catch(() => {});
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const currentUser = session?.user || null;
-      setUser(currentUser);
-      refreshUnreadNotifications(currentUser);
-    });
-    return () => authListener?.subscription?.unsubscribe();
+      });
+      authListener = sub?.data || null;
+    } catch {}
+    return () => {
+      try {
+        authListener?.subscription?.unsubscribe();
+      } catch {}
+    };
   }, [refreshUnreadNotifications]);
 
   useEffect(() => {
     if (!user?.id) return;
-    syncClientTelemetry();
+    try {
+      syncClientTelemetry();
+    } catch {}
   }, [user?.id]);
 
   useEffect(() => {
     if (!user?.email) return;
-    const stopWatcher = startBlockWatcher({
-      email: user.email,
-      intervalMs: 5000,
-      onStatusChange: async (status) => {
-        if (status.blocked) {
-          setBlockedAccountInfo({
-            email: user.email,
-            reason: status.reason,
-            blockedAt: status.blockedAt,
-          });
-          await supabase.auth.signOut();
-          setUser(null);
-          setUnreadNotifications(0);
-        }
-      },
-    });
-    return stopWatcher;
+    let stopWatcher = () => {};
+    try {
+      stopWatcher = startBlockWatcher({
+        email: user.email,
+        intervalMs: 5000,
+        onStatusChange: async (status) => {
+          if (status.blocked) {
+            setBlockedAccountInfo({
+              email: user.email,
+              reason: status.reason,
+              blockedAt: status.blockedAt,
+            });
+            try {
+              await supabase.auth.signOut();
+            } catch {}
+            setUser(null);
+            setUnreadNotifications(0);
+          }
+        },
+      });
+    } catch {}
+    return () => {
+      try {
+        if (typeof stopWatcher === 'function') stopWatcher();
+      } catch {}
+    };
   }, [user?.email]);
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch {}
     setUser(null);
     setUnreadNotifications(0);
   };
 
   const unreadFeedCount = useMemo(
-    () => (notificationItems || []).filter((n) => !n.read).length,
+    () => (Array.isArray(notificationItems) ? notificationItems : []).filter((n) => !n.read).length,
     [notificationItems]
   );
 
   const combinedUnreadCount = notificationPrefs.inAppBell
     ? Math.max(unreadNotifications, unreadFeedCount)
     : 0;
+
+  const cartCount = useMemo(
+    () =>
+      (Array.isArray(cartItems) ? cartItems : []).reduce(
+        (acc, item) => acc + (Number(item?.quantity) || 0),
+        0
+      ),
+    [cartItems]
+  );
 
   const profileElement = (
     <SectionBoundary name="ProfilePage">
@@ -558,7 +608,7 @@ export default function App() {
         notificationPrefs={notificationPrefs}
         onMarkNotificationsRead={handleMarkNotificationsRead}
         onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
-        cartCount={cartItems.reduce((acc, item) => acc + (Number(item.quantity) || 0), 0)}
+        cartCount={cartCount}
       />
 
       <main className="flex-1">
