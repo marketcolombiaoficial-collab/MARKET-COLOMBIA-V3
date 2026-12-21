@@ -74,6 +74,31 @@ function buildCartLineKey(item) {
   ].join('__');
 }
 
+class SectionBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error: error || new Error('Error sin mensaje en la vista') };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="max-w-xl mx-auto my-10 p-6 rounded-2xl border border-red-200 bg-red-50 text-red-900 space-y-2">
+          <h2 className="font-black text-base">
+            Falló la vista ({this.props.name || 'sección'})
+          </h2>
+          <p className="text-xs font-mono break-all">
+            {this.state.error?.message || 'Error sin mensaje'}
+          </p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -91,17 +116,13 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartItems));
-    } catch {
-      // Ignorar errores de cuota o privacidad del navegador
-    }
+    } catch {}
   }, [cartItems]);
 
   useEffect(() => {
     try {
       localStorage.setItem(NOTIF_PREFS_STORAGE_KEY, JSON.stringify(notificationPrefs));
-    } catch {
-      // Ignorar errores de cuota o privacidad del navegador
-    }
+    } catch {}
   }, [notificationPrefs]);
 
   useEffect(() => {
@@ -110,9 +131,7 @@ export default function App() {
         NOTIF_FEED_STORAGE_KEY,
         JSON.stringify(notificationItems.slice(0, 80))
       );
-    } catch {
-      // Ignorar errores de cuota o privacidad del navegador
-    }
+    } catch {}
   }, [notificationItems]);
 
   const handleUpdateNotificationPrefs = useCallback(async (patchOrUpdater) => {
@@ -184,12 +203,8 @@ export default function App() {
             tag: newItem.groupKey,
             icon: storeSettings?.logo_url || undefined,
           });
-          n.onclick = () => {
-            window.focus();
-          };
-        } catch {
-          // Fallback silencioso si el navegador bloquea el constructor
-        }
+          n.onclick = () => window.focus();
+        } catch {}
       }
     },
     [notificationPrefs, storeSettings?.logo_url]
@@ -249,9 +264,7 @@ export default function App() {
           .update({ last_status_seen_by_buyer: true })
           .ilike('buyer_email', user.email)
           .eq('last_status_seen_by_buyer', false);
-      } catch {
-        // No bloquear UI si el usuario no tiene permiso de update directo
-      }
+      } catch {}
       setUnreadNotifications(0);
     }
   }, [user?.email]);
@@ -275,9 +288,7 @@ export default function App() {
       const set = new Set(Array.isArray(list) ? list.map(String) : []);
       set.add(String(shipmentKey));
       localStorage.setItem(DEDUCTED_SHIPMENTS_KEY, JSON.stringify(Array.from(set).slice(-300)));
-    } catch {
-      // Ignorar errores de cuota
-    }
+    } catch {}
   }, []);
 
   const handleAddToCart = useCallback((item) => {
@@ -293,25 +304,14 @@ export default function App() {
       if (idx >= 0) {
         const next = [...safePrev];
         const prevRow = next[idx];
-        const nextQty = (Number(prevRow.quantity) || 0) + qtyToAdd;
         next[idx] = {
           ...prevRow,
-          quantity: nextQty,
+          quantity: (Number(prevRow.quantity) || 0) + qtyToAdd,
           unitPrice: item.unitPrice !== undefined ? unitPrice : prevRow.unitPrice,
           image: chosenImage || prevRow.image,
           selectedImage: chosenImage || prevRow.selectedImage || prevRow.image || '',
           stockAvailable:
             item.stockAvailable !== undefined ? item.stockAvailable : prevRow.stockAvailable,
-          snapshot: {
-            ...(prevRow.snapshot || {}),
-            title: item.title || prevRow.title,
-            image: chosenImage || prevRow.image,
-            variant: item.variant || prevRow.variant || '',
-            submodel: item.submodel || prevRow.submodel || '',
-            unitPrice: item.unitPrice !== undefined ? unitPrice : prevRow.unitPrice,
-            sellerName: item.sellerName || prevRow.sellerName || 'Market Colombia Oficial',
-            shippingType: item.shippingType || prevRow.shippingType || 'Envío Col',
-          },
         };
         return next;
       }
@@ -331,17 +331,6 @@ export default function App() {
           unitPrice,
           quantity: qtyToAdd,
           stockAvailable: item.stockAvailable ?? null,
-          snapshot: {
-            productId: item.productId,
-            slug: item.slug,
-            title: item.title,
-            image: chosenImage,
-            variant: item.variant || '',
-            submodel: item.submodel || '',
-            unitPrice,
-            sellerName: item.sellerName || 'Market Colombia Oficial',
-            shippingType: item.shippingType || 'Envío Col',
-          },
           addedAt: new Date().toISOString(),
         },
       ];
@@ -352,32 +341,22 @@ export default function App() {
     const qty = Number(nextQty) || 0;
     setCartItems((prev) => {
       const safePrev = Array.isArray(prev) ? prev : [];
-      if (qty <= 0) {
-        return safePrev.filter((row) => row.lineKey !== lineKey);
-      }
-      return safePrev.map((row) =>
-        row.lineKey === lineKey ? { ...row, quantity: qty } : row
-      );
+      if (qty <= 0) return safePrev.filter((row) => row.lineKey !== lineKey);
+      return safePrev.map((row) => (row.lineKey === lineKey ? { ...row, quantity: qty } : row));
     });
   }, []);
 
   const handleRemoveCartItem = useCallback((lineKey) => {
-    setCartItems((prev) =>
-      (Array.isArray(prev) ? prev : []).filter((row) => row.lineKey !== lineKey)
-    );
+    setCartItems((prev) => (Array.isArray(prev) ? prev : []).filter((row) => row.lineKey !== lineKey));
   }, []);
 
   const handlePruneCartItems = useCallback((lineKeysToRemove) => {
     const keySet = new Set((lineKeysToRemove || []).map(String));
     if (keySet.size === 0) return;
-    setCartItems((prev) =>
-      (Array.isArray(prev) ? prev : []).filter((row) => !keySet.has(String(row.lineKey)))
-    );
+    setCartItems((prev) => (Array.isArray(prev) ? prev : []).filter((row) => !keySet.has(String(row.lineKey))));
   }, []);
 
-  const handleClearCart = useCallback(() => {
-    setCartItems([]);
-  }, []);
+  const handleClearCart = useCallback(() => setCartItems([]), []);
 
   const applyStoreSettings = useCallback((settingsRow) => {
     if (!settingsRow) return;
@@ -395,15 +374,11 @@ export default function App() {
         supabase.from('categories').select('*').order('name', { ascending: true }),
         supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(),
       ]);
-
-      setProducts(prodRes?.data || []);
-      setCategories(catRes?.data || []);
-      if (setRes?.data) {
-        applyStoreSettings(setRes.data);
-      }
-    } catch {
-      // Evitar pantalla en blanco si Supabase tarda o falla en el arranque
-    } finally {
+      setProducts(Array.isArray(prodRes?.data) ? prodRes.data : []);
+      setCategories(Array.isArray(catRes?.data) ? catRes.data : []);
+      if (setRes?.data) applyStoreSettings(setRes.data);
+    } catch {}
+    finally {
       setLoading(false);
     }
   }, [applyStoreSettings]);
@@ -420,12 +395,8 @@ export default function App() {
         .select('id, status, last_status_seen_by_buyer')
         .ilike('buyer_email', email)
         .eq('last_status_seen_by_buyer', false);
-
-      const rows = data || [];
-      setUnreadNotifications(rows.length);
-    } catch {
-      // Ignorar fallo temporal de red
-    }
+      setUnreadNotifications(Array.isArray(data) ? data.length : 0);
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -438,20 +409,12 @@ export default function App() {
       .channel('app_store_settings_realtime')
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'store_settings',
-          filter: 'id=eq.1',
-        },
+        { event: '*', schema: 'public', table: 'store_settings', filter: 'id=eq.1' },
         (payload) => {
-          if (payload?.new) {
-            applyStoreSettings(payload.new);
-          }
+          if (payload?.new) applyStoreSettings(payload.new);
         }
       )
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
@@ -460,72 +423,57 @@ export default function App() {
   useEffect(() => {
     const channel = supabase
       .channel('app_orders_shipments_realtime')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'orders',
-        },
-        (payload) => {
-          const row = payload?.new || payload?.old;
-          if (!row) return;
-          const matchesUser =
-            user?.email &&
-            row.buyer_email &&
-            String(row.buyer_email).toLowerCase() === String(user.email).toLowerCase();
-          if (matchesUser) {
-            refreshUnreadNotifications(user);
-            pushUnifiedNotification({
-              dedupId: `order_${row.id}_${row.status || payload.eventType}`,
-              category: 'orders',
-              groupKey: `order_${row.id}`,
-              orderId: row.id,
-              status: row.status,
-              title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
-              body: row.delivery_note || 'Hubo un cambio en tu pedido.',
-            });
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'order_shipments',
-        },
-        (payload) => {
-          const row = payload?.new || payload?.old;
-          if (!row) return;
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
+        const row = payload?.new || payload?.old;
+        if (!row) return;
+        const matchesUser =
+          user?.email &&
+          row.buyer_email &&
+          String(row.buyer_email).toLowerCase() === String(user.email).toLowerCase();
+        if (matchesUser) {
+          refreshUnreadNotifications(user);
           pushUnifiedNotification({
-            dedupId: `ship_${row.id}_${row.status || payload.eventType}_${row.attempt_count || 0}`,
-            category: 'shipments',
-            groupKey: `order_${row.order_id || row.id}`,
-            orderId: row.order_id || null,
-            shipmentId: row.id,
+            dedupId: `order_${row.id}_${row.status || payload.eventType}`,
+            category: 'orders',
+            groupKey: `order_${row.id}`,
+            orderId: row.id,
             status: row.status,
-            title: `Paquete ${row.package_label || ''} · ${row.status || 'Actualizado'}`.trim(),
-            body:
-              row.fail_reason ||
-              (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
+            title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
+            body: row.delivery_note || 'Hubo un cambio en tu pedido.',
           });
         }
-      )
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_shipments' }, (payload) => {
+        const row = payload?.new || payload?.old;
+        if (!row) return;
+        pushUnifiedNotification({
+          dedupId: `ship_${row.id}_${row.status || payload.eventType}_${row.attempt_count || 0}`,
+          category: 'shipments',
+          groupKey: `order_${row.order_id || row.id}`,
+          orderId: row.order_id || null,
+          shipmentId: row.id,
+          status: row.status,
+          title: `Paquete ${row.package_label || ''} · ${row.status || 'Actualizado'}`.trim(),
+          body:
+            row.fail_reason ||
+            (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
+        });
+      })
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
   }, [user, refreshUnreadNotifications, pushUnifiedNotification]);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      const currentUser = data?.user || null;
-      setUser(currentUser);
-      refreshUnreadNotifications(currentUser);
-    }).catch(() => {});
-
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        const currentUser = data?.user || null;
+        setUser(currentUser);
+        refreshUnreadNotifications(currentUser);
+      })
+      .catch(() => {});
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       const currentUser = session?.user || null;
       setUser(currentUser);
@@ -541,7 +489,6 @@ export default function App() {
 
   useEffect(() => {
     if (!user?.email) return;
-
     const stopWatcher = startBlockWatcher({
       email: user.email,
       intervalMs: 5000,
@@ -558,7 +505,6 @@ export default function App() {
         }
       },
     });
-
     return stopWatcher;
   }, [user?.email]);
 
@@ -578,22 +524,24 @@ export default function App() {
     : 0;
 
   const profileElement = (
-    <ProfilePage
-      user={user}
-      products={products}
-      storeSettings={storeSettings}
-      onNotificationsUpdated={() => refreshUnreadNotifications(user)}
-      cartItems={cartItems}
-      onUpdateCartItemQty={handleUpdateCartItemQty}
-      onRemoveCartItem={handleRemoveCartItem}
-      onPruneCartItems={handlePruneCartItems}
-      onClearCart={handleClearCart}
-      notificationPrefs={notificationPrefs}
-      onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
-      groupedNotifications={groupedNotifications}
-      onMarkNotificationsRead={handleMarkNotificationsRead}
-      onNotifyEvent={pushUnifiedNotification}
-    />
+    <SectionBoundary name="ProfilePage">
+      <ProfilePage
+        user={user}
+        products={products}
+        storeSettings={storeSettings}
+        onNotificationsUpdated={() => refreshUnreadNotifications(user)}
+        cartItems={cartItems}
+        onUpdateCartItemQty={handleUpdateCartItemQty}
+        onRemoveCartItem={handleRemoveCartItem}
+        onPruneCartItems={handlePruneCartItems}
+        onClearCart={handleClearCart}
+        notificationPrefs={notificationPrefs}
+        onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
+        groupedNotifications={groupedNotifications}
+        onMarkNotificationsRead={handleMarkNotificationsRead}
+        onNotifyEvent={pushUnifiedNotification}
+      />
+    </SectionBoundary>
   );
 
   return (
@@ -618,9 +566,7 @@ export default function App() {
           <div className="max-w-xl mx-auto mt-6 px-4">
             <div className="bg-white border border-red-200 rounded-3xl p-5 shadow space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-extrabold text-[#D94F4F]">
-                  Cuenta bloqueada
-                </h2>
+                <h2 className="text-base font-extrabold text-[#D94F4F]">Cuenta bloqueada</h2>
                 <button
                   type="button"
                   onClick={() => setBlockedAccountInfo(null)}
@@ -635,12 +581,6 @@ export default function App() {
               <p className="text-xs text-red-900 bg-red-50 p-2.5 rounded-xl border border-red-200">
                 <strong>Motivo:</strong> {blockedAccountInfo.reason}
               </p>
-              {blockedAccountInfo.blockedAt && (
-                <p className="text-[11px] text-slate-500">
-                  Fecha de bloqueo:{' '}
-                  {new Date(blockedAccountInfo.blockedAt).toLocaleString('es-CO')}
-                </p>
-              )}
             </div>
           </div>
         )}
@@ -649,27 +589,31 @@ export default function App() {
           <Route
             path="/"
             element={
-              <HomePage
-                products={products}
-                categories={categories}
-                loading={loading}
-                searchQuery={searchQuery}
-                setSearchQuery={setSearchQuery}
-                storeSettings={storeSettings}
-              />
+              <SectionBoundary name="HomePage">
+                <HomePage
+                  products={products}
+                  categories={categories}
+                  loading={loading}
+                  searchQuery={searchQuery}
+                  setSearchQuery={setSearchQuery}
+                  storeSettings={storeSettings}
+                />
+              </SectionBoundary>
             }
           />
           <Route
             path="/producto/:slug"
             element={
-              <ProductDetailPage
-                products={products}
-                categories={categories}
-                user={user}
-                cartItems={cartItems}
-                onAddToCart={handleAddToCart}
-                onNotifyEvent={pushUnifiedNotification}
-              />
+              <SectionBoundary name="ProductDetailPage">
+                <ProductDetailPage
+                  products={products}
+                  categories={categories}
+                  user={user}
+                  cartItems={cartItems}
+                  onAddToCart={handleAddToCart}
+                  onNotifyEvent={pushUnifiedNotification}
+                />
+              </SectionBoundary>
             }
           />
           <Route path="/perfil" element={profileElement} />
@@ -677,15 +621,17 @@ export default function App() {
           <Route
             path="/admin"
             element={
-              <AdminPage
-                products={products}
-                categories={categories}
-                storeSettings={storeSettings}
-                onRefreshData={loadStoreData}
-                hasShipmentStockBeenDeducted={hasShipmentStockBeenDeducted}
-                markShipmentStockDeducted={markShipmentStockDeducted}
-                onNotifyEvent={pushUnifiedNotification}
-              />
+              <SectionBoundary name="AdminPage">
+                <AdminPage
+                  products={products}
+                  categories={categories}
+                  storeSettings={storeSettings}
+                  onRefreshData={loadStoreData}
+                  hasShipmentStockBeenDeducted={hasShipmentStockBeenDeducted}
+                  markShipmentStockDeducted={markShipmentStockDeducted}
+                  onNotifyEvent={pushUnifiedNotification}
+                />
+              </SectionBoundary>
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />
