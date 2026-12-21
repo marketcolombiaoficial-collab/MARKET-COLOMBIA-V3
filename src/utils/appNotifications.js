@@ -23,11 +23,14 @@ export async function triggerAppNotification({
   title,
   body,
   tag = 'market-colombia',
-  url = '/',
+  url = '/admin',
+  icon = '/favicon.ico',
+  badge = '/favicon.ico',
 }) {
   if (typeof window === 'undefined') return false;
+  const resolvedIcon = icon || '/favicon.ico';
+  const resolvedBadge = badge || resolvedIcon;
 
-  // Si hay Service Worker activo, preferimos mostrarla desde ahí (mejor en móvil)
   if ('serviceWorker' in navigator && Notification.permission === 'granted') {
     try {
       const reg = await navigator.serviceWorker.ready;
@@ -36,14 +39,14 @@ export async function triggerAppNotification({
           body,
           tag,
           renotify: true,
-          icon: '/favicon.ico',
-          badge: '/favicon.ico',
+          icon: resolvedIcon,
+          badge: resolvedBadge,
           data: { url },
         });
         return true;
       }
     } catch {
-      // Si falla el SW, caemos al Notification normal de abajo
+      // Fallback a Notification estándar
     }
   }
 
@@ -56,7 +59,7 @@ export async function triggerAppNotification({
       body,
       tag,
       renotify: true,
-      icon: '/favicon.ico',
+      icon: resolvedIcon,
       data: { url },
     });
 
