@@ -8,40 +8,55 @@ import {
   removeVisitedProduct,
 } from '../utils/recentlyVisited';
 
+function safeGetVisited() {
+  try {
+    const list = getRecentlyVisitedProducts();
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function RecentlyVisitedSection({
   title = 'Vistos recientemente',
   limit = 8,
   refreshKey = 0,
 }) {
-  const [items, setItems] = useState(() => getRecentlyVisitedProducts());
+  const [items, setItems] = useState(() => safeGetVisited());
 
   useEffect(() => {
-    setItems(getRecentlyVisitedProducts());
+    setItems(safeGetVisited());
   }, [refreshKey]);
 
   useEffect(() => {
     const handleStorage = (event) => {
-      if (!event.key || event.key === 'mc_recently_visited_v1') {
-        setItems(getRecentlyVisitedProducts());
+      if (!event?.key || event.key === 'mc_recently_visited_v1') {
+        setItems(safeGetVisited());
       }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  if (!items || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0) {
     return null;
   }
 
   const visibleItems = items.slice(0, limit);
 
   const handleRemoveOne = (idOrSlug) => {
-    const next = removeVisitedProduct(idOrSlug);
-    setItems(next);
+    try {
+      const next = removeVisitedProduct(idOrSlug);
+      setItems(Array.isArray(next) ? next : []);
+    } catch {
+      setItems([]);
+    }
   };
 
   const handleClearAll = () => {
-    clearRecentlyVisitedProducts();
+    try {
+      clearRecentlyVisitedProducts();
+    } catch {}
     setItems([]);
   };
 
@@ -67,17 +82,21 @@ export default function RecentlyVisitedSection({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
-        {visibleItems.map((item) => {
-          const targetPath = `/producto/${encodeURIComponent(item.slug || item.id)}`;
+        {visibleItems.map((item, idx) => {
+          if (!item) return null;
+          const slugOrId = item.slug || item.id || idx;
+          const targetPath = `/producto/${encodeURIComponent(String(slugOrId))}`;
+          const imgSrc =
+            item.image || 'https://placehold.co/600x600/e2e8f0/123B5D?text=Market+Colombia';
           return (
             <div
-              key={`${item.id}-${item.slug}`}
+              key={`${item.id ?? idx}-${item.slug ?? idx}`}
               className="group relative rounded-2xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:shadow-sm transition overflow-hidden flex flex-col justify-between"
             >
               <button
                 type="button"
                 onClick={() => handleRemoveOne(item.id || item.slug)}
-                aria-label={`Quitar ${item.title} del historial`}
+                aria-label={`Quitar ${item.title || 'producto'} del historial`}
                 title="Quitar del historial"
                 className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-white/90 border border-slate-200 text-slate-600 hover:text-[#D94F4F] flex items-center justify-center shadow-sm"
               >
@@ -87,22 +106,22 @@ export default function RecentlyVisitedSection({
               <Link to={targetPath} className="block p-2.5 flex-1">
                 <div className="aspect-square w-full rounded-xl bg-white border border-slate-200 overflow-hidden mb-2">
                   <img
-                    src={item.image}
-                    alt={item.title}
+                    src={imgSrc}
+                    alt={item.title || 'Producto'}
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                   />
                 </div>
                 <h3 className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                  {item.title}
+                  {item.title || 'Producto'}
                 </h3>
                 <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                  {item.seller_name}
+                  {item.seller_name || 'Market Colombia'}
                 </p>
               </Link>
 
               <div className="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-1">
                 <span className="text-xs sm:text-sm font-extrabold text-[#123B5D]">
-                  {formatCOP(item.price)}
+                  {formatCOP(Number(item.price) || 0)}
                 </span>
                 <Link
                   to={targetPath}
