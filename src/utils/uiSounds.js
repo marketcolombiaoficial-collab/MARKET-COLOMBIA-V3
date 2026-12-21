@@ -25,7 +25,11 @@ function notifyListeners() {
 
 export function subscribeSoundPlayer(listener) {
   listeners.add(listener);
-  listener(getPlayerState());
+  try {
+    listener(getPlayerState());
+  } catch {
+    // Ignorar
+  }
   return () => {
     listeners.delete(listener);
   };
@@ -86,7 +90,7 @@ export function getSoundVolume() {
   try {
     const raw = window.localStorage.getItem(SOUND_VOLUME_KEY);
     const num = raw === null ? 1.0 : Number(raw);
-    if (Number.isNaN(num)) return 1.0;
+    if (!Number.isFinite(num)) return 1.0;
     return Math.min(MAX_SOUND_GAIN, Math.max(0, num));
   } catch {
     return 1.0;
@@ -102,12 +106,17 @@ function applyGainToGraph(gainValue) {
     }
   }
   if (activeAudioElement) {
-    activeAudioElement.volume = 1.0;
+    try {
+      activeAudioElement.volume = 1.0;
+    } catch {
+      // Ignorar
+    }
   }
 }
 
 export function setSoundVolume(vol) {
-  const clamped = Math.min(MAX_SOUND_GAIN, Math.max(0, Number(vol) || 0));
+  const numeric = Number(vol);
+  const clamped = Math.min(MAX_SOUND_GAIN, Math.max(0, Number.isFinite(numeric) ? numeric : 1.0));
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(SOUND_VOLUME_KEY, String(clamped));
@@ -121,10 +130,14 @@ export function setSoundVolume(vol) {
 }
 
 function ensureAudioGraph(audioEl) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !audioEl) return;
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) {
-    audioEl.volume = Math.min(1, getSoundVolume());
+    try {
+      audioEl.volume = Math.min(1, getSoundVolume());
+    } catch {
+      // Ignorar
+    }
     return;
   }
 
@@ -157,7 +170,11 @@ function ensureAudioGraph(audioEl) {
     audioEl.volume = 1.0;
     applyGainToGraph(getSoundVolume());
   } catch {
-    audioEl.volume = Math.min(1, getSoundVolume());
+    try {
+      audioEl.volume = Math.min(1, getSoundVolume());
+    } catch {
+      // Ignorar
+    }
   }
 }
 
@@ -300,44 +317,82 @@ export function seekSound(seconds) {
 export function playOrResumeSound(eventKey = 'tap', draftEntry = null) {
   if (!isSoundEnabled() || typeof window === 'undefined') return Promise.resolve(false);
 
-  const entry = draftEntry || getCustomSoundsMap()[eventKey];
-  const src = typeof entry === 'string' ? entry : entry?.url;
+  try {
+    const entry = draftEntry || getCustomSoundsMap()[eventKey];
+    const src = typeof entry === 'string' ? entry : entry?.url;
 
-  if (!src) {
-    pauseSound();
-    try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (AudioContextClass) {
-        const ctx = new AudioContextClass();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        const freqMap = { tap: 520, edit: 587.33, success: 659.25 };
-        osc.frequency.setValueAtTime(freqMap[eventKey] || 520, ctx.currentTime);
-        const vol = getSoundVolume();
-        gain.gain.setValueAtTime(Math.max(0.005, 0.05 * vol), ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.15);
+    if (!src) {
+      pauseSound();
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          const ctx = new AudioContextClass();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          const freqMap = { tap: 520, edit: 587.33, success: 659.25 };
+          osc.frequency.setValueAtTime(freqMap[eventKey] || 520, ctx.currentTime);
+          const vol = getSoundVolume();
+          gain.gain.setValueAtTime(Math.max(0.005, 0.05 * vol), ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.15);
+        }
+      } catch {
+        // Ignorar
       }
-    } catch {
-      // Ignorar
+      notifyListeners();
+      return Promise.resolve(false);
     }
-    notifyListeners();
-    return Promise.resolve(false);
-  }
 
-  if (
-    activeAudioElement &&
-    activeEventKey === eventKey &&
-    activeAudioElement.src === src &&
-    activeAudioElement.paused
-  ) {
-    ensureAudioGraph(activeAudioElement);
+    if (
+      activeAudioElement &&
+      activeEventKey === eventKey &&
+      activeAudioElement.src === src &&
+      activeAudioElement.paused
+    ) {
+      ensureAudioGraph(activeAudioElement);
+      notifyListeners();
+      return activeAudioElement
+        .play()
+        .then(() => {
+          notifyListeners();
+          return true;
+        })
+        .catch(() => {
+          notifyListeners();
+          return false;
+        });
+    }
+
+    if (activeAudioElement) {
+      try {
+        activeAudioElement.pause();
+      } catch {
+        // Ignorar
+      }
+    }
+
+    const audio = new Audio(src);
+    audio.crossOrigin = 'anonymous';
+    activeAudioElement = audio;
+    activeEventKey = eventKey;
+
+    ensureAudioGraph(audio);
+
+    audio.onloadedmetadata = () => notifyListeners();
+    audio.ontimeupdate = () => notifyListeners();
+    audio.onplay = () => notifyListeners();
+    audio.onpause = () => notifyListeners();
+    audio.onended = () => {
+      audio.currentTime = 0;
+      notifyListeners();
+    };
+
     notifyListeners();
-    return activeAudioElement
+    return audio
       .play()
       .then(() => {
         notifyListeners();
@@ -347,45 +402,15 @@ export function playOrResumeSound(eventKey = 'tap', draftEntry = null) {
         notifyListeners();
         return false;
       });
+  } catch {
+    return Promise.resolve(false);
   }
-
-  if (activeAudioElement) {
-    try {
-      activeAudioElement.pause();
-    } catch {
-      // Ignorar
-    }
-  }
-
-  const audio = new Audio(src);
-  audio.crossOrigin = 'anonymous';
-  activeAudioElement = audio;
-  activeEventKey = eventKey;
-
-  ensureAudioGraph(audio);
-
-  audio.onloadedmetadata = () => notifyListeners();
-  audio.ontimeupdate = () => notifyListeners();
-  audio.onplay = () => notifyListeners();
-  audio.onpause = () => notifyListeners();
-  audio.onended = () => {
-    audio.currentTime = 0;
-    notifyListeners();
-  };
-
-  notifyListeners();
-  return audio
-    .play()
-    .then(() => {
-      notifyListeners();
-      return true;
-    })
-    .catch(() => {
-      notifyListeners();
-      return false;
-    });
 }
 
 export function playSoftSound(eventKey = 'tap') {
-  playOrResumeSound(eventKey);
+  try {
+    void playOrResumeSound(eventKey);
+  } catch {
+    // Ignorar
+  }
 }
