@@ -4,6 +4,14 @@ import App from './App';
 import './index.css';
 import { registerMarketServiceWorker } from './utils/registerServiceWorker';
 
+function formatErrorDetails(err) {
+  if (!err) return 'Error sin mensaje';
+  if (typeof err === 'string') return err;
+  const name = err.name || 'Error';
+  const msg = err.message || '(sin mensaje)';
+  return `${name}: ${msg}`;
+}
+
 class AppErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -11,11 +19,11 @@ class AppErrorBoundary extends React.Component {
   }
 
   static getDerivedStateFromError(error) {
-    return { error };
+    return { error: error || new Error('Error sin mensaje') };
   }
 
   componentDidCatch(error, info) {
-    this.setState({ error, info });
+    this.setState({ error: error || new Error('Error sin mensaje'), info });
   }
 
   render() {
@@ -27,10 +35,10 @@ class AppErrorBoundary extends React.Component {
               Error al cargar Market Colombia
             </h1>
             <p className="text-xs text-slate-600">
-              Se capturó un fallo en pantalla para evitar la hoja en blanco. Copia este mensaje si necesitas soporte:
+              Se capturó un fallo en pantalla para evitar la hoja en blanco:
             </p>
             <pre className="bg-red-50 border border-red-200 text-red-950 p-4 rounded-2xl text-xs whitespace-pre-wrap break-all">
-              {String(this.state.error?.message || this.state.error)}
+              {formatErrorDetails(this.state.error)}
             </pre>
             {this.state.info?.componentStack && (
               <pre className="bg-slate-100 border border-slate-200 text-slate-800 p-3 rounded-2xl text-[11px] whitespace-pre-wrap overflow-x-auto">
@@ -59,6 +67,15 @@ class AppErrorBoundary extends React.Component {
     }
     return this.props.children;
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (event) => {
+    console.error('MC_WINDOW_ERROR:', event?.error || event?.message || event);
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    console.error('MC_UNHANDLED_REJECTION:', event?.reason || event);
+  });
 }
 
 registerMarketServiceWorker();
