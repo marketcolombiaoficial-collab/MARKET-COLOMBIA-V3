@@ -218,7 +218,6 @@ export default function ProfilePage({
   const orderRefs = useRef({});
   const evidenceInputRef = useRef(null);
 
-  // Carrito / Checkout multi-fila + calculador de envío
   const [cartAddress, setCartAddress] = useState('');
   const [cartPhone, setCartPhone] = useState('');
   const [cartNotes, setCartNotes] = useState('');
@@ -227,15 +226,12 @@ export default function ProfilePage({
   const [cartShippingTier, setCartShippingTier] = useState('Estándar');
   const [submittingCartOrder, setSubmittingCartOrder] = useState(false);
 
-  // Buzón hacia /admin
   const [feedbackSubject, setFeedbackSubject] = useState('');
   const [feedbackBody, setFeedbackBody] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
 
-  // Ajustes locales de interfaz
   const [soundEnabledLocal, setSoundEnabledLocal] = useState(true);
 
-  // Autenticación y gestión de contraseña con Supabase Auth
   const [authMode, setAuthMode] = useState('login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -243,12 +239,10 @@ export default function ProfilePage({
   const [authName, setAuthName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Cambio de contraseña
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordRepeat, setNewPasswordRepeat] = useState('');
   const [passwordUpdating, setPasswordUpdating] = useState(false);
 
-  // Devoluciones y reembolsos
   const [requestKind, setRequestKind] = useState('return');
   const [returnOrderId, setReturnOrderId] = useState('');
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
@@ -1879,7 +1873,6 @@ export default function ProfilePage({
         }
       `}</style>
 
-      {/* Encabezado principal */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#091F33] via-[#123B5D] to-[#1D5A8A] text-white p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 shadow-xl border border-white/10">
         <div className="pointer-events-none absolute -right-14 -top-14 w-52 h-52 rounded-full bg-[#F2C14E]/15 blur-2xl" />
         <div className="relative z-10">
@@ -1902,7 +1895,6 @@ export default function ProfilePage({
         </Link>
       </div>
 
-      {/* Hub superior */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5">
         {hubCards.map((card) => {
           const Icon = card.icon;
@@ -1946,7 +1938,6 @@ export default function ProfilePage({
         })}
       </div>
 
-      {/* Tarjeta Visa destacada */}
       {pendingConfirmGroups.length > 0 && (
         <div className="mt-6 space-y-3">
           {pendingConfirmGroups.map((grp) => {
@@ -2024,7 +2015,6 @@ export default function ProfilePage({
         </div>
       )}
 
-      {/* Navegación por pestañas */}
       <div className="flex flex-wrap gap-2 mt-6 mb-6">
         {sections.map((sec) => {
           const Icon = sec.icon;
@@ -2079,7 +2069,6 @@ export default function ProfilePage({
         </div>
       ) : (
         <div key={activeSection} className="mc-tab-enter">
-          {/* CARRITO */}
           {activeSection === 'cart' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7">
               <div className="lg:col-span-8 bg-gradient-to-br from-white via-slate-50/70 to-sky-50/40 rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-5">
@@ -3927,7 +3916,6 @@ export default function ProfilePage({
         </div>
       )}
 
-      {/* Modal de cancelación antes del envío */}
       {cancelOrderTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
