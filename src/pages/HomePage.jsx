@@ -26,6 +26,8 @@ function FiltersContent({
   categories,
   onClearFilters,
 }) {
+  const safeCategories = Array.isArray(categories) ? categories : [];
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -56,7 +58,7 @@ function FiltersContent({
           className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#123B5D]"
         >
           <option value="all">Todas las categorías</option>
-          {categories.map((cat) => (
+          {safeCategories.map((cat) => (
             <option key={cat.id} value={cat.id}>
               {cat.name}
             </option>
@@ -108,13 +110,13 @@ function FiltersContent({
 }
 
 export default function HomePage({
-  products,
-  categories,
-  loading,
-  searchQuery,
-  setSearchQuery,
-  storeSettings,
-  user,
+  products = [],
+  categories = [],
+  loading = false,
+  searchQuery = '',
+  setSearchQuery = () => {},
+  storeSettings = {},
+  user = null,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
@@ -123,20 +125,26 @@ export default function HomePage({
   const [sortBy, setSortBy] = useState('newest');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
+  const safeProducts = Array.isArray(products) ? products : [];
+  const safeCategories = Array.isArray(categories) ? categories : [];
+  const safeSearch = String(searchQuery || '');
+
   const categoryMap = useMemo(() => {
     const map = {};
-    categories.forEach((c) => {
-      map[c.id] = c.name;
+    safeCategories.forEach((c) => {
+      if (c && c.id !== undefined) {
+        map[c.id] = c.name;
+      }
     });
     return map;
-  }, [categories]);
+  }, [safeCategories]);
 
   const filteredProducts = useMemo(() => {
-    return products
-      .filter((p) => p.status === 'published')
+    return safeProducts
+      .filter((p) => p && p.status === 'published')
       .filter((p) => {
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
+        if (safeSearch.trim()) {
+          const q = safeSearch.toLowerCase();
           const inTitle = (p.title || '').toLowerCase().includes(q);
           const inSeller = (p.seller_name || '').toLowerCase().includes(q);
           const inBrand = (p.brand || '').toLowerCase().includes(q);
@@ -144,7 +152,7 @@ export default function HomePage({
           const inCat = (categoryMap[p.category_id] || '').toLowerCase().includes(q);
           if (!inTitle && !inSeller && !inBrand && !inDesc && !inCat) return false;
         }
-        if (selectedCategory !== 'all' && p.category_id !== selectedCategory) {
+        if (selectedCategory !== 'all' && String(p.category_id) !== String(selectedCategory)) {
           return false;
         }
         if (onlyAvailable && (!p.is_available || Number(p.stock_quantity) <= 0)) {
@@ -159,13 +167,15 @@ export default function HomePage({
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'price_asc') return Number(a.price) - Number(b.price);
-        if (sortBy === 'price_desc') return Number(b.price) - Number(a.price);
-        return new Date(b.created_at) - new Date(a.created_at);
+        if (sortBy === 'price_asc') return Number(a.price || 0) - Number(b.price || 0);
+        if (sortBy === 'price_desc') return Number(b.price || 0) - Number(a.price || 0);
+        const timeA = a?.created_at ? new Date(a.created_at).getTime() : 0;
+        const timeB = b?.created_at ? new Date(b.created_at).getTime() : 0;
+        return timeB - timeA;
       });
   }, [
-    products,
-    searchQuery,
+    safeProducts,
+    safeSearch,
     selectedCategory,
     onlyAvailable,
     minPrice,
@@ -192,7 +202,7 @@ export default function HomePage({
     setMinPrice,
     maxPrice,
     setMaxPrice,
-    categories,
+    categories: safeCategories,
     onClearFilters: clearFilters,
   };
 
