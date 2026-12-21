@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { supabase } from './lib/supabaseClient';
 import { STORE_DEFAULTS } from './config/storeDefaults';
 import {
@@ -389,18 +389,23 @@ export default function App() {
 
   const loadStoreData = useCallback(async () => {
     setLoading(true);
-    const [prodRes, catRes, setRes] = await Promise.all([
-      supabase.from('products').select('*').order('created_at', { ascending: false }),
-      supabase.from('categories').select('*').order('name', { ascending: true }),
-      supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(),
-    ]);
+    try {
+      const [prodRes, catRes, setRes] = await Promise.all([
+        supabase.from('products').select('*').order('created_at', { ascending: false }),
+        supabase.from('categories').select('*').order('name', { ascending: true }),
+        supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(),
+      ]);
 
-    setProducts(prodRes.data || []);
-    setCategories(catRes.data || []);
-    if (setRes.data) {
-      applyStoreSettings(setRes.data);
+      setProducts(prodRes?.data || []);
+      setCategories(catRes?.data || []);
+      if (setRes?.data) {
+        applyStoreSettings(setRes.data);
+      }
+    } catch {
+      // Evitar pantalla en blanco si Supabase tarda o falla en el arranque
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [applyStoreSettings]);
 
   const refreshUnreadNotifications = useCallback(async (currentUser) => {
@@ -409,14 +414,18 @@ export default function App() {
       setUnreadNotifications(0);
       return;
     }
-    const { data } = await supabase
-      .from('orders')
-      .select('id, status, last_status_seen_by_buyer')
-      .ilike('buyer_email', email)
-      .eq('last_status_seen_by_buyer', false);
+    try {
+      const { data } = await supabase
+        .from('orders')
+        .select('id, status, last_status_seen_by_buyer')
+        .ilike('buyer_email', email)
+        .eq('last_status_seen_by_buyer', false);
 
-    const rows = data || [];
-    setUnreadNotifications(rows.length);
+      const rows = data || [];
+      setUnreadNotifications(rows.length);
+    } catch {
+      // Ignorar fallo temporal de red
+    }
   }, []);
 
   useEffect(() => {
@@ -424,7 +433,6 @@ export default function App() {
     loadStoreData();
   }, [loadStoreData]);
 
-  // Sincroniza cambios de store_settings (incluyendo custom_sounds) en tiempo real para todos los dispositivos
   useEffect(() => {
     const channel = supabase
       .channel('app_store_settings_realtime')
@@ -449,7 +457,6 @@ export default function App() {
     };
   }, [applyStoreSettings]);
 
-  // Sincroniza en tiempo real cambios de pedidos y envíos para campana + Web Push iguales en PC y celular
   useEffect(() => {
     const channel = supabase
       .channel('app_orders_shipments_realtime')
@@ -517,22 +524,21 @@ export default function App() {
       const currentUser = data?.user || null;
       setUser(currentUser);
       refreshUnreadNotifications(currentUser);
-    });
+    }).catch(() => {});
+
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       const currentUser = session?.user || null;
       setUser(currentUser);
       refreshUnreadNotifications(currentUser);
     });
-    return () => authListener.subscription.unsubscribe();
+    return () => authListener?.subscription?.unsubscribe();
   }, [refreshUnreadNotifications]);
 
-  // Sincroniza telemetría de red y dispositivo (IP aproximada, ubicación y User-Agent) en sesión activa
   useEffect(() => {
     if (!user?.id) return;
     syncClientTelemetry();
   }, [user?.id]);
 
-  // Vigila cada 5 segundos si el usuario con sesión activa es bloqueado
   useEffect(() => {
     if (!user?.email) return;
 
@@ -570,6 +576,25 @@ export default function App() {
   const combinedUnreadCount = notificationPrefs.inAppBell
     ? Math.max(unreadNotifications, unreadFeedCount)
     : 0;
+
+  const profileElement = (
+    <ProfilePage
+      user={user}
+      products={products}
+      storeSettings={storeSettings}
+      onNotificationsUpdated={() => refreshUnreadNotifications(user)}
+      cartItems={cartItems}
+      onUpdateCartItemQty={handleUpdateCartItemQty}
+      onRemoveCartItem={handleRemoveCartItem}
+      onPruneCartItems={handlePruneCartItems}
+      onClearCart={handleClearCart}
+      notificationPrefs={notificationPrefs}
+      onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
+      groupedNotifications={groupedNotifications}
+      onMarkNotificationsRead={handleMarkNotificationsRead}
+      onNotifyEvent={pushUnifiedNotification}
+    />
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
@@ -647,27 +672,8 @@ export default function App() {
               />
             }
           />
-          <Route
-            path="/perfil"
-            element={
-              <ProfilePage
-                user={user}
-                products={products}
-                storeSettings={storeSettings}
-                onNotificationsUpdated={() => refreshUnreadNotifications(user)}
-                cartItems={cartItems}
-                onUpdateCartItemQty={handleUpdateCartItemQty}
-                onRemoveCartItem={handleRemoveCartItem}
-                onPruneCartItems={handlePruneCartItems}
-                onClearCart={handleClearCart}
-                notificationPrefs={notificationPrefs}
-                onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
-                groupedNotifications={groupedNotifications}
-                onMarkNotificationsRead={handleMarkNotificationsRead}
-                onNotifyEvent={pushUnifiedNotification}
-              />
-            }
-          />
+          <Route path="/perfil" element={profileElement} />
+          <Route path="/profile" element={profileElement} />
           <Route
             path="/admin"
             element={
@@ -682,6 +688,7 @@ export default function App() {
               />
             }
           />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
 
