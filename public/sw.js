@@ -1,5 +1,5 @@
-const DEFAULT_ICON = '/market-colombia-icon.png';
-const DEFAULT_BADGE = '/market-colombia-icon.png';
+const DEFAULT_ICON = 'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
+const DEFAULT_BADGE = 'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
