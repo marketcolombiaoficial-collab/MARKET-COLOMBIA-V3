@@ -5,6 +5,27 @@ const CUSTOM_SOUNDS_KEY = 'mc_custom_sounds_map_v1';
 let customSoundsCache = {};
 let soundVolumeCache = 0.35;
 
+let activeAudio = null;
+let activeKind = '';
+let activeUrl = '';
+let activeStatus = 'idle';
+const listeners = new Set();
+
+function emitPlayerState() {
+  const snapshot = {
+    kind: activeKind,
+    url: activeUrl,
+    status: activeStatus,
+    currentTime: activeAudio ? activeAudio.currentTime || 0 : 0,
+    duration: activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0,
+  };
+  listeners.forEach((cb) => {
+    try {
+      cb(snapshot);
+    } catch {}
+  });
+}
+
 function sanitizeSoundsMap(input) {
   if (!input || typeof input !== 'object') return {};
   const clean = {};
@@ -29,9 +50,7 @@ export function loadCustomSoundsMap() {
 }
 
 export function getCustomSoundsMap() {
-  if (Object.keys(customSoundsCache).length > 0) {
-    return { ...customSoundsCache };
-  }
+  if (Object.keys(customSoundsCache).length > 0) return { ...customSoundsCache };
   return loadCustomSoundsMap();
 }
 
@@ -44,13 +63,8 @@ export function setCustomSoundsMap(nextMap) {
   return clean;
 }
 
-export function setGlobalCustomSounds(nextMap) {
-  return setCustomSoundsMap(nextMap);
-}
-
-export function replaceAllCustomSounds(nextMap) {
-  return setCustomSoundsMap(nextMap);
-}
+export const setGlobalCustomSounds = setCustomSoundsMap;
+export const replaceAllCustomSounds = setCustomSoundsMap;
 
 export function isSoundEnabled() {
   try {
@@ -85,7 +99,99 @@ export function setSoundVolume(vol) {
   try {
     localStorage.setItem(SOUND_VOLUME_KEY, String(clamped));
   } catch {}
+  if (activeAudio) activeAudio.volume = clamped;
+  emitPlayerState();
   return clamped;
+}
+
+export function validateAudioDuration(source, maxSeconds = 12) {
+  return new Promise((resolve) => {
+    if (!source || typeof Audio === 'undefined') {
+      resolve({ ok: true, duration: 0 });
+      return;
+    }
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+    const cleanup = () => {
+      if (typeof source !== 'string') {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    };
+    audio.onloadedmetadata = () => {
+      const duration = Number(audio.duration) || 0;
+      cleanup();
+      resolve({ ok: duration <= maxSeconds, duration });
+    };
+    audio.onerror = () => {
+      cleanup();
+      resolve({ ok: false, duration: 0 });
+    };
+    audio.src = url;
+  });
+}
+
+export function subscribeSoundPlayer(callback) {
+  if (typeof callback !== 'function') return () => {};
+  listeners.add(callback);
+  emitPlayerState();
+  return () => {
+    listeners.delete(callback);
+  };
+}
+
+export function pauseSound() {
+  if (activeAudio && !activeAudio.paused) {
+    activeAudio.pause();
+    activeStatus = 'paused';
+    emitPlayerState();
+  }
+}
+
+export function playOrResumeSound(kind = 'tap', overrideUrl = '') {
+  if (!isSoundEnabled()) return;
+  const map = getCustomSoundsMap();
+  const targetUrl = (overrideUrl || map[kind] || '').trim();
+  const volume = getSoundVolume();
+
+  if (targetUrl && typeof Audio !== 'undefined') {
+    if (activeAudio && activeUrl === targetUrl && activeStatus === 'paused') {
+      activeStatus = 'playing';
+      activeAudio.volume = volume;
+      activeAudio.play().catch(() => {});
+      emitPlayerState();
+      return;
+    }
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+      } catch {}
+    }
+    const audio = new Audio(targetUrl);
+    audio.volume = volume;
+    activeAudio = audio;
+    activeKind = kind;
+    activeUrl = targetUrl;
+    activeStatus = 'playing';
+    audio.onended = () => {
+      activeStatus = 'ended';
+      emitPlayerState();
+    };
+    audio.onerror = () => {
+      activeStatus = 'error';
+      emitPlayerState();
+    };
+    audio.play().catch(() => {
+      activeStatus = 'error';
+      emitPlayerState();
+    });
+    emitPlayerState();
+    return;
+  }
+
+  playSoftSound(kind);
 }
 
 export function playSoftSound(kind = 'tap') {
