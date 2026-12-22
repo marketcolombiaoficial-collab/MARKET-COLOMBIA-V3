@@ -1,3 +1,6 @@
+export const MAX_SOUND_DURATION_SEC = 12;
+export const MAX_SOUND_GAIN = 1;
+
 const SOUND_PREF_KEY = 'mc_sound_effects_enabled_v1';
 const SOUND_VOLUME_KEY = 'mc_sound_effects_volume_v1';
 const CUSTOM_SOUNDS_KEY = 'mc_custom_sounds_map_v1';
@@ -86,7 +89,7 @@ export function getSoundVolume() {
   try {
     const raw = localStorage.getItem(SOUND_VOLUME_KEY);
     const num = raw !== null ? Number(raw) : soundVolumeCache;
-    if (Number.isFinite(num) && num >= 0 && num <= 1) {
+    if (Number.isFinite(num) && num >= 0 && num <= MAX_SOUND_GAIN) {
       soundVolumeCache = num;
       return num;
     }
@@ -95,7 +98,7 @@ export function getSoundVolume() {
 }
 
 export function setSoundVolume(vol) {
-  const clamped = Math.max(0, Math.min(1, Number(vol) || 0));
+  const clamped = Math.max(0, Math.min(MAX_SOUND_GAIN, Number(vol) || 0));
   soundVolumeCache = clamped;
   try {
     localStorage.setItem(SOUND_VOLUME_KEY, String(clamped));
@@ -105,7 +108,7 @@ export function setSoundVolume(vol) {
   return clamped;
 }
 
-export function validateAudioDuration(source, maxSeconds = 12) {
+export function validateAudioDuration(source, maxSeconds = MAX_SOUND_DURATION_SEC) {
   return new Promise((resolve) => {
     if (!source || typeof Audio === 'undefined') {
       resolve({ ok: true, duration: 0 });
