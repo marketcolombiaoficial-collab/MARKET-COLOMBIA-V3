@@ -1,23 +1,33 @@
-const DEFAULT_ICON =
-  'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
-const DEFAULT_BADGE = DEFAULT_ICON;
+/* Service Worker - Market Colombia */
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
 
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
-    payload = { body: event.data ? event.data.text() : 'Nueva alerta en Market Colombia' };
+    payload = {
+      title: 'Market Colombia',
+      body: event.data ? event.data.text() : 'Tienes una nueva actualización.',
+    };
   }
 
   const title = payload.title || 'Market Colombia';
+  const targetUrl = payload.target_url || payload.url || '/perfil?tab=notifications';
   const options = {
-    body: payload.body || 'Tienes una actualización pendiente.',
-    icon: payload.icon || DEFAULT_ICON,
-    badge: payload.badge || DEFAULT_BADGE,
-    tag: payload.tag || 'mc-general',
+    body: payload.body || 'Nueva notificación en tu cuenta.',
+    tag: payload.tag || 'mc-push',
     renotify: true,
-    data: { url: payload.url || '/admin' },
+    icon: payload.icon || '/favicon.ico',
+    badge: payload.badge || '/favicon.ico',
+    image: payload.image_url || undefined,
+    data: { url: targetUrl },
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
@@ -25,19 +35,25 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/admin';
+  const targetUrl =
+    (event.notification && event.notification.data && event.notification.data.url) ||
+    '/perfil?tab=notifications';
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          client.navigate(targetUrl);
-          return client.focus();
+          client.focus();
+          if ('navigate' in client && targetUrl) {
+            client.navigate(targetUrl).catch(() => {});
+          }
+          return;
         }
       }
-      if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
       }
+      return undefined;
     })
   );
 });
