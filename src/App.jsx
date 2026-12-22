@@ -8,6 +8,10 @@ import {
   getSoundVolume,
   playOrResumeSound,
 } from './utils/uiSounds';
+import {
+  registerServiceWorkerAndSubscribePush,
+  dispatchExternalNotification,
+} from './utils/appNotifications';
 import { startBlockWatcher } from './utils/userAccessGuard';
 import { syncClientTelemetry } from './utils/clientTelemetry';
 import Navbar from './components/Navbar';
@@ -190,36 +194,70 @@ export default function App() {
     } catch {}
   }, []);
 
-  const handleUpdateNotificationPrefs = useCallback(async (patchOrUpdater) => {
-    const wantsPush =
-      typeof patchOrUpdater === 'function'
-        ? false
-        : Boolean(patchOrUpdater?.webPushEnabled);
-
-    setNotificationPrefs((prev) => {
-      const next =
-        typeof patchOrUpdater === 'function'
-          ? patchOrUpdater(prev)
-          : { ...prev, ...(patchOrUpdater || {}) };
-      return { ...DEFAULT_NOTIFICATION_PREFS, ...next };
-    });
-
-    if (
-      wantsPush &&
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'default'
-    ) {
+  const syncPushSubscription = useCallback(
+    async (currentUser) => {
+      if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+      const shouldSubscribe =
+        notificationPrefs.webPushEnabled ||
+        (typeof Notification !== 'undefined' && Notification.permission === 'granted');
+      if (!shouldSubscribe) return;
       try {
-        const perm = await Notification.requestPermission();
-        if (perm !== 'granted') {
+        const email = currentUser?.email || null;
+        const audience =
+          email && String(email).trim().toLowerCase() === ADMIN_LEADER_EMAIL ? 'admin' : 'user';
+        await registerServiceWorkerAndSubscribePush({
+          supabase,
+          userEmail: email,
+          audience,
+        });
+      } catch {}
+    },
+    [notificationPrefs.webPushEnabled]
+  );
+
+  useEffect(() => {
+    syncPushSubscription(user);
+  }, [user, syncPushSubscription]);
+
+  const handleUpdateNotificationPrefs = useCallback(
+    async (patchOrUpdater) => {
+      const wantsPush =
+        typeof patchOrUpdater === 'function'
+          ? false
+          : Boolean(patchOrUpdater?.webPushEnabled);
+
+      let nextPrefsSnapshot = notificationPrefs;
+      setNotificationPrefs((prev) => {
+        const next =
+          typeof patchOrUpdater === 'function'
+            ? patchOrUpdater(prev)
+            : { ...prev, ...(patchOrUpdater || {}) };
+        nextPrefsSnapshot = { ...DEFAULT_NOTIFICATION_PREFS, ...next };
+        return nextPrefsSnapshot;
+      });
+
+      if (
+        wantsPush &&
+        typeof window !== 'undefined' &&
+        'Notification' in window
+      ) {
+        try {
+          const perm =
+            Notification.permission === 'default'
+              ? await Notification.requestPermission()
+              : Notification.permission;
+          if (perm !== 'granted') {
+            setNotificationPrefs((prev) => ({ ...prev, webPushEnabled: false }));
+          } else {
+            await syncPushSubscription(user);
+          }
+        } catch {
           setNotificationPrefs((prev) => ({ ...prev, webPushEnabled: false }));
         }
-      } catch {
-        setNotificationPrefs((prev) => ({ ...prev, webPushEnabled: false }));
       }
-    }
-  }, []);
+    },
+    [notificationPrefs, syncPushSubscription, user]
+  );
 
   const pushUnifiedNotification = useCallback(
     (entry) => {
@@ -262,11 +300,14 @@ export default function App() {
         } catch {}
       }
 
+      const recipientEmail = entry.recipient_email || user?.email || null;
+      const audience = entry.audience || 'user';
+
       if (entry.persist !== false) {
         persistNotificationToDb({
           event_key: dedupId,
-          recipient_email: entry.recipient_email || user?.email || null,
-          audience: entry.audience || 'user',
+          recipient_email: recipientEmail,
+          audience,
           category,
           title: newItem.title,
           body: newItem.body,
@@ -277,11 +318,30 @@ export default function App() {
         });
       }
 
+      if (entry.dispatchExternal !== false) {
+        dispatchExternalNotification({
+          event_key: dedupId,
+          recipient_email: recipientEmail,
+          audience,
+          title: newItem.title,
+          body: newItem.body,
+          target_url: newItem.target_url,
+          image_url: newItem.image_url,
+          channels: entry.channels || {
+            push: true,
+            telegram: true,
+            email: true,
+            whatsapp: Boolean(entry.whatsapp),
+          },
+        }).catch(() => {});
+      }
+
       if (
         notificationPrefs.webPushEnabled &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
-        Notification.permission === 'granted'
+        Notification.permission === 'granted' &&
+        !('serviceWorker' in navigator)
       ) {
         try {
           const n = new Notification(newItem.title, {
@@ -511,21 +571,31 @@ export default function App() {
     loadStoreData();
   }, [loadStoreData]);
 
-  // Aviso al líder cuando entra un visitante sin sesión (1 vez por pestaña)
+  // Aviso al líder cuando entra un visitante sin sesión (1 vez por pestaña) + despacho externo
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.sessionStorage.getItem(SESSION_VISIT_KEY)) return;
     window.sessionStorage.setItem(SESSION_VISIT_KEY, '1');
+    const eventKey = `visitor_connect_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const body = `Un visitante abrió ${window.location.pathname || '/'} (revisa telemetría en Admin).`;
     persistNotificationToDb({
-      event_key: `visitor_connect_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      event_key: eventKey,
       recipient_email: ADMIN_LEADER_EMAIL,
       audience: 'admin',
       category: 'security',
       title: 'Nueva conexión en Market Colombia',
-      body: `Un visitante abrió ${window.location.pathname || '/'} (revisa telemetría en Admin).`,
+      body,
       target_url: '/admin',
       metadata: { path: window.location.pathname || '/', ua: navigator.userAgent || '' },
     });
+    dispatchExternalNotification({
+      event_key: eventKey,
+      recipient_email: ADMIN_LEADER_EMAIL,
+      audience: 'admin',
+      title: 'Nueva conexión en Market Colombia',
+      body,
+      target_url: '/admin',
+    }).catch(() => {});
   }, [persistNotificationToDb]);
 
   useEffect(() => {
@@ -584,6 +654,7 @@ export default function App() {
               target_url: row.target_url || '/perfil?tab=notifications',
               createdAt: row.created_at,
               persist: false,
+              dispatchExternal: false,
             });
           }
         )
@@ -623,6 +694,7 @@ export default function App() {
               title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
               body: row.delivery_note || 'Hubo un cambio en tu pedido.',
               persist: false,
+              dispatchExternal: false,
             });
           }
         })
@@ -641,6 +713,7 @@ export default function App() {
               row.fail_reason ||
               (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
             persist: false,
+            dispatchExternal: false,
           });
         })
         .subscribe();
@@ -663,16 +736,26 @@ export default function App() {
       const key = `${u.id || u.email}_${new Date().toISOString().slice(0, 13)}`;
       if (lastLoginNotifiedRef.current === key) return;
       lastLoginNotifiedRef.current = key;
+      const eventKey = `login_${u.id || u.email}_${Date.now()}`;
+      const body = `Cuenta ${u.email} inició sesión en Market Colombia.`;
       persistNotificationToDb({
-        event_key: `login_${u.id || u.email}_${Date.now()}`,
+        event_key: eventKey,
         recipient_email: ADMIN_LEADER_EMAIL,
         audience: 'admin',
         category: 'security',
         title: 'Nuevo inicio de sesión',
-        body: `Cuenta ${u.email} inició sesión en Market Colombia.`,
+        body,
         target_url: '/admin',
         metadata: { email: u.email, userId: u.id },
       });
+      dispatchExternalNotification({
+        event_key: eventKey,
+        recipient_email: ADMIN_LEADER_EMAIL,
+        audience: 'admin',
+        title: 'Nuevo inicio de sesión',
+        body,
+        target_url: '/admin',
+      }).catch(() => {});
     };
 
     try {
