@@ -1,4 +1,7 @@
 /* Service Worker - Market Colombia */
+const DEFAULT_BRAND_ICON =
+  'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -24,8 +27,8 @@ self.addEventListener('push', (event) => {
     body: payload.body || 'Nueva notificación en tu cuenta.',
     tag: payload.tag || 'mc-push',
     renotify: true,
-    icon: payload.icon || '/favicon.ico',
-    badge: payload.badge || '/favicon.ico',
+    icon: payload.icon || DEFAULT_BRAND_ICON,
+    badge: payload.badge || DEFAULT_BRAND_ICON,
     image: payload.image_url || undefined,
     data: { url: targetUrl },
   };
