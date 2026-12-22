@@ -19,6 +19,119 @@ export function getNotificationPermissionStatus() {
   return Notification.permission;
 }
 
+export function getNotificationDesign(category = 'orders', audience = 'user') {
+  const isAdmin = audience === 'admin';
+  switch (category) {
+    case 'security':
+      return {
+        accent: '#D94F4F',
+        badge: isAdmin ? 'ALERTA ADMIN' : 'SEGURIDAD',
+        soundKind: 'alert',
+      };
+    case 'shipments':
+      return {
+        accent: '#0EA5E9',
+        badge: isAdmin ? 'LOGÍSTICA ADMIN' : 'ENVÍO',
+        soundKind: 'success',
+      };
+    case 'returns':
+      return {
+        accent: '#F59E0B',
+        badge: isAdmin ? 'CASO ADMIN' : 'DEVOLUCIÓN',
+        soundKind: 'alert',
+      };
+    case 'mailbox':
+      return {
+        accent: '#10B981',
+        badge: isAdmin ? 'BUZÓN ADMIN' : 'MENSAJE',
+        soundKind: 'success',
+      };
+    default:
+      return {
+        accent: '#F2C14E',
+        badge: isAdmin ? 'NUEVO PEDIDO' : 'PEDIDO MC',
+        soundKind: 'success',
+      };
+  }
+}
+
+let audioUnlocked = false;
+let activeAudioEl = null;
+
+export function unlockNotificationAudio() {
+  if (typeof window === 'undefined') return;
+  audioUnlocked = true;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    }
+  } catch {}
+}
+
+function playSynthTone(kind = 'success') {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = kind === 'alert' ? [523.25, 392.0, 523.25] : [587.33, 783.99, 1046.5];
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = kind === 'alert' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.26);
+    });
+  } catch {}
+}
+
+export async function playCustomNotificationSound({
+  soundUrl = '',
+  category = 'orders',
+  audience = 'user',
+  volume = 0.85,
+} = {}) {
+  if (typeof window === 'undefined') return;
+  const design = getNotificationDesign(category, audience);
+  const candidateUrl =
+    soundUrl ||
+    (audience === 'admin'
+      ? '/sounds/admin-order.mp3'
+      : '/sounds/buyer-notify.mp3');
+
+  if (candidateUrl) {
+    try {
+      if (activeAudioEl) {
+        activeAudioEl.pause();
+        activeAudioEl.currentTime = 0;
+      }
+      const audio = new Audio(candidateUrl);
+      audio.volume = Math.max(0, Math.min(1, volume));
+      activeAudioEl = audio;
+      await audio.play();
+      return;
+    } catch {
+      if (audioUnlocked) {
+        playSynthTone(design.soundKind);
+      }
+      return;
+    }
+  }
+  playSynthTone(design.soundKind);
+}
+
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -122,9 +235,7 @@ export async function triggerAppNotification({
         });
         return true;
       }
-    } catch {
-      // Fallback a Notification estándar
-    }
+    } catch {}
   }
 
   if (!('Notification' in window) || Notification.permission !== 'granted') {
