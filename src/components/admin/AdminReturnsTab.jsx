@@ -16,7 +16,32 @@ export default function AdminReturnsTab({
   onRefreshOrders,
   onSaveReturnDecision,
   onPreviewImage,
+  onNotifyEvent,
 }) {
+  const handleSaveAndNotify = async (ord) => {
+    const draft = returnDrafts[ord.id] || {
+      return_status: ord.return_status,
+      return_admin_note: ord.return_admin_note || '',
+    };
+    await onSaveReturnDecision?.(ord.id);
+
+    if (typeof onNotifyEvent === 'function' && ord?.buyer_email) {
+      const thumb = ord?.product_image || products.find((p) => p.id === ord.product_id)?.images?.[0] || '';
+      onNotifyEvent({
+        dedupId: `return_res_${ord.id}_${draft.return_status}_${Date.now()}`,
+        category: 'returns',
+        groupKey: `order_${ord.id}`,
+        orderId: ord.id,
+        recipient_email: String(ord.buyer_email).toLowerCase(),
+        audience: 'user',
+        title: `Devolución/Reembolso: ${draft.return_status || 'Actualizada'}`,
+        body: draft.return_admin_note || `Pedido ${ord.order_code || ord.id} actualizado.`,
+        image_url: thumb,
+        target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(ord.id))}`,
+      });
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -176,7 +201,7 @@ export default function AdminReturnsTab({
 
                   <button
                     type="button"
-                    onClick={() => onSaveReturnDecision(ord.id)}
+                    onClick={() => handleSaveAndNotify(ord)}
                     className="py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition"
                   >
                     Guardar resolución y notificar
