@@ -199,7 +199,7 @@ export default function AdminOrdersTab({
                     {isHighValue && (
                       <span className="inline-flex items-center gap-1 bg-amber-400/15 text-amber-200 border border-amber-300/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                         <AlertTriangle className="w-3.5 h-3.5" />
-                        Interno: &gt; $500.000 COP
+                        Interno: mayor a $500.000 COP
                       </span>
                     )}
                     {evidences.length > 0 && (
