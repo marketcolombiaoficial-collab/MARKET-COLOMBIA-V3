@@ -28,6 +28,7 @@ export default function Navbar({
   onMarkNotificationsRead,
   onConfirmOrderFromBell,
   onRejectOrderFromBell,
+  onNotifyEvent,
   cartCount = 0,
 }) {
   const navigate = useNavigate();
@@ -59,12 +60,12 @@ export default function Navbar({
           return {
             key: grp.groupKey || first.id || first.orderCode,
             orderId: first.orderId || grp.orderId || null,
-            orderCode: first.orderCode || '',
+            orderCode: first.orderCode || grp.orderCode || '',
             title: first.productName || grp.title || 'Actualización de pedido',
             summary: first.body || first.title || '',
             thumbnail: first.thumbnail || '',
-            amount: first.amount ?? null,
-            needsConfirm: Boolean(first.needsConfirm),
+            amount: first.amount ?? grp.amount ?? null,
+            needsConfirm: Boolean(first.needsConfirm || grp.needsConfirm),
             unreadCount: grp.unreadCount || 0,
             count: grp.count || 1,
           };
@@ -87,12 +88,34 @@ export default function Navbar({
     if (markKey && typeof onMarkNotificationsRead === 'function') {
       onMarkNotificationsRead(markKey);
     }
-    if (orderId) {
-      navigate(`/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`);
-    } else if (orderCode) {
-      navigate(`/perfil?tab=orders&code=${encodeURIComponent(String(orderCode))}`);
+    const params = new URLSearchParams({ tab: 'orders' });
+    if (orderCode) params.set('code', String(orderCode));
+    if (orderId) params.set('order', String(orderId));
+    navigate(`/perfil?${params.toString()}`);
+  };
+
+  const handleMarkAllFromBell = () => {
+    if (typeof onMarkNotificationsRead === 'function') {
+      onMarkNotificationsRead(null);
+    }
+    if (typeof onNotifyEvent === 'function') {
+      onNotifyEvent({
+        dedupId: `bell_mark_all_${Date.now()}`,
+        category: 'notifications',
+        groupKey: 'bell_read_all',
+        title: 'Notificaciones marcadas como leídas',
+        body: 'Se limpiaron los avisos pendientes desde la campana.',
+      });
+    }
+  };
+
+  const handleBellAction = (handler, item) => {
+    setBellOpen(false);
+    if (typeof handler !== 'function') return;
+    if (handler.length >= 2) {
+      handler(item.orderId, item.orderCode);
     } else {
-      navigate('/perfil?tab=notifications');
+      handler({ orderId: item.orderId, orderCode: item.orderCode });
     }
   };
 
@@ -252,7 +275,7 @@ export default function Navbar({
                     {typeof onMarkNotificationsRead === 'function' && unreadNotifications > 0 && (
                       <button
                         type="button"
-                        onClick={() => onMarkNotificationsRead(null)}
+                        onClick={handleMarkAllFromBell}
                         className="text-[11px] font-bold text-[#F2C14E] hover:underline"
                       >
                         Marcar leídas
@@ -336,15 +359,12 @@ export default function Navbar({
                           </button>
 
                           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                            {item.needsConfirm && item.orderId && (
+                            {item.needsConfirm && (item.orderId || item.orderCode) && (
                               <>
                                 {typeof onConfirmOrderFromBell === 'function' && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setBellOpen(false);
-                                      onConfirmOrderFromBell(item.orderId);
-                                    }}
+                                    onClick={() => handleBellAction(onConfirmOrderFromBell, item)}
                                     className="inline-flex items-center gap-1 text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg"
                                   >
                                     <CheckCircle2 className="w-3 h-3" /> Confirmar
@@ -353,10 +373,7 @@ export default function Navbar({
                                 {typeof onRejectOrderFromBell === 'function' && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setBellOpen(false);
-                                      onRejectOrderFromBell(item.orderId);
-                                    }}
+                                    onClick={() => handleBellAction(onRejectOrderFromBell, item)}
                                     className="inline-flex items-center gap-1 text-[11px] font-extrabold bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg"
                                   >
                                     <XCircle className="w-3 h-3" /> Rechazar
@@ -410,7 +427,10 @@ export default function Navbar({
               <Link to="/" className="hover:text-[#F2C14E] font-medium transition">
                 Inicio y Catálogo
               </Link>
-              <Link to="/perfil?tab=cart" className="hover:text-[#F2C14E] font-bold transition text-[#F2C14E]">
+              <Link
+                to="/perfil?tab=cart"
+                className="hover:text-[#F2C14E] font-bold transition text-[#F2C14E]"
+              >
                 Carrito{cartCount > 0 ? ` (${cartCount})` : ''}
               </Link>
               <Link to="/perfil" className="hover:text-[#F2C14E] font-medium transition">
