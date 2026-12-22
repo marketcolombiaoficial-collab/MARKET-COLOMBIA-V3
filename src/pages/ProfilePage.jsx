@@ -269,6 +269,15 @@ export default function ProfilePage({
 
   const buyerEmail = user?.email?.toLowerCase() || '';
 
+  const emitNotifyEvent = useCallback(
+    (payload) => {
+      if (typeof onNotifyEvent === 'function') {
+        onNotifyEvent(payload);
+      }
+    },
+    [onNotifyEvent]
+  );
+
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const requestedTab = params.get('tab');
@@ -519,9 +528,16 @@ export default function ProfilePage({
     if (typeof onMarkNotificationsRead === 'function') {
       await onMarkNotificationsRead(null);
     }
+    emitNotifyEvent({
+      dedupId: `profile_read_all_${Date.now()}`,
+      category: 'notifications',
+      groupKey: 'profile_read_all',
+      title: 'Notificaciones marcadas como leídas',
+      body: 'Se actualizaron tus avisos en Mi Perfil.',
+    });
     if (onNotificationsUpdated) onNotificationsUpdated();
     setStatusMsg('Todas las notificaciones quedaron marcadas como leídas.');
-  }, [buyerEmail, orders, onMarkNotificationsRead, onNotificationsUpdated]);
+  }, [buyerEmail, orders, onMarkNotificationsRead, onNotificationsUpdated, emitNotifyEvent]);
 
   const markSingleNotificationAsRead = useCallback(
     async (orderId, orderCode) => {
@@ -584,17 +600,18 @@ export default function ProfilePage({
       prev.map((o) => (ids.includes(o.id) ? { ...o, ...updatePayload } : o))
     );
 
-    if (typeof onNotifyEvent === 'function') {
-      onNotifyEvent({
-        dedupId: `confirm_${group.order_code}_${decision}_${nowIso}`,
-        category: 'orders',
-        groupKey: `order_${group.order_code}`,
-        orderId: ids[0],
-        status: updatePayload.status,
-        title: `Pedido ${group.order_code} · ${updatePayload.confirmation_status}`,
-        body: `${group.items.length} producto(s) (${formatCOP(group.total_amount)})`,
-      });
-    }
+    emitNotifyEvent({
+      dedupId: `confirm_${group.order_code}_${decision}_${nowIso}`,
+      category: 'orders',
+      groupKey: `order_${group.order_code}`,
+      orderId: ids[0],
+      orderCode: group.order_code,
+      status: updatePayload.status,
+      amount: group.total_amount,
+      title: `Pedido ${group.order_code} · ${updatePayload.confirmation_status}`,
+      body: `${group.items.length} producto(s) (${formatCOP(group.total_amount)})`,
+      url: `/perfil?tab=orders&code=${encodeURIComponent(group.order_code)}`,
+    });
 
     await triggerAppNotification({
       title: `Pedido ${group.order_code} · ${updatePayload.confirmation_status}`,
@@ -653,6 +670,19 @@ export default function ProfilePage({
           : o
       )
     );
+
+    emitNotifyEvent({
+      dedupId: `cancel_${cancelOrderTarget.order_code}_${cancelOrderTarget.id}`,
+      category: 'orders',
+      groupKey: `order_${cancelOrderTarget.order_code}`,
+      orderId: cancelOrderTarget.id,
+      orderCode: cancelOrderTarget.order_code,
+      status: 'Cancelado por comprador',
+      title: `Pedido ${cancelOrderTarget.order_code} cancelado`,
+      body: `Motivo: ${cancelReason}`,
+      url: `/perfil?tab=orders&code=${encodeURIComponent(cancelOrderTarget.order_code)}`,
+    });
+
     await triggerAppNotification({
       title: `Pedido ${cancelOrderTarget.order_code} cancelado`,
       body: `Motivo: ${cancelReason}`,
@@ -1179,6 +1209,17 @@ export default function ProfilePage({
       return;
     }
 
+    emitNotifyEvent({
+      dedupId: `return_${requestKind}_${selectedOrder.order_code}_${selectedOrder.id}`,
+      category: 'returns',
+      groupKey: `order_${selectedOrder.order_code}`,
+      orderId: selectedOrder.id,
+      orderCode: selectedOrder.order_code,
+      title: `${kindLabel} solicitada · ${selectedOrder.order_code}`,
+      body: `${selectedOrder.product_name} · ${returnReason}`,
+      url: `/perfil?tab=returns`,
+    });
+
     if (buyerEmail) {
       await postBuyerSecurity({
         action: 'log_event',
@@ -1418,6 +1459,27 @@ export default function ProfilePage({
     if (typeof onClearCart === 'function') {
       onClearCart();
     }
+
+    emitNotifyEvent({
+      dedupId: `cart_order_${sharedOrderCode}`,
+      category: 'orders',
+      groupKey: `order_${sharedOrderCode}`,
+      orderCode: sharedOrderCode,
+      status: 'Nuevo',
+      amount: checkoutTotal,
+      needsConfirm: requiresConfirm,
+      thumbnail: orderPayloads[0]?.product_image || '',
+      productName:
+        orderPayloads.length > 1
+          ? `${orderPayloads[0].product_name} (+${orderPayloads.length - 1} producto(s))`
+          : orderPayloads[0].product_name,
+      title: requiresConfirm
+        ? `Pedido ${sharedOrderCode} · Confirmación requerida`
+        : `Pedido ${sharedOrderCode} confirmado`,
+      body: `${orderPayloads.length} fila(s) · Total ${formatCOP(checkoutTotal)}`,
+      url: `/perfil?tab=orders&code=${encodeURIComponent(sharedOrderCode)}`,
+    });
+
     await triggerAppNotification({
       title: `Pedido ${sharedOrderCode} confirmado`,
       body: `${orderPayloads.length} fila(s) · Total ${formatCOP(checkoutTotal)}`,
@@ -1461,6 +1523,15 @@ export default function ProfilePage({
       setErrorMsg('No se pudo enviar tu mensaje al buzón: ' + error.message);
       return;
     }
+
+    emitNotifyEvent({
+      dedupId: `feedback_${Date.now()}`,
+      category: 'mailbox',
+      groupKey: 'mailbox_admin',
+      title: `Buzón enviado · ${feedbackSubject.trim()}`,
+      body: 'Tu mensaje quedó registrado para Administración.',
+      url: '/perfil?tab=mailbox_proofs',
+    });
 
     setFeedbackSubject('');
     setFeedbackBody('');
