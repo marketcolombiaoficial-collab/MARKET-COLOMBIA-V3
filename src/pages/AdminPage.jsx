@@ -13,20 +13,18 @@ import {
   Bell,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
-import { formatCOP } from '../utils/formatCOP';
 import { DEFAULT_STORE_SETTINGS } from '../config/storeDefaults';
 import { calculateMarketShippingCOP } from '../utils/shippingCalculator';
 import {
   isSoundEnabled,
   setSoundEnabled,
   playSoftSound,
-  setCustomSoundsMap,
+  setCustomSoundsMap as applyCustomSoundsMap,
 } from '../utils/uiSounds';
 import {
   LEAD_ADMIN_EMAIL,
   HIGH_VALUE_THRESHOLD_COP,
   SLA_PROCESSING_HOURS,
-  DEFAULT_ADMIN_PIN,
   normalizeEmail,
   dedupeOrdersList,
   sanitizeAdminList,
@@ -99,6 +97,16 @@ const emptyProduct = {
   description: '',
 };
 
+async function safeSelectTable(queryBuilder, fallback = []) {
+  try {
+    const { data, error } = await queryBuilder;
+    if (error) return { data: fallback, error };
+    return { data: data ?? fallback, error: null };
+  } catch (err) {
+    return { data: fallback, error: err };
+  }
+}
+
 export default function AdminPage({ onNotifyEvent }) {
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -131,7 +139,7 @@ export default function AdminPage({ onNotifyEvent }) {
   const [mailboxItems, setMailboxItems] = useState([]);
   const [mailboxSearch, setMailboxSearch] = useState('');
   const [mailboxReplyDrafts, setMailboxReplyDrafts] = useState({});
-  const [customSoundsMap, setCustomSoundsMap] = useState({});
+  const [customSoundsState, setCustomSoundsState] = useState({});
   const [soundEffectsActive, setSoundEffectsActive] = useState(() => isSoundEnabled());
 
   const [loadingOrders, setLoadingOrders] = useState(false);
@@ -159,9 +167,7 @@ export default function AdminPage({ onNotifyEvent }) {
   const [reviewAuthor, setReviewAuthor] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewBadge, setReviewBadge] = useState('Compra verificada');
-  const [reviewDate, setReviewDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [reviewDate, setReviewDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reviewComment, setReviewComment] = useState('');
   const [reviewAttachments, setReviewAttachments] = useState([]);
   const [reviewExtraLink, setReviewExtraLink] = useState('');
@@ -179,17 +185,13 @@ export default function AdminPage({ onNotifyEvent }) {
 
   const pushNotice = (msg, eventPayload = null) => {
     setNotice(msg);
-    if (eventPayload && typeof onNotifyEvent === 'function') {
-      onNotifyEvent(eventPayload);
-    }
+    if (eventPayload && typeof onNotifyEvent === 'function') onNotifyEvent(eventPayload);
   };
 
   const currentUserEmail = normalizeEmail(session?.user?.email);
   const isLeadAdmin = currentUserEmail === LEAD_ADMIN_EMAIL;
   const isAuthorizedAdmin =
-    Boolean(currentUserEmail) &&
-    (isLeadAdmin || extraAdmins.includes(currentUserEmail));
-
+    Boolean(currentUserEmail) && (isLeadAdmin || extraAdmins.includes(currentUserEmail));
   const uniqueOrders = useMemo(() => dedupeOrdersList(orders), [orders]);
 
   useEffect(() => {
@@ -214,42 +216,34 @@ export default function AdminPage({ onNotifyEvent }) {
     const localList = loadExtraAdminsFromLocal();
     const local2FA = loadTwoFactorEnabled();
     const localPin = loadTwoFactorPin();
-    try {
-      const { data } = await supabase
+    const { data } = await safeSelectTable(
+      supabase
         .from('store_settings')
         .select('extra_admin_emails, admin_2fa_enabled, admin_2fa_pin')
         .eq('id', 1)
-        .maybeSingle();
-      if (data) {
-        const merged = sanitizeAdminList([
-          ...localList,
-          ...(Array.isArray(data.extra_admin_emails) ? data.extra_admin_emails : []),
-        ]);
-        setExtraAdmins(merged);
-        localStorage.setItem('mc_extra_admin_emails_v1', JSON.stringify(merged));
-        if (typeof data.admin_2fa_enabled === 'boolean') {
-          setTwoFactorEnabled(data.admin_2fa_enabled);
-          localStorage.setItem(
-            'mc_admin_2fa_enabled_v1',
-            String(data.admin_2fa_enabled)
-          );
-        } else {
-          setTwoFactorEnabled(local2FA);
-        }
-        if (
-          typeof data.admin_2fa_pin === 'string' &&
-          /^\d{4,6}$/.test(data.admin_2fa_pin.trim())
-        ) {
-          setAdminPin(data.admin_2fa_pin.trim());
-          setNewPinInput(data.admin_2fa_pin.trim());
-          localStorage.setItem('mc_admin_2fa_pin_v1', data.admin_2fa_pin.trim());
-        } else {
-          setAdminPin(localPin);
-          setNewPinInput(localPin);
-        }
-        return;
-      }
-    } catch {}
+        .maybeSingle(),
+      null
+    );
+    if (data) {
+      const merged = sanitizeAdminList([
+        ...localList,
+        ...(Array.isArray(data.extra_admin_emails) ? data.extra_admin_emails : []),
+      ]);
+      setExtraAdmins(merged);
+      localStorage.setItem('mc_extra_admin_emails_v1', JSON.stringify(merged));
+      const next2FA =
+        typeof data.admin_2fa_enabled === 'boolean' ? data.admin_2fa_enabled : local2FA;
+      setTwoFactorEnabled(next2FA);
+      localStorage.setItem('mc_admin_2fa_enabled_v1', String(next2FA));
+      const nextPin =
+        typeof data.admin_2fa_pin === 'string' && /^\d{4,6}$/.test(data.admin_2fa_pin.trim())
+          ? data.admin_2fa_pin.trim()
+          : localPin;
+      setAdminPin(nextPin);
+      setNewPinInput(nextPin);
+      localStorage.setItem('mc_admin_2fa_pin_v1', nextPin);
+      return;
+    }
     setExtraAdmins(localList);
     setTwoFactorEnabled(local2FA);
     setAdminPin(localPin);
@@ -259,14 +253,16 @@ export default function AdminPage({ onNotifyEvent }) {
   const loadOrdersAndShipments = async () => {
     setLoadingOrders(true);
     try {
-      const { data: ordData, error } = await supabase
-        .from('orders')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
+      const { data: ordData, error } = await safeSelectTable(
+        supabase.from('orders').select('*').order('created_at', { ascending: false }),
+        []
+      );
+      if (error) {
+        setOrders([]);
+        return;
+      }
       const list = dedupeOrdersList(ordData || []);
       setOrders(list);
-
       const drafts = {};
       list.forEach((o) => {
         if (o.return_status) {
@@ -278,72 +274,77 @@ export default function AdminPage({ onNotifyEvent }) {
       });
       setReturnDrafts(drafts);
 
-      try {
-        const { data: shData } = await supabase
-          .from('order_shipments')
-          .select('*')
-          .order('created_at', { ascending: true });
-        const grouped = {};
-        (shData || []).forEach((sh) => {
-          if (!grouped[sh.order_id]) grouped[sh.order_id] = [];
-          grouped[sh.order_id].push(sh);
-        });
-        setShipmentsByOrder(grouped);
-      } catch {
-        setShipmentsByOrder({});
-      }
+      const { data: shData } = await safeSelectTable(
+        supabase.from('order_shipments').select('*').order('created_at', { ascending: true }),
+        []
+      );
+      const grouped = {};
+      (shData || []).forEach((sh) => {
+        if (!grouped[sh.order_id]) grouped[sh.order_id] = [];
+        grouped[sh.order_id].push(sh);
+      });
+      setShipmentsByOrder(grouped);
 
-      try {
-        const { data: retReqData } = await supabase
-          .from('return_requests')
-          .select('*')
-          .order('created_at', { ascending: false });
-        const groupedRet = {};
-        (retReqData || []).forEach((req) => {
-          const keys = [req.order_id, req.order_code].filter(Boolean);
-          keys.forEach((k) => {
-            if (!groupedRet[k]) groupedRet[k] = [];
-            groupedRet[k].push(req);
-          });
+      const { data: retReqData } = await safeSelectTable(
+        supabase.from('return_requests').select('*').order('created_at', { ascending: false }),
+        []
+      );
+      const groupedRet = {};
+      (retReqData || []).forEach((req) => {
+        const keys = [req.order_id, req.order_code].filter(Boolean);
+        keys.forEach((k) => {
+          if (!groupedRet[k]) groupedRet[k] = [];
+          groupedRet[k].push(req);
         });
-        setExtraReturnRequestsByOrder(groupedRet);
-      } catch {
-        setExtraReturnRequestsByOrder({});
-      }
-    } catch {
-      setOrders([]);
+      });
+      setExtraReturnRequestsByOrder(groupedRet);
     } finally {
       setLoadingOrders(false);
     }
   };
 
   const loadMailbox = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('store_mailbox')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setMailboxItems(data || []);
-      saveMailboxLocal(data || []);
-    } catch {
+    const { data, error } = await safeSelectTable(
+      supabase.from('store_mailbox').select('*').order('created_at', { ascending: false }),
+      null
+    );
+    if (error || !Array.isArray(data)) {
       setMailboxItems(loadMailboxLocal());
+      return;
     }
+    setMailboxItems(data);
+    saveMailboxLocal(data);
   };
 
   const loadAllAdminData = async () => {
     await loadAdminAccessConfig();
-    const [prodsRes, catsRes, sellersRes, revsRes, profsRes, addrsRes, paysRes, favsRes] =
-      await Promise.all([
+    const [
+      prodsRes,
+      catsRes,
+      sellersRes,
+      revsRes,
+      profsRes,
+      addrsRes,
+      paysRes,
+      favsRes,
+      settingsRes,
+    ] = await Promise.all([
+      safeSelectTable(
         supabase.from('products').select('*').order('created_at', { ascending: false }),
-        supabase.from('categories').select('*').order('name'),
-        supabase.from('sellers').select('*').order('name'),
+        []
+      ),
+      safeSelectTable(supabase.from('categories').select('*').order('name'), []),
+      safeSelectTable(supabase.from('sellers').select('*').order('name'), []),
+      safeSelectTable(
         supabase.from('product_reviews').select('*').order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*'),
-        supabase.from('addresses').select('*'),
-        supabase.from('payment_preferences').select('*'),
-        supabase.from('favorites').select('*, product:products(*)'),
-      ]);
+        []
+      ),
+      safeSelectTable(supabase.from('profiles').select('*'), []),
+      safeSelectTable(supabase.from('addresses').select('*'), []),
+      safeSelectTable(supabase.from('payment_preferences').select('*'), []),
+      safeSelectTable(supabase.from('favorites').select('*'), []),
+      safeSelectTable(supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(), null),
+    ]);
 
     const loadedProds = prodsRes.data || [];
     setProducts(loadedProds);
@@ -356,32 +357,24 @@ export default function AdminPage({ onNotifyEvent }) {
       revMap[r.product_id].push(r);
     });
     setReviewsByProduct(revMap);
-    if (!reviewProductId && loadedProds.length > 0) {
-      setReviewProductId(loadedProds[0].id);
-    }
+    if (!reviewProductId && loadedProds.length > 0) setReviewProductId(loadedProds[0].id);
 
     setBuyerProfiles(profsRes.data || []);
     setAddresses(addrsRes.data || []);
     setPaymentPrefs(paysRes.data || []);
     setFavorites(favsRes.data || []);
 
-    const { data: settingsRow } = await supabase
-      .from('store_settings')
-      .select('*')
-      .eq('id', 1)
-      .maybeSingle();
-
+    const settingsRow = settingsRes.data;
     if (settingsRow) {
       setSettingsForm({
         store_name: settingsRow.store_name || DEFAULT_STORE_SETTINGS.store_name,
         slogan: settingsRow.slogan || DEFAULT_STORE_SETTINGS.slogan,
         sub_slogan: settingsRow.sub_slogan || DEFAULT_STORE_SETTINGS.sub_slogan,
-        contact_email:
-          settingsRow.contact_email || DEFAULT_STORE_SETTINGS.contact_email,
+        contact_email: settingsRow.contact_email || DEFAULT_STORE_SETTINGS.contact_email,
       });
       if (settingsRow.custom_sounds && typeof settingsRow.custom_sounds === 'object') {
-        setCustomSoundsMap(settingsRow.custom_sounds);
-        setCustomSoundsMap(settingsRow.custom_sounds);
+        setCustomSoundsState(settingsRow.custom_sounds);
+        applyCustomSoundsMap(settingsRow.custom_sounds);
       }
       const dbGuides = sanitizeGuidesLibrary(settingsRow.guides_library);
       if (dbGuides.length > 0) {
@@ -390,13 +383,18 @@ export default function AdminPage({ onNotifyEvent }) {
       }
     }
 
+    const restricted = [addrsRes.error, paysRes.error, favsRes.error].filter(Boolean);
+    if (restricted.length > 0) {
+      pushNotice(
+        'Algunas tablas de perfil (direcciones, pagos o favoritos) tienen RLS restringido en Supabase.'
+      );
+    }
+
     await Promise.all([loadOrdersAndShipments(), loadMailbox()]);
   };
 
   useEffect(() => {
-    if (session && isAuthorizedAdmin) {
-      loadAllAdminData();
-    }
+    if (session && isAuthorizedAdmin) loadAllAdminData();
   }, [session, isAuthorizedAdmin]);
 
   const handleLogin = async (e) => {
@@ -504,9 +502,7 @@ export default function AdminPage({ onNotifyEvent }) {
   const handleUpdateCustomSpecRow = (index, field, val) =>
     setProductForm((prev) => ({
       ...prev,
-      customSpecs: prev.customSpecs.map((r, i) =>
-        i === index ? { ...r, [field]: val } : r
-      ),
+      customSpecs: prev.customSpecs.map((r, i) => (i === index ? { ...r, [field]: val } : r)),
     }));
 
   const handleRemoveCustomSpecRow = (index) =>
@@ -527,11 +523,10 @@ export default function AdminPage({ onNotifyEvent }) {
     const clean = sanitizeGuidesLibrary(nextList);
     setGuidesLibrary(clean);
     saveGuidesLibraryToLocal(clean);
-    try {
-      await supabase
-        .from('store_settings')
-        .upsert({ id: 1, guides_library: clean }, { onConflict: 'id' });
-    } catch {}
+    await safeSelectTable(
+      supabase.from('store_settings').upsert({ id: 1, guides_library: clean }, { onConflict: 'id' }),
+      null
+    );
   };
 
   const handleSaveGuideToLibrary = async () => {
@@ -568,8 +563,7 @@ export default function AdminPage({ onNotifyEvent }) {
       const exists = current.some(
         (g) =>
           g.id === guide.id ||
-          (g.title || '').trim().toLowerCase() ===
-            (guide.title || '').trim().toLowerCase()
+          (g.title || '').trim().toLowerCase() === (guide.title || '').trim().toLowerCase()
       );
       return {
         ...prev,
@@ -577,8 +571,7 @@ export default function AdminPage({ onNotifyEvent }) {
           ? current.filter(
               (g) =>
                 g.id !== guide.id &&
-                (g.title || '').trim().toLowerCase() !==
-                  (guide.title || '').trim().toLowerCase()
+                (g.title || '').trim().toLowerCase() !== (guide.title || '').trim().toLowerCase()
             )
           : [...current, guide],
       };
@@ -598,9 +591,7 @@ export default function AdminPage({ onNotifyEvent }) {
       id: productForm.id || 'preview',
       title: productForm.title.trim() || 'Producto sin título',
       price: Number(productForm.price) || 0,
-      compare_at_price: productForm.compare_at_price
-        ? Number(productForm.compare_at_price)
-        : null,
+      compare_at_price: productForm.compare_at_price ? Number(productForm.compare_at_price) : null,
       seller_name: productForm.seller_name || 'Market Colombia Oficial',
       shipping_type: productForm.shipping_type,
       shipping_tier: productForm.shipping_tier,
@@ -650,13 +641,10 @@ export default function AdminPage({ onNotifyEvent }) {
       const payload = {
         title: productForm.title.trim() || 'Producto Market Colombia',
         price: Number(productForm.price) || 0,
-        compare_at_price: productForm.compare_at_price
-          ? Number(productForm.compare_at_price)
-          : null,
+        compare_at_price: productForm.compare_at_price ? Number(productForm.compare_at_price) : null,
         category_id: productForm.category_id || null,
         seller_id: productForm.seller_id || null,
-        seller_name:
-          chosenSeller?.name || productForm.seller_name || 'Market Colombia Oficial',
+        seller_name: chosenSeller?.name || productForm.seller_name || 'Market Colombia Oficial',
         shipping_type: productForm.shipping_type,
         shipping_tier: productForm.shipping_tier,
         free_shipping_scope: productForm.free_shipping_scope || 'none',
@@ -684,10 +672,7 @@ export default function AdminPage({ onNotifyEvent }) {
         description: productForm.description.trim() || null,
       };
       if (productForm.id) {
-        const { error } = await supabase
-          .from('products')
-          .update(payload)
-          .eq('id', productForm.id);
+        const { error } = await supabase.from('products').update(payload).eq('id', productForm.id);
         if (error) throw error;
         pushNotice('Producto actualizado.');
       } else {
@@ -717,8 +702,7 @@ export default function AdminPage({ onNotifyEvent }) {
       seller_name: p.seller_name || 'Market Colombia Oficial',
       shipping_type: p.shipping_type || 'Envío Col',
       shipping_tier: p.shipping_tier || 'Estándar',
-      free_shipping_scope:
-        p.free_shipping_scope || (p.free_shipping_enabled ? 'both' : 'none'),
+      free_shipping_scope: p.free_shipping_scope || (p.free_shipping_enabled ? 'both' : 'none'),
       custom_badge_text: p.custom_badge_text || '',
       custom_badge_bg: p.custom_badge_bg || '#F2C14E',
       custom_badge_color: p.custom_badge_color || '#071929',
@@ -869,9 +853,7 @@ export default function AdminPage({ onNotifyEvent }) {
 
   const handleUpdateShipmentStatus = async (ord, sh, nextStatus) => {
     const patch = { status: nextStatus };
-    if (nextStatus === 'Enviado' && !sh.shipped_at) {
-      patch.shipped_at = new Date().toISOString();
-    }
+    if (nextStatus === 'Enviado' && !sh.shipped_at) patch.shipped_at = new Date().toISOString();
     await supabase.from('order_shipments').update(patch).eq('id', sh.id);
     playSoftSound('success');
     pushNotice(`Paquete ${sh.shipment_code} actualizado a ${nextStatus}.`, {
@@ -884,8 +866,7 @@ export default function AdminPage({ onNotifyEvent }) {
 
   const handleRegisterDeliveryAttempt = async (ord, sh) => {
     const nextAttempts = (Number(sh.delivery_attempts_count) || 0) + 1;
-    const reason =
-      attemptReasonDrafts[sh.id] || 'No atendieron en el domicilio (nadie abrió)';
+    const reason = attemptReasonDrafts[sh.id] || 'No atendieron en el domicilio (nadie abrió)';
     const patch = {
       delivery_attempts_count: nextAttempts,
       last_attempt_reason: reason,
@@ -988,10 +969,7 @@ export default function AdminPage({ onNotifyEvent }) {
         attachments: reviewAttachments,
       };
       if (editingReviewId) {
-        await supabase
-          .from('product_reviews')
-          .update(payload)
-          .eq('id', editingReviewId);
+        await supabase.from('product_reviews').update(payload).eq('id', editingReviewId);
       } else {
         await supabase.from('product_reviews').insert([payload]);
       }
@@ -1033,14 +1011,12 @@ export default function AdminPage({ onNotifyEvent }) {
     setAdminPin(cleanPin);
     localStorage.setItem('mc_admin_2fa_pin_v1', cleanPin);
     localStorage.setItem('mc_admin_2fa_enabled_v1', String(twoFactorEnabled));
-    try {
-      await supabase
+    await safeSelectTable(
+      supabase
         .from('store_settings')
-        .upsert(
-          { id: 1, admin_2fa_enabled: twoFactorEnabled, admin_2fa_pin: cleanPin },
-          { onConflict: 'id' }
-        );
-    } catch {}
+        .upsert({ id: 1, admin_2fa_enabled: twoFactorEnabled, admin_2fa_pin: cleanPin }, { onConflict: 'id' }),
+      null
+    );
     playSoftSound('success');
     pushNotice('Configuración de PIN y doble barrera guardada.');
   };
@@ -1052,11 +1028,10 @@ export default function AdminPage({ onNotifyEvent }) {
     setExtraAdmins(nextList);
     setNewAdminEmail('');
     localStorage.setItem('mc_extra_admin_emails_v1', JSON.stringify(nextList));
-    try {
-      await supabase
-        .from('store_settings')
-        .upsert({ id: 1, extra_admin_emails: nextList }, { onConflict: 'id' });
-    } catch {}
+    await safeSelectTable(
+      supabase.from('store_settings').upsert({ id: 1, extra_admin_emails: nextList }, { onConflict: 'id' }),
+      null
+    );
     pushNotice('Correo administrador agregado.');
   };
 
@@ -1065,19 +1040,16 @@ export default function AdminPage({ onNotifyEvent }) {
     const nextList = extraAdmins.filter((item) => item !== em);
     setExtraAdmins(nextList);
     localStorage.setItem('mc_extra_admin_emails_v1', JSON.stringify(nextList));
-    try {
-      await supabase
-        .from('store_settings')
-        .upsert({ id: 1, extra_admin_emails: nextList }, { onConflict: 'id' });
-    } catch {}
+    await safeSelectTable(
+      supabase.from('store_settings').upsert({ id: 1, extra_admin_emails: nextList }, { onConflict: 'id' }),
+      null
+    );
     pushNotice('Correo administrador eliminado.');
   };
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
-    await supabase
-      .from('store_settings')
-      .upsert({ id: 1, ...settingsForm }, { onConflict: 'id' });
+    await supabase.from('store_settings').upsert({ id: 1, ...settingsForm }, { onConflict: 'id' });
     playSoftSound('success');
     pushNotice('Identidad de la tienda guardada.');
   };
@@ -1091,17 +1063,24 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!activeBuyerFilter) return;
     setGeneratingSupportLink(true);
     try {
-      const { data, error } = await supabase.auth.admin?.generateLink?.({
-        type: 'magiclink',
-        email: activeBuyerFilter,
+      const { data, error } = await supabase.functions.invoke('create-support-link', {
+        body: {
+          buyerEmail: activeBuyerFilter,
+          redirectTo: `${window.location.origin}/perfil`,
+        },
       });
-      const link = data?.properties?.action_link || '';
-      if (error || !link) {
-        pushNotice('Usa la consola de Supabase Auth para emitir un enlace temporal.');
+      if (error || !data?.action_link) {
+        if (navigator?.clipboard?.writeText) {
+          await navigator.clipboard.writeText(activeBuyerFilter).catch(() => {});
+        }
+        pushNotice(
+          'No se pudo generar el enlace desde Edge Function (verifica deploy o permisos). Correo copiado.'
+        );
         return;
       }
-      setLastSupportLink(link);
-      pushNotice('Enlace temporal generado.');
+      setLastSupportLink(data.action_link);
+      window.open(data.action_link, '_blank', 'noopener,noreferrer');
+      pushNotice('Enlace temporal generado y abierto.');
     } finally {
       setGeneratingSupportLink(false);
     }
@@ -1216,8 +1195,7 @@ export default function AdminPage({ onNotifyEvent }) {
     const slaAlertsCount = uniqueOrders.filter(
       (o) =>
         o.status === 'Procesando' &&
-        getProcessingElapsedHours(o.processing_started_at || o.created_at) >=
-          SLA_PROCESSING_HOURS
+        getProcessingElapsedHours(o.processing_started_at || o.created_at) >= SLA_PROCESSING_HOURS
     ).length;
     return {
       totalCop,
@@ -1237,7 +1215,7 @@ export default function AdminPage({ onNotifyEvent }) {
 
   if (!authChecked) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-slate-300">
+      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-slate-400">
         Verificando sesión...
       </div>
     );
@@ -1287,34 +1265,37 @@ export default function AdminPage({ onNotifyEvent }) {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 space-y-6 text-slate-100">
+    <div className="max-w-7xl mx-auto px-4 py-7 space-y-5 text-slate-100">
       <style>{`
         .mc-holo-shell {
-          background: linear-gradient(135deg, #071929 0%, #0d2b44 55%, #071929 100%) !important;
+          background: linear-gradient(120deg, #0b1926 0%, #102436 100%) !important;
           color: #f8fafc !important;
-          border: 1px solid rgba(242, 193, 78, 0.28);
+          border: 1px solid rgba(148, 163, 184, 0.2);
         }
         .mc-holo-panel {
-          background: rgba(9, 24, 39, 0.92);
-          border: 1px solid rgba(148, 163, 184, 0.22);
+          background: rgba(13, 25, 38, 0.78);
+          border: 1px solid rgba(148, 163, 184, 0.16);
           color: #f8fafc;
         }
         .mc-holo-3d-card {
-          transition: transform 0.22s ease, border-color 0.22s ease;
+          transition: transform 0.18s ease, border-color 0.18s ease;
         }
         .mc-holo-3d-card:hover {
-          transform: translateY(-2px);
-          border-color: rgba(242, 193, 78, 0.55);
+          transform: translateY(-1px);
+          border-color: rgba(242, 193, 78, 0.35);
         }
       `}</style>
 
-      <div className="mc-holo-shell rounded-3xl p-6 shadow-xl flex flex-wrap items-center justify-between gap-4">
+      <div className="mc-holo-shell rounded-2xl px-6 py-5 shadow-md flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#F2C14E]">
-            Panel de Control · Market Colombia
+          <span className="text-[11px] uppercase tracking-wider text-amber-300/80 font-semibold">
+            Administración
+          </span>
+          <h1 className="text-xl font-bold text-white mt-0.5">
+            Market Colombia
           </h1>
-          <p className="text-xs text-slate-300 mt-0.5">
-            Sesión: {session.user.email} · {isLeadAdmin ? 'Cuenta Líder' : 'Admin'}
+          <p className="text-xs text-slate-400 mt-0.5">
+            {session.user.email} · {isLeadAdmin ? 'Cuenta Líder' : 'Admin'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -1328,7 +1309,7 @@ export default function AdminPage({ onNotifyEvent }) {
                   body: 'Canal de notificaciones activo en Admin.',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-[#F2C14E]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-amber-300"
             >
               <Bell className="w-3.5 h-3.5" /> Probar aviso
             </button>
@@ -1336,7 +1317,7 @@ export default function AdminPage({ onNotifyEvent }) {
           <button
             type="button"
             onClick={handleLogout}
-            className="px-4 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white"
+            className="px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-slate-200"
           >
             Cerrar sesión
           </button>
@@ -1344,29 +1325,30 @@ export default function AdminPage({ onNotifyEvent }) {
       </div>
 
       {notice && (
-        <div className="bg-amber-400/15 border border-amber-300/40 text-amber-100 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center justify-between">
+        <div className="bg-slate-900/90 border border-amber-300/30 text-amber-100 px-4 py-3 rounded-xl text-sm flex items-center justify-between gap-3">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice('')}>
+          <button type="button" onClick={() => setNotice('')} className="text-slate-400 hover:text-white">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-3">
         {tabs.map((t) => {
           const Icon = t.icon;
+          const active = activeTab === t.id;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold transition border ${
-                activeTab === t.id
-                  ? 'bg-[#F2C14E] text-slate-950 border-[#F2C14E]'
-                  : 'bg-slate-900 text-slate-200 border-slate-800 hover:border-slate-600'
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border ${
+                active
+                  ? 'bg-amber-300 text-slate-950 border-amber-300'
+                  : 'bg-slate-900/60 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5" />
               {t.label}
             </button>
           );
@@ -1510,7 +1492,7 @@ export default function AdminPage({ onNotifyEvent }) {
       )}
 
       {activeTab === 'sellers' && (
-        <div className="mc-holo-panel rounded-3xl p-4">
+        <div className="mc-holo-panel rounded-2xl p-4">
           <SellerProfilePanel onSaved={loadAllAdminData} />
         </div>
       )}
@@ -1578,7 +1560,7 @@ export default function AdminPage({ onNotifyEvent }) {
           currentUserEmail={currentUserEmail}
           soundEffectsActive={soundEffectsActive}
           onToggleSoundPreference={handleToggleSoundPreference}
-          customSoundsMap={customSoundsMap}
+          customSoundsMap={customSoundsState}
           twoFactorEnabled={twoFactorEnabled}
           setTwoFactorEnabled={setTwoFactorEnabled}
           newPinInput={newPinInput}
@@ -1599,11 +1581,11 @@ export default function AdminPage({ onNotifyEvent }) {
       {lightboxUrl && (
         <div
           onClick={() => setLightboxUrl('')}
-          className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-4xl max-h-[90vh] bg-slate-900 rounded-3xl overflow-hidden border border-slate-700 p-2"
+            className="relative max-w-4xl max-h-[90vh] bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 p-2"
           >
             <button
               type="button"
@@ -1615,7 +1597,7 @@ export default function AdminPage({ onNotifyEvent }) {
             <img
               src={lightboxUrl}
               alt="Vista ampliada"
-              className="max-h-[84vh] w-auto object-contain rounded-2xl"
+              className="max-h-[84vh] w-auto object-contain rounded-xl"
             />
           </div>
         </div>
