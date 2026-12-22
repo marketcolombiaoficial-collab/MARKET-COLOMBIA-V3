@@ -1,25 +1,29 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from './lib/supabaseClient';
 import { STORE_DEFAULTS } from './config/storeDefaults';
 import {
   setGlobalCustomSounds,
   setSoundVolume,
   getSoundVolume,
+  playOrResumeSound,
 } from './utils/uiSounds';
 import { startBlockWatcher } from './utils/userAccessGuard';
 import { syncClientTelemetry } from './utils/clientTelemetry';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import LiveAlertBanner from './components/LiveAlertBanner';
 import HomePage from './pages/HomePage';
 import ProductDetailPage from './pages/ProductDetailPage';
 import ProfilePage from './pages/ProfilePage';
 import AdminPage from './pages/AdminPage';
 
+const ADMIN_LEADER_EMAIL = 'marketcolombia.oficial@gmail.com';
 const CART_STORAGE_KEY = 'mc_cart_items_v1';
 const NOTIF_PREFS_STORAGE_KEY = 'mc_notification_prefs_v1';
 const NOTIF_FEED_STORAGE_KEY = 'mc_notification_feed_v1';
 const DEDUCTED_SHIPMENTS_KEY = 'mc_stock_deducted_shipments_v1';
+const SESSION_VISIT_KEY = 'mc_visit_notified_v1';
 
 const DEFAULT_NOTIFICATION_PREFS = {
   inAppBell: true,
@@ -29,6 +33,8 @@ const DEFAULT_NOTIFICATION_PREFS = {
   shipments: true,
   returns: true,
   mailbox: true,
+  security: true,
+  promo: true,
 };
 
 function safeReadStorageJson(key, fallback) {
@@ -104,6 +110,7 @@ class SectionBoundary extends React.Component {
 }
 
 export default function App() {
+  const navigate = useNavigate();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [storeSettings, setStoreSettings] = useState(STORE_DEFAULTS);
@@ -113,9 +120,17 @@ export default function App() {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [notificationItems, setNotificationItems] = useState(readNotificationFeed);
   const [notificationPrefs, setNotificationPrefs] = useState(readNotificationPrefs);
+  const [activeBanner, setActiveBanner] = useState(null);
   const [blockedAccountInfo, setBlockedAccountInfo] = useState(null);
   const [cartItems, setCartItems] = useState(readInitialCartItems);
+
   const seenEventIdsRef = useRef(new Set());
+  const bannerTimerRef = useRef(null);
+  const lastLoginNotifiedRef = useRef('');
+
+  const isLeaderAdmin =
+    Boolean(user?.email) &&
+    String(user.email).trim().toLowerCase() === ADMIN_LEADER_EMAIL;
 
   useEffect(() => {
     safeWriteStorageJson(CART_STORAGE_KEY, cartItems);
@@ -131,6 +146,49 @@ export default function App() {
       (Array.isArray(notificationItems) ? notificationItems : []).slice(0, 80)
     );
   }, [notificationItems]);
+
+  const showFloatingBanner = useCallback((entry) => {
+    if (!entry?.title) return;
+    if (bannerTimerRef.current) {
+      clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setActiveBanner({
+      id: entry.id || `banner_${Date.now()}`,
+      kind: entry.category || entry.kind || 'order',
+      title: entry.title,
+      body: entry.body || '',
+      image_url: entry.image_url || '',
+      url: entry.target_url || entry.url || '/perfil?tab=notifications',
+      timeLabel: 'ahora',
+    });
+    bannerTimerRef.current = setTimeout(() => {
+      setActiveBanner(null);
+    }, 6500);
+  }, []);
+
+  const persistNotificationToDb = useCallback(async (payload) => {
+    try {
+      await supabase.from('notifications').upsert(
+        [
+          {
+            event_key: payload.event_key,
+            recipient_email: payload.recipient_email || null,
+            audience: payload.audience || 'user',
+            category: payload.category || 'orders',
+            title: payload.title,
+            body: payload.body || '',
+            image_url: payload.image_url || null,
+            sound_url: payload.sound_url || null,
+            target_url: payload.target_url || '/perfil?tab=notifications',
+            metadata: payload.metadata || {},
+            is_read: false,
+          },
+        ],
+        { onConflict: 'event_key', ignoreDuplicates: true }
+      );
+    } catch {}
+  }, []);
 
   const handleUpdateNotificationPrefs = useCallback(async (patchOrUpdater) => {
     const wantsPush =
@@ -181,6 +239,9 @@ export default function App() {
         groupKey: entry.groupKey || entry.orderId || category,
         title: entry.title,
         body: entry.body || '',
+        image_url: entry.image_url || '',
+        sound_url: entry.sound_url || '',
+        target_url: entry.target_url || '/perfil?tab=notifications',
         orderId: entry.orderId || null,
         shipmentId: entry.shipmentId || null,
         createdAt: entry.createdAt || new Date().toISOString(),
@@ -194,6 +255,28 @@ export default function App() {
         return [newItem, ...filtered].slice(0, 80);
       });
 
+      if (notificationPrefs.inAppBell !== false) {
+        showFloatingBanner(newItem);
+        try {
+          playOrResumeSound(category === 'security' ? 'alert' : 'success', newItem.sound_url || '');
+        } catch {}
+      }
+
+      if (entry.persist !== false) {
+        persistNotificationToDb({
+          event_key: dedupId,
+          recipient_email: entry.recipient_email || user?.email || null,
+          audience: entry.audience || 'user',
+          category,
+          title: newItem.title,
+          body: newItem.body,
+          image_url: newItem.image_url,
+          sound_url: newItem.sound_url,
+          target_url: newItem.target_url,
+          metadata: entry.metadata || {},
+        });
+      }
+
       if (
         notificationPrefs.webPushEnabled &&
         typeof window !== 'undefined' &&
@@ -204,13 +287,23 @@ export default function App() {
           const n = new Notification(newItem.title, {
             body: newItem.body,
             tag: newItem.groupKey,
-            icon: storeSettings?.logo_url || undefined,
+            icon: newItem.image_url || storeSettings?.logo_url || undefined,
           });
-          n.onclick = () => window.focus();
+          n.onclick = () => {
+            window.focus();
+            if (newItem.target_url) navigate(newItem.target_url);
+          };
         } catch {}
       }
     },
-    [notificationPrefs, storeSettings?.logo_url]
+    [
+      notificationPrefs,
+      showFloatingBanner,
+      persistNotificationToDb,
+      user?.email,
+      storeSettings?.logo_url,
+      navigate,
+    ]
   );
 
   const groupedNotifications = useMemo(() => {
@@ -261,6 +354,18 @@ export default function App() {
           return row;
         })
       );
+      if (user?.email) {
+        try {
+          const q = supabase
+            .from('notifications')
+            .update({ is_read: true, read_at: new Date().toISOString() })
+            .eq('is_read', false);
+          if (!isLeaderAdmin) {
+            q.ilike('recipient_email', user.email);
+          }
+          await q;
+        } catch {}
+      }
       if (!groupKey && user?.email) {
         try {
           await supabase
@@ -272,7 +377,7 @@ export default function App() {
         setUnreadNotifications(0);
       }
     },
-    [user?.email]
+    [user?.email, isLeaderAdmin]
   );
 
   const hasShipmentStockBeenDeducted = useCallback((shipmentKey) => {
@@ -406,6 +511,23 @@ export default function App() {
     loadStoreData();
   }, [loadStoreData]);
 
+  // Aviso al líder cuando entra un visitante sin sesión (1 vez por pestaña)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.sessionStorage.getItem(SESSION_VISIT_KEY)) return;
+    window.sessionStorage.setItem(SESSION_VISIT_KEY, '1');
+    persistNotificationToDb({
+      event_key: `visitor_connect_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      recipient_email: ADMIN_LEADER_EMAIL,
+      audience: 'admin',
+      category: 'security',
+      title: 'Nueva conexión en Market Colombia',
+      body: `Un visitante abrió ${window.location.pathname || '/'} (revisa telemetría en Admin).`,
+      target_url: '/admin',
+      metadata: { path: window.location.pathname || '/', ua: navigator.userAgent || '' },
+    });
+  }, [persistNotificationToDb]);
+
   useEffect(() => {
     let channel = null;
     try {
@@ -431,6 +553,53 @@ export default function App() {
     };
   }, [applyStoreSettings]);
 
+  // Realtime de tabla notifications (avisos personalizados, conexión, login, buzón)
+  useEffect(() => {
+    if (!user?.email) return;
+    let channel = null;
+    try {
+      channel = supabase
+        .channel('app_notifications_realtime')
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'notifications' },
+          (payload) => {
+            const row = payload?.new;
+            if (!row) return;
+            const myEmail = String(user.email).toLowerCase();
+            const isForMe =
+              row.audience === 'broadcast' ||
+              (row.recipient_email && String(row.recipient_email).toLowerCase() === myEmail) ||
+              (isLeaderAdmin && row.audience === 'admin');
+            if (!isForMe) return;
+
+            pushUnifiedNotification({
+              dedupId: row.event_key || row.id,
+              category: row.category || 'orders',
+              groupKey: row.metadata?.groupKey || row.category || 'general',
+              title: row.title,
+              body: row.body,
+              image_url: row.image_url || '',
+              sound_url: row.sound_url || '',
+              target_url: row.target_url || '/perfil?tab=notifications',
+              createdAt: row.created_at,
+              persist: false,
+            });
+          }
+        )
+        .subscribe();
+    } catch {
+      channel = null;
+    }
+    return () => {
+      if (channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {}
+      }
+    };
+  }, [user?.email, isLeaderAdmin, pushUnifiedNotification]);
+
   useEffect(() => {
     let channel = null;
     try {
@@ -453,6 +622,7 @@ export default function App() {
               status: row.status,
               title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
               body: row.delivery_note || 'Hubo un cambio en tu pedido.',
+              persist: false,
             });
           }
         })
@@ -470,6 +640,7 @@ export default function App() {
             body:
               row.fail_reason ||
               (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
+            persist: false,
           });
         })
         .subscribe();
@@ -487,6 +658,23 @@ export default function App() {
 
   useEffect(() => {
     let authListener = null;
+    const notifyLeaderLogin = (u) => {
+      if (!u?.email) return;
+      const key = `${u.id || u.email}_${new Date().toISOString().slice(0, 13)}`;
+      if (lastLoginNotifiedRef.current === key) return;
+      lastLoginNotifiedRef.current = key;
+      persistNotificationToDb({
+        event_key: `login_${u.id || u.email}_${Date.now()}`,
+        recipient_email: ADMIN_LEADER_EMAIL,
+        audience: 'admin',
+        category: 'security',
+        title: 'Nuevo inicio de sesión',
+        body: `Cuenta ${u.email} inició sesión en Market Colombia.`,
+        target_url: '/admin',
+        metadata: { email: u.email, userId: u.id },
+      });
+    };
+
     try {
       supabase.auth
         .getUser()
@@ -496,10 +684,13 @@ export default function App() {
           refreshUnreadNotifications(currentUser);
         })
         .catch(() => {});
-      const sub = supabase.auth.onAuthStateChange((_event, session) => {
+      const sub = supabase.auth.onAuthStateChange((event, session) => {
         const currentUser = session?.user || null;
         setUser(currentUser);
         refreshUnreadNotifications(currentUser);
+        if (event === 'SIGNED_IN' && currentUser) {
+          notifyLeaderLogin(currentUser);
+        }
       });
       authListener = sub?.data || null;
     } catch {}
@@ -508,7 +699,7 @@ export default function App() {
         authListener?.subscription?.unsubscribe();
       } catch {}
     };
-  }, [refreshUnreadNotifications]);
+  }, [refreshUnreadNotifications, persistNotificationToDb]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -609,6 +800,15 @@ export default function App() {
         onMarkNotificationsRead={handleMarkNotificationsRead}
         onUpdateNotificationPrefs={handleUpdateNotificationPrefs}
         cartCount={cartCount}
+      />
+
+      <LiveAlertBanner
+        alert={activeBanner}
+        onClose={() => setActiveBanner(null)}
+        onOpen={(targetUrl) => {
+          setActiveBanner(null);
+          if (targetUrl) navigate(targetUrl);
+        }}
       />
 
       <main className="flex-1">
