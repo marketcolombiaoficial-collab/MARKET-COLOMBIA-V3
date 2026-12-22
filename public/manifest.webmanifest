@@ -2,7 +2,7 @@
   "name": "Market Colombia",
   "short_name": "Market CO",
   "description": "De Colombia para todo el mundo",
-  "start_url": "/",
+  "start_url": "/admin",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
