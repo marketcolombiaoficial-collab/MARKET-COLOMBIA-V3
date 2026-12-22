@@ -1,61 +1,43 @@
-const DEFAULT_ICON = 'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
-const DEFAULT_BADGE = 'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
-});
+const DEFAULT_ICON =
+  'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
+const DEFAULT_BADGE = DEFAULT_ICON;
 
 self.addEventListener('push', (event) => {
-  let payload = {
-    title: 'Market Colombia',
-    body: 'Tienes una actualización en tu cuenta.',
-    url: '/admin',
-    tag: 'mc-push',
-  };
-
-  if (event.data) {
-    try {
-      const parsed = event.data.json();
-      payload = { ...payload, ...parsed };
-    } catch {
-      payload.body = event.data.text() || payload.body;
-    }
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data ? event.data.text() : 'Nueva alerta en Market Colombia' };
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: payload.tag,
-      renotify: true,
-      icon: payload.icon || DEFAULT_ICON,
-      badge: payload.badge || DEFAULT_BADGE,
-      data: { url: payload.url || '/admin' },
-    })
-  );
+  const title = payload.title || 'Market Colombia';
+  const options = {
+    body: payload.body || 'Tienes una actualización pendiente.',
+    icon: payload.icon || DEFAULT_ICON,
+    badge: payload.badge || DEFAULT_BADGE,
+    tag: payload.tag || 'mc-general',
+    renotify: true,
+    data: { url: payload.url || '/admin' },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || '/admin';
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/admin';
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          if ('navigate' in client && client.url) {
-            client.navigate(targetUrl);
-          }
+          client.navigate(targetUrl);
           return client.focus();
         }
       }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
       }
-      return undefined;
     })
   );
 });
