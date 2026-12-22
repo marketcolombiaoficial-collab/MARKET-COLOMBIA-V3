@@ -1,5 +1,8 @@
-self.addEventListener('install', () => {
-  self.skipWaiting();
+const DEFAULT_ICON = '/market-colombia-icon.png';
+const DEFAULT_BADGE = '/market-colombia-icon.png';
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
@@ -10,7 +13,7 @@ self.addEventListener('push', (event) => {
   let payload = {
     title: 'Market Colombia',
     body: 'Tienes una actualización en tu cuenta.',
-    url: '/',
+    url: '/admin',
     tag: 'mc-push',
   };
 
@@ -28,26 +31,25 @@ self.addEventListener('push', (event) => {
       body: payload.body,
       tag: payload.tag,
       renotify: true,
-      icon: '/favicon.ico',
-      badge: '/favicon.ico',
-      data: { url: payload.url || '/' },
+      icon: payload.icon || DEFAULT_ICON,
+      badge: payload.badge || DEFAULT_BADGE,
+      data: { url: payload.url || '/admin' },
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || '/';
+  const targetUrl = event.notification?.data?.url || '/admin';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          client.focus();
           if ('navigate' in client && client.url) {
             client.navigate(targetUrl);
           }
-          return;
+          return client.focus();
         }
       }
       if (self.clients.openWindow) {
