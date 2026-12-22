@@ -1,7 +1,32 @@
-import React from 'react';
-import { Volume2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Volume2, Sparkles } from 'lucide-react';
 import SoundSettingsPanel from '../SoundSettingsPanel';
 import LeaderControlPanel from '../LeaderControlPanel';
+
+const BANNER_FADE_STORAGE_KEY = 'mc_banner_fade_v1';
+const DEFAULT_BANNER_FADE = {
+  durationMs: 7000,
+  fadeMs: 400,
+};
+
+function readBannerFadeConfig() {
+  if (typeof window === 'undefined') return DEFAULT_BANNER_FADE;
+  try {
+    const raw = window.localStorage.getItem(BANNER_FADE_STORAGE_KEY);
+    if (!raw) return DEFAULT_BANNER_FADE;
+    const parsed = JSON.parse(raw);
+    return {
+      durationMs: Number.isFinite(Number(parsed?.durationMs))
+        ? Math.max(0, Math.min(60000, Number(parsed.durationMs)))
+        : DEFAULT_BANNER_FADE.durationMs,
+      fadeMs: Number.isFinite(Number(parsed?.fadeMs))
+        ? Math.max(0, Math.min(3000, Number(parsed.fadeMs)))
+        : DEFAULT_BANNER_FADE.fadeMs,
+    };
+  } catch {
+    return DEFAULT_BANNER_FADE;
+  }
+}
 
 export default function AdminSettingsTab({
   isLeadAdmin = false,
@@ -24,7 +49,33 @@ export default function AdminSettingsTab({
   setSettingsForm,
   onSaveSettings,
   onRefreshData,
+  bannerFadeConfig = null,
+  onBannerFadeChange = null,
 }) {
+  const [localFade, setLocalFade] = useState(() =>
+    bannerFadeConfig ? { ...DEFAULT_BANNER_FADE, ...bannerFadeConfig } : readBannerFadeConfig()
+  );
+  const [fadeSavedNotice, setFadeSavedNotice] = useState('');
+
+  const activeFade = bannerFadeConfig
+    ? { ...DEFAULT_BANNER_FADE, ...bannerFadeConfig }
+    : localFade;
+
+  const updateFadeField = (field, rawValue) => {
+    const num = Math.max(0, Number(rawValue) || 0);
+    const next = { ...activeFade, [field]: num };
+    setLocalFade(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(BANNER_FADE_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+    }
+    if (typeof onBannerFadeChange === 'function') {
+      onBannerFadeChange(next);
+    }
+    setFadeSavedNotice('Ajuste guardado localmente.');
+  };
+
   return (
     <div className="max-w-4xl space-y-6">
       <div className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-3">
@@ -47,6 +98,54 @@ export default function AdminSettingsTab({
             className="w-4 h-4"
           />
         </label>
+      </div>
+
+      <div className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-extrabold text-[#F2C14E] flex items-center gap-2">
+              <Sparkles className="w-5 h-5" /> Duración y desvanecimiento del banner
+            </h2>
+            <p className="text-xs text-slate-400">
+              Usa 0 ms en duración visible para mantener el aviso fijo hasta cerrarlo.
+            </p>
+          </div>
+          {fadeSavedNotice && (
+            <span className="text-xs font-bold text-emerald-300">{fadeSavedNotice}</span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-slate-200">
+              Tiempo visible (ms)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={60000}
+              step={500}
+              value={activeFade.durationMs}
+              onChange={(e) => updateFadeField('durationMs', e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-slate-200">
+              Duración del desvanecimiento (ms)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={3000}
+              step={100}
+              value={activeFade.fadeMs}
+              onChange={(e) => updateFadeField('fadeMs', e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            />
+          </div>
+        </div>
       </div>
 
       <div className="mc-holo-panel rounded-3xl p-4">
