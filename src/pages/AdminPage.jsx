@@ -793,8 +793,14 @@ export default function AdminPage({ onNotifyEvent }) {
     playSoftSound('success');
     pushNotice(`Pedido ${targetOrder?.order_code || orderId} actualizado a ${nextStatus}.`, {
       type: 'order_status',
+      category: 'orders',
+      groupKey: `order_${orderId}`,
+      orderId,
+      recipient_email: targetOrder?.buyer_email ? normalizeEmail(targetOrder.buyer_email) : undefined,
+      audience: targetOrder?.buyer_email ? 'user' : 'admin',
       title: `Pedido ${nextStatus}`,
       body: `${targetOrder?.order_code || ''} · ${targetOrder?.buyer_email || ''}`,
+      target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`,
     });
     await loadOrdersAndShipments();
   };
@@ -828,8 +834,14 @@ export default function AdminPage({ onNotifyEvent }) {
     playSoftSound('success');
     pushNotice(`Confirmación solicitada para ${ord.order_code}.`, {
       type: 'high_value_confirm',
+      category: 'orders',
+      groupKey: `order_${ord.id}`,
+      orderId: ord.id,
+      recipient_email: ord?.buyer_email ? normalizeEmail(ord.buyer_email) : undefined,
+      audience: ord?.buyer_email ? 'user' : 'admin',
       title: 'Confirmación solicitada',
-      body: `${ord.order_code} · ${ord.buyer_email}`,
+      body: `${ord.order_code} · ${msg}`,
+      target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(ord.id))}`,
     });
     await loadOrdersAndShipments();
   };
@@ -858,8 +870,14 @@ export default function AdminPage({ onNotifyEvent }) {
     playSoftSound('success');
     pushNotice(`Paquete ${sh.shipment_code} actualizado a ${nextStatus}.`, {
       type: 'shipment_status',
+      category: 'shipments',
+      groupKey: `order_${ord.id}`,
+      orderId: ord.id,
+      recipient_email: ord?.buyer_email ? normalizeEmail(ord.buyer_email) : undefined,
+      audience: ord?.buyer_email ? 'user' : 'admin',
       title: `Paquete ${nextStatus}`,
       body: `${sh.shipment_code} · ${ord.order_code}`,
+      target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(ord.id))}`,
     });
     await loadOrdersAndShipments();
   };
@@ -883,8 +901,14 @@ export default function AdminPage({ onNotifyEvent }) {
     playSoftSound('success');
     pushNotice(`Intento fallido #${nextAttempts} registrado en ${sh.shipment_code}.`, {
       type: 'delivery_attempt',
+      category: 'shipments',
+      groupKey: `order_${ord.id}`,
+      orderId: ord.id,
+      recipient_email: ord?.buyer_email ? normalizeEmail(ord.buyer_email) : undefined,
+      audience: ord?.buyer_email ? 'user' : 'admin',
       title: `Fallo de entrega #${nextAttempts}`,
       body: `${sh.shipment_code} · ${reason}`,
+      target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(ord.id))}`,
     });
     await loadOrdersAndShipments();
   };
@@ -892,6 +916,7 @@ export default function AdminPage({ onNotifyEvent }) {
   const handleSaveReturnDecision = async (orderId) => {
     const draft = returnDrafts[orderId];
     if (!draft) return;
+    const targetOrder = uniqueOrders.find((o) => o.id === orderId);
     await supabase
       .from('orders')
       .update({
@@ -903,8 +928,14 @@ export default function AdminPage({ onNotifyEvent }) {
     playSoftSound('success');
     pushNotice('Resolución de devolución/reembolso guardada.', {
       type: 'return_decision',
+      category: 'returns',
+      groupKey: `order_${orderId}`,
+      orderId,
+      recipient_email: targetOrder?.buyer_email ? normalizeEmail(targetOrder.buyer_email) : undefined,
+      audience: targetOrder?.buyer_email ? 'user' : 'admin',
       title: `Devolución: ${draft.return_status}`,
       body: draft.return_admin_note || `Pedido ${orderId}`,
+      target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`,
     });
     await loadOrdersAndShipments();
   };
@@ -991,6 +1022,17 @@ export default function AdminPage({ onNotifyEvent }) {
     const patch = { status: nextStatus };
     if (typeof reply === 'string') patch.admin_reply = reply;
     await supabase.from('store_mailbox').update(patch).eq('id', id);
+    playSoftSound('success');
+    await loadMailbox();
+  };
+
+  const handleReplyMailbox = async (id, replyText) => {
+    const cleanReply = String(replyText ?? '').trim();
+    setMailboxReplyDrafts((prev) => ({ ...prev, [id]: cleanReply }));
+    await supabase
+      .from('store_mailbox')
+      .update({ admin_reply: cleanReply, status: 'Resuelto' })
+      .eq('id', id);
     playSoftSound('success');
     await loadMailbox();
   };
@@ -1291,9 +1333,7 @@ export default function AdminPage({ onNotifyEvent }) {
           <span className="text-[11px] uppercase tracking-wider text-amber-300/80 font-semibold">
             Administración
           </span>
-          <h1 className="text-xl font-bold text-white mt-0.5">
-            Market Colombia
-          </h1>
+          <h1 className="text-xl font-bold text-white mt-0.5">Market Colombia</h1>
           <p className="text-xs text-slate-400 mt-0.5">
             {session.user.email} · {isLeadAdmin ? 'Cuenta Líder' : 'Admin'}
           </p>
@@ -1305,8 +1345,12 @@ export default function AdminPage({ onNotifyEvent }) {
               onClick={() =>
                 onNotifyEvent({
                   type: 'admin_test',
+                  category: 'system',
+                  recipient_email: normalizeEmail(session.user.email),
+                  audience: 'admin',
                   title: 'Aviso de prueba',
                   body: 'Canal de notificaciones activo en Admin.',
+                  target_url: '/admin',
                 })
               }
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-amber-300"
@@ -1327,7 +1371,11 @@ export default function AdminPage({ onNotifyEvent }) {
       {notice && (
         <div className="bg-slate-900/90 border border-amber-300/30 text-amber-100 px-4 py-3 rounded-xl text-sm flex items-center justify-between gap-3">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice('')} className="text-slate-400 hover:text-white">
+          <button
+            type="button"
+            onClick={() => setNotice('')}
+            className="text-slate-400 hover:text-white"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1409,6 +1457,7 @@ export default function AdminPage({ onNotifyEvent }) {
           onRefreshOrders={loadOrdersAndShipments}
           onSaveReturnDecision={handleSaveReturnDecision}
           onPreviewImage={setLightboxUrl}
+          onNotifyEvent={onNotifyEvent}
         />
       )}
 
@@ -1526,6 +1575,7 @@ export default function AdminPage({ onNotifyEvent }) {
           onStartEditReview={handleStartEditReview}
           onDeleteReview={handleDeleteReview}
           onPreviewImage={setLightboxUrl}
+          onNotifyEvent={onNotifyEvent}
         />
       )}
 
@@ -1540,6 +1590,9 @@ export default function AdminPage({ onNotifyEvent }) {
           onRefreshMailbox={loadMailbox}
           onUpdateMailboxStatus={handleUpdateMailboxStatus}
           onDeleteMailboxItem={handleDeleteMailboxItem}
+          onReplyMailbox={handleReplyMailbox}
+          onNotifyEvent={onNotifyEvent}
+          knownBuyers={uniqueEmails}
         />
       )}
 
