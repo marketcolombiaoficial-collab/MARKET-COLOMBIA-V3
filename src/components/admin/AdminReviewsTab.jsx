@@ -41,13 +41,32 @@ export default function AdminReviewsTab({
   onStartEditReview,
   onDeleteReview,
   onPreviewImage,
+  onNotifyEvent,
 }) {
   const activeReviewProduct = products.find((p) => p.id === reviewProductId);
+
+  const handleSubmitWithNotify = async (e) => {
+    await onSaveReview?.(e);
+    if (typeof onNotifyEvent === 'function' && activeReviewProduct) {
+      const img = activeReviewProduct?.images?.[0] || '';
+      onNotifyEvent({
+        dedupId: `admin_review_${activeReviewProduct.id}_${Date.now()}`,
+        category: 'reviews',
+        groupKey: `reviews_${activeReviewProduct.id}`,
+        recipient_email: 'marketcolombia.oficial@gmail.com',
+        audience: 'admin',
+        title: `Reseña ${editingReviewId ? 'editada' : 'publicada'} · ${reviewRating} ★`,
+        body: `${reviewAuthor || 'Admin'} en ${activeReviewProduct.title}`,
+        image_url: img,
+        target_url: `/producto/${activeReviewProduct.slug || activeReviewProduct.id}`,
+      });
+    }
+  };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
       <form
-        onSubmit={onSaveReview}
+        onSubmit={handleSubmitWithNotify}
         className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4 h-fit"
       >
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
