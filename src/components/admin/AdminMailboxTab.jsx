@@ -11,10 +11,33 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { playNotificationAudio } from '../../utils/notificationSound';
-import { playOrResumeSound, validateAudioDuration, MAX_SOUND_DURATION_SEC } from '../../utils/uiSounds';
+import {
+  playOrResumeSound,
+  validateAudioDuration,
+  MAX_SOUND_DURATION_SEC,
+} from '../../utils/uiSounds';
+import {
+  uploadNotificationMedia,
+  deleteNotificationMedia,
+  DEFAULT_NOTIFICATIONS_BUCKET,
+} from '../../utils/uploadNotificationMedia';
+import { dispatchExternalNotification } from '../../utils/appNotifications';
 
 const DEFAULT_ICON_URL =
   'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
+
+function normalizeDurationCheck(check, maxSec) {
+  if (typeof check === 'number') {
+    return { ok: check <= maxSec, duration: check };
+  }
+  if (check && typeof check === 'object') {
+    return {
+      ok: check.ok !== false,
+      duration: Number(check.duration) || 0,
+    };
+  }
+  return { ok: true, duration: 0 };
+}
 
 export default function AdminMailboxTab({
   mailboxItems = [],
@@ -30,41 +53,44 @@ export default function AdminMailboxTab({
   onNotifyEvent,
   knownBuyers = [],
 }) {
-  const [audienceMode, setAudienceMode] = useState('broadcast'); // 'broadcast' | 'single'
+  const [audienceMode, setAudienceMode] = useState('broadcast');
   const [recipientEmail, setRecipientEmail] = useState('');
   const [category, setCategory] = useState('promo');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [targetUrl, setTargetUrl] = useState('/perfil?tab=notifications');
   const [imageUrl, setImageUrl] = useState('');
+  const [imageMeta, setImageMeta] = useState(null);
   const [soundUrl, setSoundUrl] = useState('');
+  const [soundMeta, setSoundMeta] = useState(null);
   const [sending, setSending] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [deletingMedia, setDeletingMedia] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [replyingId, setReplyingId] = useState(null);
 
   const handleUploadImage = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploadingMedia(true);
     setFeedback(null);
     try {
-      const fileExt = (file.name.split('.').pop() || 'jpg').toLowerCase();
-      const fileName = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
-      const path = `notifications/${fileName}`;
-      const { error: upErr } = await supabase.storage
-        .from('VIDEOS')
-        .upload(path, file, { upsert: true });
-      if (upErr) throw upErr;
-      const { data } = supabase.storage.from('VIDEOS').getPublicUrl(path);
-      if (data?.publicUrl) {
-        setImageUrl(data.publicUrl);
+      const uploaded = await uploadNotificationMedia(
+        supabase,
+        file,
+        'images',
+        DEFAULT_NOTIFICATIONS_BUCKET
+      );
+      if (uploaded?.url) {
+        setImageUrl(uploaded.url);
+        setImageMeta({ bucket: uploaded.bucket, path: uploaded.path });
         setFeedback({ type: 'ok', text: 'Imagen cargada para la notificación.' });
       }
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err?.message || 'No se pudo subir la imagen; puedes pegar una URL directa.',
+        text: err?.message || 'No se pudo subir la imagen; revisa políticas RLS o pega una URL.',
       });
     } finally {
       setUploadingMedia(false);
@@ -73,9 +99,11 @@ export default function AdminMailboxTab({
 
   const handleUploadSound = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setFeedback(null);
-    const check = await validateAudioDuration(file, MAX_SOUND_DURATION_SEC);
+    const rawCheck = await validateAudioDuration(file, MAX_SOUND_DURATION_SEC);
+    const check = normalizeDurationCheck(rawCheck, MAX_SOUND_DURATION_SEC);
     if (!check.ok) {
       setFeedback({
         type: 'err',
@@ -85,32 +113,57 @@ export default function AdminMailboxTab({
     }
     setUploadingMedia(true);
     try {
-      const fileExt = (file.name.split('.').pop() || 'mp3').toLowerCase();
-      const fileName = `sound_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
-      const path = `notifications/sounds/${fileName}`;
-      const { error: upErr } = await supabase.storage
-        .from('VIDEOS')
-        .upload(path, file, { upsert: true });
-      if (upErr) throw upErr;
-      const { data } = supabase.storage.from('VIDEOS').getPublicUrl(path);
-      if (data?.publicUrl) {
-        setSoundUrl(data.publicUrl);
+      const uploaded = await uploadNotificationMedia(
+        supabase,
+        file,
+        'sounds',
+        DEFAULT_NOTIFICATIONS_BUCKET
+      );
+      if (uploaded?.url) {
+        setSoundUrl(uploaded.url);
+        setSoundMeta({ bucket: uploaded.bucket, path: uploaded.path });
         setFeedback({ type: 'ok', text: 'Sonido personalizado listo.' });
       }
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err?.message || 'No se pudo subir el audio; puedes pegar una URL directa.',
+        text: err?.message || 'No se pudo subir el audio; revisa políticas RLS o pega una URL.',
       });
     } finally {
       setUploadingMedia(false);
     }
   };
 
+  const handleDeleteUploadedMedia = async (kind) => {
+    const meta = kind === 'image' ? imageMeta : soundMeta;
+    if (!meta?.bucket || !meta?.path) {
+      if (kind === 'image') setImageUrl('');
+      else setSoundUrl('');
+      return;
+    }
+    setDeletingMedia(true);
+    setFeedback(null);
+    try {
+      await deleteNotificationMedia(supabase, meta);
+      if (kind === 'image') {
+        setImageUrl('');
+        setImageMeta(null);
+      } else {
+        setSoundUrl('');
+        setSoundMeta(null);
+      }
+      setFeedback({ type: 'ok', text: 'Archivo eliminado del almacenamiento.' });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err?.message || 'No se pudo eliminar el archivo.' });
+    } finally {
+      setDeletingMedia(false);
+    }
+  };
+
   const handlePreviewSound = async () => {
     if (soundUrl.trim()) {
       const res = await playNotificationAudio(soundUrl.trim());
-      if (!res.played) playOrResumeSound('success');
+      if (!res?.played) playOrResumeSound('success');
       return;
     }
     playOrResumeSound('success');
@@ -135,22 +188,42 @@ export default function AdminMailboxTab({
     setFeedback(null);
     try {
       const eventKey = `admin_custom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const audience = audienceMode === 'single' ? 'user' : 'broadcast';
+      const resolvedImage = imageUrl.trim() || DEFAULT_ICON_URL;
+      const resolvedSound = soundUrl.trim() || null;
+      const resolvedTarget = targetUrl.trim() || '/perfil?tab=notifications';
+
       const payload = {
         event_key: eventKey,
         recipient_email: audienceMode === 'single' ? cleanRecipient : null,
-        audience: audienceMode === 'single' ? 'user' : 'broadcast',
+        audience,
         category,
         title: cleanTitle,
         body: cleanBody || 'Tienes un aviso nuevo de Market Colombia.',
-        image_url: imageUrl.trim() || DEFAULT_ICON_URL,
-        sound_url: soundUrl.trim() || null,
-        target_url: targetUrl.trim() || '/perfil?tab=notifications',
-        metadata: { sent_by: 'admin_leader', groupKey: `custom_${category}` },
+        image_url: resolvedImage,
+        sound_url: resolvedSound,
+        target_url: resolvedTarget,
+        metadata: {
+          sent_by: 'admin_leader',
+          groupKey: `custom_${category}`,
+          media: { image: imageMeta, sound: soundMeta },
+        },
         is_read: false,
       };
 
       const { error } = await supabase.from('notifications').insert([payload]);
       if (error) throw error;
+
+      await dispatchExternalNotification({
+        event_key: eventKey,
+        recipient_email: payload.recipient_email,
+        audience,
+        title: payload.title,
+        body: payload.body,
+        image_url: resolvedImage,
+        target_url: resolvedTarget,
+        channels: { push: true, telegram: false, email: false, whatsapp: false },
+      });
 
       if (typeof onNotifyEvent === 'function') {
         onNotifyEvent({
@@ -159,12 +232,13 @@ export default function AdminMailboxTab({
           groupKey: `custom_${category}`,
           title: payload.title,
           body: payload.body,
-          image_url: payload.image_url,
-          sound_url: payload.sound_url || '',
-          target_url: payload.target_url,
+          image_url: resolvedImage,
+          sound_url: resolvedSound || '',
+          target_url: resolvedTarget,
           recipient_email: payload.recipient_email,
-          audience: payload.audience,
+          audience,
           persist: false,
+          dispatchExternal: false,
         });
       }
 
@@ -174,8 +248,8 @@ export default function AdminMailboxTab({
         type: 'ok',
         text:
           audienceMode === 'single'
-            ? `Notificación enviada a ${cleanRecipient}.`
-            : 'Notificación difundida a todos los clientes.',
+            ? `Notificación enviada (in-app + push) a ${cleanRecipient}.`
+            : 'Notificación difundida (in-app + push) a todos los clientes.',
       });
     } catch (err) {
       setFeedback({
@@ -206,6 +280,8 @@ export default function AdminMailboxTab({
       const buyerEmail = (item?.sender_email || item?.buyer_email || '').trim().toLowerCase();
       if (buyerEmail) {
         const eventKey = `mailbox_reply_${item.id}_${Date.now()}`;
+        const replyTitle = `Respuesta del buzón: ${item.subject || item.title || 'Tu mensaje'}`;
+        const replyBody = draft || 'El administrador marcó tu mensaje como resuelto.';
         await supabase.from('notifications').upsert(
           [
             {
@@ -213,8 +289,8 @@ export default function AdminMailboxTab({
               recipient_email: buyerEmail,
               audience: 'user',
               category: 'mailbox',
-              title: `Respuesta del buzón: ${item.subject || item.title || 'Tu mensaje'}`,
-              body: draft || 'El administrador marcó tu mensaje como resuelto.',
+              title: replyTitle,
+              body: replyBody,
               image_url: DEFAULT_ICON_URL,
               target_url: '/perfil?tab=notifications',
               metadata: { mailbox_id: item.id, groupKey: `mailbox_${item.id}` },
@@ -223,6 +299,16 @@ export default function AdminMailboxTab({
           ],
           { onConflict: 'event_key', ignoreDuplicates: true }
         );
+        await dispatchExternalNotification({
+          event_key: eventKey,
+          recipient_email: buyerEmail,
+          audience: 'user',
+          title: replyTitle,
+          body: replyBody,
+          image_url: DEFAULT_ICON_URL,
+          target_url: '/perfil?tab=notifications',
+          channels: { push: true, telegram: false, email: false, whatsapp: false },
+        });
       }
 
       if (typeof onRefreshMailbox === 'function') {
@@ -238,7 +324,6 @@ export default function AdminMailboxTab({
 
   return (
     <div className="space-y-4">
-      {/* Compositor de notificación personalizada */}
       <form
         onSubmit={handleSendCustomNotification}
         className="mc-holo-panel rounded-3xl p-5 space-y-4 border border-[#F2C14E]/30"
@@ -249,7 +334,7 @@ export default function AdminMailboxTab({
               Enviar notificación personalizada
             </h3>
             <p className="text-xs text-slate-300">
-              Con imagen, sonido propio, mensaje y destino al abrir.
+              Con imagen, sonido propio, mensaje, destino al abrir y envío Web Push.
             </p>
           </div>
           <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700">
@@ -362,9 +447,20 @@ export default function AdminMailboxTab({
                 accept="image/*"
                 onChange={handleUploadImage}
                 className="hidden"
-                disabled={uploadingMedia}
+                disabled={uploadingMedia || deletingMedia}
               />
             </label>
+            {imageUrl && (
+              <button
+                type="button"
+                disabled={deletingMedia}
+                onClick={() => handleDeleteUploadedMedia('image')}
+                title="Eliminar imagen"
+                className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -383,7 +479,7 @@ export default function AdminMailboxTab({
                 accept="audio/*"
                 onChange={handleUploadSound}
                 className="hidden"
-                disabled={uploadingMedia}
+                disabled={uploadingMedia || deletingMedia}
               />
             </label>
             <button
@@ -393,6 +489,17 @@ export default function AdminMailboxTab({
             >
               Probar
             </button>
+            {soundUrl && (
+              <button
+                type="button"
+                disabled={deletingMedia}
+                onClick={() => handleDeleteUploadedMedia('sound')}
+                title="Eliminar audio"
+                className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -414,7 +521,7 @@ export default function AdminMailboxTab({
 
           <button
             type="submit"
-            disabled={sending || uploadingMedia}
+            disabled={sending || uploadingMedia || deletingMedia}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F2C14E] hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
@@ -423,7 +530,6 @@ export default function AdminMailboxTab({
         </div>
       </form>
 
-      {/* Cabecera del buzón */}
       <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-extrabold text-white">
           Buzón de sugerencias y avisos ({filteredMailboxItems.length}/{mailboxItems.length})
