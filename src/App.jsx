@@ -11,6 +11,9 @@ import {
 import {
   registerServiceWorkerAndSubscribePush,
   dispatchExternalNotification,
+  getNotificationDesign,
+  playCustomNotificationSound,
+  unlockNotificationAudio,
 } from './utils/appNotifications';
 import { startBlockWatcher } from './utils/userAccessGuard';
 import { syncClientTelemetry } from './utils/clientTelemetry';
@@ -137,6 +140,17 @@ export default function App() {
     String(user.email).trim().toLowerCase() === ADMIN_LEADER_EMAIL;
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onInteract = () => unlockNotificationAudio();
+    window.addEventListener('pointerdown', onInteract, { once: true, passive: true });
+    window.addEventListener('keydown', onInteract, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onInteract);
+      window.removeEventListener('keydown', onInteract);
+    };
+  }, []);
+
+  useEffect(() => {
     safeWriteStorageJson(CART_STORAGE_KEY, cartItems);
   }, [cartItems]);
 
@@ -157,9 +171,15 @@ export default function App() {
       clearTimeout(bannerTimerRef.current);
       bannerTimerRef.current = null;
     }
+    const category = entry.category || entry.kind || 'orders';
+    const audience = entry.audience || 'user';
+    const design = getNotificationDesign(category, audience);
     setActiveBanner({
       id: entry.id || `banner_${Date.now()}`,
-      kind: entry.category || entry.kind || 'order',
+      kind: category,
+      audience,
+      badge: entry.badge || design.badge,
+      accent: entry.accent || design.accent,
       title: entry.title,
       body: entry.body || '',
       image_url: entry.image_url || '',
@@ -168,7 +188,7 @@ export default function App() {
     });
     bannerTimerRef.current = setTimeout(() => {
       setActiveBanner(null);
-    }, 6500);
+    }, 7000);
   }, []);
 
   const persistNotificationToDb = useCallback(async (payload) => {
@@ -226,21 +246,15 @@ export default function App() {
           ? false
           : Boolean(patchOrUpdater?.webPushEnabled);
 
-      let nextPrefsSnapshot = notificationPrefs;
       setNotificationPrefs((prev) => {
         const next =
           typeof patchOrUpdater === 'function'
             ? patchOrUpdater(prev)
             : { ...prev, ...(patchOrUpdater || {}) };
-        nextPrefsSnapshot = { ...DEFAULT_NOTIFICATION_PREFS, ...next };
-        return nextPrefsSnapshot;
+        return { ...DEFAULT_NOTIFICATION_PREFS, ...next };
       });
 
-      if (
-        wantsPush &&
-        typeof window !== 'undefined' &&
-        'Notification' in window
-      ) {
+      if (wantsPush && typeof window !== 'undefined' && 'Notification' in window) {
         try {
           const perm =
             Notification.permission === 'default'
@@ -256,7 +270,7 @@ export default function App() {
         }
       }
     },
-    [notificationPrefs, syncPushSubscription, user]
+    [syncPushSubscription, user]
   );
 
   const pushUnifiedNotification = useCallback(
@@ -265,21 +279,33 @@ export default function App() {
       const category = entry.category || 'orders';
       if (notificationPrefs[category] === false) return;
 
+      const audience = entry.audience || 'user';
+      const design = getNotificationDesign(category, audience);
       const dedupId =
         entry.dedupId ||
-        `${category}_${entry.groupKey || 'global'}_${entry.status || ''}_${entry.title}`;
+        `${category}_${audience}_${entry.groupKey || 'global'}_${entry.status || ''}_${entry.title}`;
       if (seenEventIdsRef.current.has(dedupId)) return;
       seenEventIdsRef.current.add(dedupId);
+
+      const customSounds = storeSettings?.custom_sounds || {};
+      const resolvedSoundUrl =
+        entry.sound_url ||
+        (audience === 'admin'
+          ? customSounds.admin_order || customSounds.order || ''
+          : customSounds.buyer_order || customSounds.order || '');
 
       const newItem = {
         id: dedupId,
         category,
+        audience,
+        badge: entry.badge || design.badge,
+        accent: entry.accent || design.accent,
         groupKey: entry.groupKey || entry.orderId || category,
         title: entry.title,
         body: entry.body || '',
-        image_url: entry.image_url || '',
-        sound_url: entry.sound_url || '',
-        target_url: entry.target_url || '/perfil?tab=notifications',
+        image_url: entry.image_url || entry.thumbnail || '',
+        sound_url: resolvedSoundUrl,
+        target_url: entry.target_url || entry.url || '/perfil?tab=notifications',
         orderId: entry.orderId || null,
         shipmentId: entry.shipmentId || null,
         createdAt: entry.createdAt || new Date().toISOString(),
@@ -287,21 +313,27 @@ export default function App() {
       };
 
       setNotificationItems((prev) => {
-        const filtered = (Array.isArray(prev) ? prev : []).filter(
-          (row) => row.id !== newItem.id
-        );
+        const filtered = (Array.isArray(prev) ? prev : []).filter((row) => row.id !== newItem.id);
         return [newItem, ...filtered].slice(0, 80);
       });
 
       if (notificationPrefs.inAppBell !== false) {
         showFloatingBanner(newItem);
-        try {
-          playOrResumeSound(category === 'security' ? 'alert' : 'success', newItem.sound_url || '');
-        } catch {}
+        playCustomNotificationSound({
+          soundUrl: resolvedSoundUrl,
+          category,
+          audience,
+          volume: getSoundVolume(),
+        }).catch(() => {
+          try {
+            playOrResumeSound(category === 'security' ? 'alert' : 'success', resolvedSoundUrl);
+          } catch {}
+        });
       }
 
-      const recipientEmail = entry.recipient_email || user?.email || null;
-      const audience = entry.audience || 'user';
+      const recipientEmail =
+        entry.recipient_email ||
+        (audience === 'admin' ? ADMIN_LEADER_EMAIL : user?.email || null);
 
       if (entry.persist !== false) {
         persistNotificationToDb({
@@ -312,9 +344,9 @@ export default function App() {
           title: newItem.title,
           body: newItem.body,
           image_url: newItem.image_url,
-          sound_url: newItem.sound_url,
+          sound_url: resolvedSoundUrl || null,
           target_url: newItem.target_url,
-          metadata: entry.metadata || {},
+          metadata: { ...(entry.metadata || {}), groupKey: newItem.groupKey },
         });
       }
 
@@ -358,10 +390,11 @@ export default function App() {
     },
     [
       notificationPrefs,
+      storeSettings?.custom_sounds,
+      storeSettings?.logo_url,
       showFloatingBanner,
       persistNotificationToDb,
       user?.email,
-      storeSettings?.logo_url,
       navigate,
     ]
   );
@@ -542,8 +575,7 @@ export default function App() {
       setProducts(Array.isArray(prodRes?.data) ? prodRes.data : []);
       setCategories(Array.isArray(catRes?.data) ? catRes.data : []);
       if (setRes?.data) applyStoreSettings(setRes.data);
-    } catch {}
-    finally {
+    } catch {} finally {
       setLoading(false);
     }
   }, [applyStoreSettings]);
@@ -571,7 +603,6 @@ export default function App() {
     loadStoreData();
   }, [loadStoreData]);
 
-  // Aviso al líder cuando entra un visitante sin sesión (1 vez por pestaña) + despacho externo
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.sessionStorage.getItem(SESSION_VISIT_KEY)) return;
@@ -623,7 +654,6 @@ export default function App() {
     };
   }, [applyStoreSettings]);
 
-  // Realtime de tabla notifications (avisos personalizados, conexión, login, buzón)
   useEffect(() => {
     if (!user?.email) return;
     let channel = null;
@@ -646,12 +676,13 @@ export default function App() {
             pushUnifiedNotification({
               dedupId: row.event_key || row.id,
               category: row.category || 'orders',
+              audience: row.audience || (isLeaderAdmin ? 'admin' : 'user'),
               groupKey: row.metadata?.groupKey || row.category || 'general',
               title: row.title,
               body: row.body,
               image_url: row.image_url || '',
               sound_url: row.sound_url || '',
-              target_url: row.target_url || '/perfil?tab=notifications',
+              target_url: row.target_url || (isLeaderAdmin ? '/admin' : '/perfil?tab=notifications'),
               createdAt: row.created_at,
               persist: false,
               dispatchExternal: false,
@@ -679,22 +710,47 @@ export default function App() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
           const row = payload?.new || payload?.old;
           if (!row) return;
+          const code = row.order_code || String(row.id).slice(0, 8);
           const matchesUser =
             user?.email &&
             row.buyer_email &&
             String(row.buyer_email).toLowerCase() === String(user.email).toLowerCase();
+
           if (matchesUser) {
             refreshUnreadNotifications(user);
             pushUnifiedNotification({
               dedupId: `order_${row.id}_${row.status || payload.eventType}`,
               category: 'orders',
-              groupKey: `order_${row.id}`,
+              audience: 'user',
+              groupKey: `order_${code}`,
               orderId: row.id,
               status: row.status,
-              title: `Pedido #${String(row.id).slice(0, 8)} · ${row.status || 'Actualizado'}`,
-              body: row.delivery_note || 'Hubo un cambio en tu pedido.',
+              image_url: row.product_image || '',
+              title:
+                payload.eventType === 'INSERT'
+                  ? `Pedido ${code} registrado`
+                  : `Pedido ${code} · ${row.status || 'Actualizado'}`,
+              body: `${row.product_name || 'Producto'} · ${row.status || 'Nuevo'}`,
+              target_url: `/perfil?tab=orders&code=${encodeURIComponent(code)}`,
               persist: false,
               dispatchExternal: false,
+            });
+          }
+
+          if (isLeaderAdmin && payload.eventType === 'INSERT') {
+            pushUnifiedNotification({
+              dedupId: `admin_new_order_${row.id}`,
+              category: 'orders',
+              audience: 'admin',
+              recipient_email: ADMIN_LEADER_EMAIL,
+              groupKey: `admin_order_${code}`,
+              orderId: row.id,
+              image_url: row.product_image || '',
+              title: `Nuevo pedido ${code}`,
+              body: `${row.buyer_email || 'Comprador'} · ${row.product_name || 'Producto'}`,
+              target_url: '/admin',
+              persist: true,
+              dispatchExternal: true,
             });
           }
         })
@@ -704,11 +760,12 @@ export default function App() {
           pushUnifiedNotification({
             dedupId: `ship_${row.id}_${row.status || payload.eventType}_${row.attempt_count || 0}`,
             category: 'shipments',
+            audience: isLeaderAdmin ? 'admin' : 'user',
             groupKey: `order_${row.order_id || row.id}`,
             orderId: row.order_id || null,
             shipmentId: row.id,
             status: row.status,
-            title: `Paquete ${row.package_label || ''} · ${row.status || 'Actualizado'}`.trim(),
+            title: `Paquete ${row.package_label || row.shipment_code || ''} · ${row.status || 'Actualizado'}`.trim(),
             body:
               row.fail_reason ||
               (row.attempt_count ? `Intento ${row.attempt_count} registrado.` : 'Estado de envío actualizado.'),
@@ -727,7 +784,7 @@ export default function App() {
         } catch {}
       }
     };
-  }, [user, refreshUnreadNotifications, pushUnifiedNotification]);
+  }, [user, isLeaderAdmin, refreshUnreadNotifications, pushUnifiedNotification]);
 
   useEffect(() => {
     let authListener = null;
