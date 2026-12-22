@@ -19,6 +19,83 @@ export function getNotificationPermissionStatus() {
   return Notification.permission;
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function registerServiceWorkerAndSubscribePush({
+  supabase,
+  userEmail = null,
+  audience = 'user',
+  vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY || '',
+}) {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return { ok: false, reason: 'sw_unsupported' };
+  }
+
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+
+  if (!vapidPublicKey || !('pushManager' in reg)) {
+    return { ok: true, registeredOnly: true, registration: reg };
+  }
+
+  const existing = await reg.pushManager.getSubscription();
+  const sub =
+    existing ||
+    (await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    }));
+
+  const json = sub.toJSON();
+  const keys = json.keys || {};
+
+  if (supabase && json.endpoint && keys.p256dh && keys.auth) {
+    await supabase.from('push_subscriptions').upsert(
+      [
+        {
+          email: userEmail ? String(userEmail).trim().toLowerCase() : null,
+          audience,
+          endpoint: json.endpoint,
+          p256dh: keys.p256dh,
+          auth: keys.auth,
+          user_agent: navigator.userAgent || '',
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      { onConflict: 'endpoint' }
+    );
+  }
+
+  return { ok: true, subscription: sub, registration: reg };
+}
+
+export async function dispatchExternalNotification(payload = {}) {
+  if (typeof fetch === 'undefined') return { ok: false };
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (import.meta.env.VITE_NOTIFICATIONS_DISPATCH_SECRET) {
+      headers['x-dispatch-secret'] = import.meta.env.VITE_NOTIFICATIONS_DISPATCH_SECRET;
+    }
+    const res = await fetch('/api/notifications/dispatch', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    return await res.json().catch(() => ({ ok: res.ok }));
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function triggerAppNotification({
   title,
   body,
