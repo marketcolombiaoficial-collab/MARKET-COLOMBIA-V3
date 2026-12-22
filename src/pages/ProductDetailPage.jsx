@@ -35,6 +35,8 @@ import { recordVisitedProduct } from '../utils/recentlyVisited';
 import { playSoftSound } from '../utils/uiSounds';
 import SellerProfileModal from '../components/SellerProfileModal';
 
+const HIGH_VALUE_THRESHOLD_COP = 500000;
+
 function getYoutubeEmbedUrl(rawUrl) {
   if (!rawUrl) return '';
   try {
@@ -206,6 +208,7 @@ export default function ProductDetailPage({
   user,
   cartItems = [],
   onAddToCart,
+  onNotifyEvent,
 }) {
   const { slug } = useParams();
   const product = products.find((p) => p.slug === slug || String(p.id) === slug);
@@ -510,21 +513,28 @@ export default function ProductDetailPage({
 
   const handleAddCurrentToCart = () => {
     if (!isInStock) return;
-    const qtyToAdd = Math.max(1, Math.min(Number(quantity) || 1, Number(product.stock_quantity) || 1));
+    const qtyToAdd = Math.max(
+      1,
+      Math.min(Number(quantity) || 1, Number(product.stock_quantity) || 1)
+    );
+
+    const cartPayload = {
+      productId: product.id,
+      slug: product.slug,
+      title: product.title,
+      image: mainImageSrc,
+      selectedImage: mainImageSrc,
+      snapshot: { image: mainImageSrc },
+      sellerName: product.seller_name || 'Market Colombia Oficial',
+      shippingType: product.shipping_type || 'Envío Col',
+      variant: selectedVariant || '',
+      submodel: selectedSubmodel || '',
+      unitPrice: Number(product.price) || 0,
+      quantity: qtyToAdd,
+    };
 
     if (typeof onAddToCart === 'function') {
-      onAddToCart({
-        productId: product.id,
-        slug: product.slug,
-        title: product.title,
-        image: mainImageSrc,
-        sellerName: product.seller_name || 'Market Colombia Oficial',
-        shippingType: product.shipping_type || 'Envío Col',
-        variant: selectedVariant || '',
-        submodel: selectedSubmodel || '',
-        unitPrice: Number(product.price) || 0,
-        quantity: qtyToAdd,
-      });
+      onAddToCart(cartPayload);
     } else {
       try {
         const key = 'mc_cart_items_v1';
@@ -540,25 +550,22 @@ export default function ProductDetailPage({
         if (idx >= 0) {
           safeList[idx] = {
             ...safeList[idx],
+            image: mainImageSrc,
+            selectedImage: mainImageSrc,
+            snapshot: { image: mainImageSrc },
             quantity: (Number(safeList[idx].quantity) || 0) + qtyToAdd,
           };
         } else {
           safeList.push({
+            ...cartPayload,
             lineKey,
-            productId: product.id,
-            slug: product.slug,
-            title: product.title,
-            image: mainImageSrc,
-            sellerName: product.seller_name || 'Market Colombia Oficial',
-            shippingType: product.shipping_type || 'Envío Col',
-            variant: selectedVariant || '',
-            submodel: selectedSubmodel || '',
-            unitPrice: Number(product.price) || 0,
-            quantity: qtyToAdd,
             addedAt: new Date().toISOString(),
           });
         }
         localStorage.setItem(key, JSON.stringify(safeList));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('mc:cart-updated'));
+        }
       } catch {
         // Ignorar errores de almacenamiento local
       }
@@ -658,6 +665,17 @@ export default function ProductDetailPage({
       return;
     }
 
+    if (typeof onNotifyEvent === 'function') {
+      onNotifyEvent({
+        dedupId: `review_new_${product.id}_${Date.now()}`,
+        category: 'reviews',
+        groupKey: `product_${product.id}`,
+        title: `Nueva reseña en ${product.title}`,
+        body: `${authorName} calificó con ${Number(newReviewRating) || 5} ★`,
+        url: `/producto/${product.slug || product.id}`,
+      });
+    }
+
     setNewReviewComment('');
     setNewReviewRating(5);
     setBuyerPhotoAttachments([]);
@@ -722,6 +740,17 @@ export default function ProductDetailPage({
     if (error) {
       setReviewMsg('No se pudo actualizar tu reseña: ' + error.message);
       return;
+    }
+
+    if (typeof onNotifyEvent === 'function') {
+      onNotifyEvent({
+        dedupId: `review_edit_${editingReviewId}_${Date.now()}`,
+        category: 'reviews',
+        groupKey: `product_${product.id}`,
+        title: `Reseña actualizada en ${product.title}`,
+        body: `Calificación actualizada a ${Number(editReviewRating) || 5} ★`,
+        url: `/producto/${product.slug || product.id}`,
+      });
     }
 
     setEditingReviewId(null);
@@ -817,15 +846,18 @@ export default function ProductDetailPage({
 
     setSubmittingOrder(true);
     const orderCode = generateOrderCode();
-    const totalPrice = Number(product.price) * Number(quantity);
+    const qtySafe = Math.max(1, Number(quantity) || 1);
+    const totalPrice = (Number(product.price) || 0) * qtySafe;
+    const requiresConfirm = totalPrice >= HIGH_VALUE_THRESHOLD_COP;
 
     const payload = {
       order_code: orderCode,
       product_id: product.id,
       product_name: product.title,
+      product_image: mainImageSrc || null,
       product_price: totalPrice,
       selected_variant: combinedVariantLabel || null,
-      quantity: Number(quantity),
+      quantity: qtySafe,
       seller_name: product.seller_name || 'Market Colombia Oficial',
       shipping_type: product.shipping_type,
       buyer_name:
@@ -839,6 +871,8 @@ export default function ProductDetailPage({
       payment_method: paymentMethod,
       card_reference: paymentMethod === 'Tarjeta' ? cardReference.trim() : null,
       status: 'Nuevo',
+      requires_buyer_confirmation: requiresConfirm,
+      confirmation_status: requiresConfirm ? 'Pendiente' : null,
       last_status_seen_by_buyer: false,
     };
 
@@ -849,6 +883,25 @@ export default function ProductDetailPage({
     if (error) {
       setOrderError('No se pudo registrar el pedido: ' + error.message);
       return;
+    }
+
+    if (typeof onNotifyEvent === 'function') {
+      onNotifyEvent({
+        dedupId: `order_new_${orderCode}`,
+        category: 'orders',
+        groupKey: `order_${orderCode}`,
+        orderCode,
+        status: 'Nuevo',
+        amount: totalPrice,
+        needsConfirm: requiresConfirm,
+        thumbnail: mainImageSrc,
+        productName: product.title,
+        title: requiresConfirm
+          ? `Pedido ${orderCode} · Confirmación requerida`
+          : `Pedido ${orderCode} confirmado`,
+        body: `${product.title} × ${qtySafe} (${formatCOP(totalPrice)})`,
+        url: `/perfil?tab=orders&code=${encodeURIComponent(orderCode)}`,
+      });
     }
 
     setConfirmedOrder(payload);
@@ -915,6 +968,13 @@ export default function ProductDetailPage({
                 o dejar tu reseña de <strong>Compra verificada</strong> más abajo en esta misma
                 página.
               </p>
+
+              {confirmedOrder.requires_buyer_confirmation && (
+                <p className="mt-2 text-xs font-bold text-amber-900 bg-amber-100 border border-amber-300 px-3 py-2 rounded-xl">
+                  Monto igual o mayor a 500.000 COP: este pedido quedó marcado como{' '}
+                  <strong>Pendiente de confirmación</strong> en tu perfil y campana.
+                </p>
+              )}
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-4 rounded-xl border border-emerald-200 text-xs sm:text-sm">
                 <p>
@@ -1328,7 +1388,7 @@ export default function ProductDetailPage({
                           Total a pagar
                         </label>
                         <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-extrabold text-[#123B5D]">
-                          {formatCOP(Number(product.price) * Number(quantity))}
+                          {formatCOP((Number(product.price) || 0) * Math.max(1, Number(quantity) || 1))}
                         </div>
                       </div>
                     </div>
