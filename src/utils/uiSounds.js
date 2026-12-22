@@ -17,7 +17,8 @@ function emitPlayerState() {
     url: activeUrl,
     status: activeStatus,
     currentTime: activeAudio ? activeAudio.currentTime || 0 : 0,
-    duration: activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0,
+    duration:
+      activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0,
   };
   listeners.forEach((cb) => {
     try {
@@ -150,6 +151,17 @@ export function pauseSound() {
   }
 }
 
+export function seekSound(seconds) {
+  if (!activeAudio) return;
+  const target = Number(seconds);
+  if (!Number.isFinite(target) || target < 0) return;
+  const maxDur = Number.isFinite(activeAudio.duration) ? activeAudio.duration : target;
+  try {
+    activeAudio.currentTime = Math.min(target, maxDur);
+    emitPlayerState();
+  } catch {}
+}
+
 export function playOrResumeSound(kind = 'tap', overrideUrl = '') {
   if (!isSoundEnabled()) return;
   const map = getCustomSoundsMap();
@@ -175,6 +187,9 @@ export function playOrResumeSound(kind = 'tap', overrideUrl = '') {
     activeKind = kind;
     activeUrl = targetUrl;
     activeStatus = 'playing';
+    audio.ontimeupdate = () => {
+      emitPlayerState();
+    };
     audio.onended = () => {
       activeStatus = 'ended';
       emitPlayerState();
