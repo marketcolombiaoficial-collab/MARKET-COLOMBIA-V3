@@ -1,5 +1,5 @@
-export const MAX_SOUND_DURATION_SEC = 12;
-export const MAX_SOUND_GAIN = 1;
+export const MAX_SOUND_DURATION_SEC = 120;
+export const MAX_SOUND_GAIN = 2;
 
 const SOUND_PREF_KEY = 'mc_sound_effects_enabled_v1';
 const SOUND_VOLUME_KEY = 'mc_sound_effects_volume_v1';
@@ -14,11 +14,25 @@ let activeUrl = '';
 let activeStatus = 'idle';
 const listeners = new Set();
 
+function extractSoundUrl(entry) {
+  if (typeof entry === 'string') return entry.trim();
+  if (entry && typeof entry === 'object' && typeof entry.url === 'string') {
+    return entry.url.trim();
+  }
+  return '';
+}
+
 function emitPlayerState() {
+  const volume = getSoundVolume();
+  const isPlaying = activeStatus === 'playing' && Boolean(activeAudio && !activeAudio.paused);
   const snapshot = {
     kind: activeKind,
+    eventKey: activeKind,
     url: activeUrl,
     status: activeStatus,
+    hasAudio: Boolean(activeAudio && activeUrl),
+    isPlaying,
+    volume,
     currentTime: activeAudio ? activeAudio.currentTime || 0 : 0,
     duration:
       activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0,
@@ -34,8 +48,19 @@ function sanitizeSoundsMap(input) {
   if (!input || typeof input !== 'object') return {};
   const clean = {};
   Object.entries(input).forEach(([key, val]) => {
-    if (typeof key === 'string' && typeof val === 'string' && val.trim()) {
-      clean[key.trim()] = val.trim();
+    if (typeof key !== 'string' || !key.trim()) return;
+    const k = key.trim();
+    if (typeof val === 'string' && val.trim()) {
+      clean[k] = val.trim();
+    } else if (val && typeof val === 'object' && typeof val.url === 'string' && val.url.trim()) {
+      clean[k] = {
+        url: val.url.trim(),
+        name: typeof val.name === 'string' ? val.name : '',
+        duration: Number(val.duration) || 0,
+        bucket: typeof val.bucket === 'string' ? val.bucket : '',
+        path: typeof val.path === 'string' ? val.path : '',
+        updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : '',
+      };
     }
   });
   return clean;
@@ -58,17 +83,20 @@ export function getCustomSoundsMap() {
   return loadCustomSoundsMap();
 }
 
-export function setCustomSoundsMap(nextMap) {
+export function setCustomSoundsMap(nextMap, options = {}) {
+  const overwriteLocal = options?.overwriteLocal !== false;
   const clean = sanitizeSoundsMap(nextMap);
   customSoundsCache = clean;
-  try {
-    localStorage.setItem(CUSTOM_SOUNDS_KEY, JSON.stringify(clean));
-  } catch {}
+  if (overwriteLocal) {
+    try {
+      localStorage.setItem(CUSTOM_SOUNDS_KEY, JSON.stringify(clean));
+    } catch {}
+  }
   return clean;
 }
 
 export const setGlobalCustomSounds = setCustomSoundsMap;
-export const replaceAllCustomSounds = setCustomSoundsMap;
+export const replaceAllCustomSounds = (nextMap) => setCustomSoundsMap(nextMap, { overwriteLocal: true });
 
 export function isSoundEnabled() {
   try {
@@ -103,7 +131,9 @@ export function setSoundVolume(vol) {
   try {
     localStorage.setItem(SOUND_VOLUME_KEY, String(clamped));
   } catch {}
-  if (activeAudio) activeAudio.volume = clamped;
+  if (activeAudio) {
+    activeAudio.volume = Math.max(0, Math.min(1, clamped));
+  }
   emitPlayerState();
   return clamped;
 }
@@ -165,19 +195,28 @@ export function seekSound(seconds) {
   } catch {}
 }
 
-export function playOrResumeSound(kind = 'tap', overrideUrl = '') {
-  if (!isSoundEnabled()) return;
+export async function playOrResumeSound(kind = 'tap', overrideEntry = '') {
+  if (!isSoundEnabled()) return false;
   const map = getCustomSoundsMap();
-  const targetUrl = (overrideUrl || map[kind] || '').trim();
+  const resolvedOverride = extractSoundUrl(overrideEntry);
+  const resolvedMap = extractSoundUrl(map[kind]);
+  const targetUrl = resolvedOverride || resolvedMap;
   const volume = getSoundVolume();
+  const audioVolume = Math.max(0, Math.min(1, volume));
 
   if (targetUrl && typeof Audio !== 'undefined') {
     if (activeAudio && activeUrl === targetUrl && activeStatus === 'paused') {
       activeStatus = 'playing';
-      activeAudio.volume = volume;
-      activeAudio.play().catch(() => {});
-      emitPlayerState();
-      return;
+      activeAudio.volume = audioVolume;
+      try {
+        await activeAudio.play();
+        emitPlayerState();
+        return true;
+      } catch {
+        activeStatus = 'error';
+        emitPlayerState();
+        return false;
+      }
     }
     if (activeAudio) {
       try {
@@ -185,14 +224,12 @@ export function playOrResumeSound(kind = 'tap', overrideUrl = '') {
       } catch {}
     }
     const audio = new Audio(targetUrl);
-    audio.volume = volume;
+    audio.volume = audioVolume;
     activeAudio = audio;
     activeKind = kind;
     activeUrl = targetUrl;
     activeStatus = 'playing';
-    audio.ontimeupdate = () => {
-      emitPlayerState();
-    };
+    audio.ontimeupdate = () => emitPlayerState();
     audio.onended = () => {
       activeStatus = 'ended';
       emitPlayerState();
@@ -201,27 +238,32 @@ export function playOrResumeSound(kind = 'tap', overrideUrl = '') {
       activeStatus = 'error';
       emitPlayerState();
     };
-    audio.play().catch(() => {
+    try {
+      await audio.play();
+      emitPlayerState();
+      return true;
+    } catch {
       activeStatus = 'error';
       emitPlayerState();
-    });
-    emitPlayerState();
-    return;
+      return false;
+    }
   }
 
   playSoftSound(kind);
+  return true;
 }
 
 export function playSoftSound(kind = 'tap') {
   if (!isSoundEnabled()) return;
   const map = getCustomSoundsMap();
-  const customUrl = map[kind];
+  const customUrl = extractSoundUrl(map[kind]);
   const volume = getSoundVolume();
+  const audioVolume = Math.max(0, Math.min(1, volume));
 
   if (customUrl && typeof Audio !== 'undefined') {
     try {
       const audio = new Audio(customUrl);
-      audio.volume = volume;
+      audio.volume = audioVolume;
       audio.play().catch(() => {});
       return;
     } catch {}
@@ -235,7 +277,7 @@ export function playSoftSound(kind = 'tap') {
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.value = kind === 'success' ? 660 : 440;
-    gain.gain.value = Math.max(0.005, volume * 0.08);
+    gain.gain.value = Math.max(0.005, audioVolume * 0.08);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
