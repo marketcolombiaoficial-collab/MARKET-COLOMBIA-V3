@@ -446,32 +446,32 @@ function MarketBox3D() {
         }
         @keyframes mcBoxFloat {
           0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-9px); }
+          50% { transform: translateY(-7px); }
         }
         .mc-box-stage {
           perspective: 900px;
-          width: 132px;
-          height: 132px;
+          width: 124px;
+          height: 124px;
           display: flex;
           align-items: center;
           justify-content: center;
-          animation: mcBoxFloat 3.6s ease-in-out infinite;
+          animation: mcBoxFloat 4s ease-in-out infinite;
         }
         .mc-box-cube {
           position: relative;
-          width: 92px;
-          height: 92px;
+          width: 86px;
+          height: 86px;
           transform-style: preserve-3d;
-          animation: mcBoxSpin3d 7.5s linear infinite;
+          animation: mcBoxSpin3d 9s linear infinite;
         }
         .mc-box-face {
           position: absolute;
-          width: 92px;
-          height: 92px;
-          border: 2px solid rgba(242, 193, 78, 0.88);
+          width: 86px;
+          height: 86px;
+          border: 1.5px solid rgba(242, 193, 78, 0.78);
           border-radius: 14px;
-          background: linear-gradient(145deg, #0b2d4d 0%, #06182a 100%);
-          box-shadow: inset 0 0 22px rgba(34, 211, 238, 0.25), 0 0 18px rgba(242, 193, 78, 0.22);
+          background: linear-gradient(145deg, #0f253a 0%, #071320 100%);
+          box-shadow: inset 0 0 18px rgba(56, 189, 248, 0.14);
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -482,32 +482,31 @@ function MarketBox3D() {
           position: absolute;
           top: 0;
           bottom: 0;
-          width: 16px;
-          background: linear-gradient(180deg, #f7d373 0%, #d49b24 100%);
-          opacity: 0.92;
+          width: 14px;
+          background: linear-gradient(180deg, #f5cf6e 0%, #c99220 100%);
+          opacity: 0.9;
         }
-        .mc-box-front  { transform: translateZ(46px); }
-        .mc-box-back   { transform: rotateY(180deg) translateZ(46px); }
-        .mc-box-right  { transform: rotateY(90deg) translateZ(46px); }
-        .mc-box-left   { transform: rotateY(-90deg) translateZ(46px); }
-        .mc-box-top    { transform: rotateX(90deg) translateZ(46px); }
-        .mc-box-bottom { transform: rotateX(-90deg) translateZ(46px); }
+        .mc-box-front  { transform: translateZ(43px); }
+        .mc-box-back   { transform: rotateY(180deg) translateZ(43px); }
+        .mc-box-right  { transform: rotateY(90deg) translateZ(43px); }
+        .mc-box-left   { transform: rotateY(-90deg) translateZ(43px); }
+        .mc-box-top    { transform: rotateX(90deg) translateZ(43px); }
+        .mc-box-bottom { transform: rotateX(-90deg) translateZ(43px); }
       `}</style>
 
-      <div className="pointer-events-none absolute w-44 h-44 rounded-full bg-cyan-400/20 blur-3xl" />
-      <div className="pointer-events-none absolute w-32 h-32 rounded-full bg-amber-400/20 blur-2xl translate-y-4" />
+      <div className="pointer-events-none absolute w-40 h-40 rounded-full bg-sky-400/12 blur-3xl" />
 
       <div className="mc-box-stage relative z-10">
         <div className="mc-box-cube">
           <div className="mc-box-face mc-box-front">
             <span className="text-2xl font-black tracking-tight text-[#F2C14E]">MC</span>
-            <span className="text-[8px] font-extrabold uppercase tracking-widest text-cyan-200 mt-0.5">
+            <span className="text-[8px] font-bold uppercase tracking-widest text-slate-300 mt-0.5">
               Market Col
             </span>
           </div>
           <div className="mc-box-face mc-box-back">
             <span className="text-2xl font-black tracking-tight text-[#F2C14E]">MC</span>
-            <span className="text-[8px] font-extrabold uppercase tracking-widest text-cyan-200 mt-0.5">
+            <span className="text-[8px] font-bold uppercase tracking-widest text-slate-300 mt-0.5">
               Oficial
             </span>
           </div>
@@ -530,28 +529,219 @@ function MarketBox3D() {
         </div>
       </div>
 
-      <div className="w-24 h-3 rounded-full bg-black/55 blur-md mt-2" />
+      <div className="w-20 h-2.5 rounded-full bg-black/45 blur-md mt-2" />
       <p className="mt-2.5 text-sm font-black tracking-wide text-[#F2C14E]">
         MARKET COLOMBIA
       </p>
-      <p className="text-[11px] text-cyan-200/80">
+      <p className="text-[11px] text-slate-300">
         Zona de seguridad · Verificación en dos pasos
       </p>
     </div>
   );
 }
 
-function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
+function ProductReviewHoloPicker({
+  products = [],
+  selectedId,
+  onSelect,
+  reviewsCountByProduct = {},
+  onPreviewImage,
+  label = 'Selector visual 3D de producto para reseña',
+  badgeSuffix = 'res.',
+  showEmptyOption = false,
+  emptyLabel = 'Ningún producto seleccionado',
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const selectedProduct = useMemo(() => {
+    if (!selectedId && showEmptyOption) return null;
+    return products.find((p) => p.id === selectedId) || (showEmptyOption ? null : products[0]) || null;
+  }, [products, selectedId, showEmptyOption]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((p) =>
+      [p.title, p.seller_name, p.brand, p.shipping_type]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
+  }, [products, query]);
+
+  return (
+    <div className="relative space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-[#F2C14E]" />
+          {label}
+        </label>
+        <span className="text-[11px] font-semibold text-slate-400">
+          {products.length} disponibles
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="w-full mc-holo-3d-card rounded-2xl p-3 flex items-center justify-between gap-3 text-left border border-slate-700/80 bg-slate-900/90 text-white hover:border-[#F2C14E]/70 transition"
+      >
+        {selectedProduct ? (
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 rounded-xl overflow-hidden border border-slate-600/80 bg-slate-950 shrink-0">
+              <img
+                src={
+                  selectedProduct.images?.[0] ||
+                  'https://placehold.co/120x120/071929/F2C14E?text=MC'
+                }
+                alt={selectedProduct.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold truncate text-white">
+                {selectedProduct.title}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
+                <span className="px-2 py-0.5 rounded-full bg-[#F2C14E] text-slate-950 font-extrabold">
+                  {formatCOP(selectedProduct.price)}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 font-medium truncate max-w-[170px]">
+                  {selectedProduct.seller_name || 'Market Colombia Oficial'}
+                </span>
+                {reviewsCountByProduct[selectedProduct.id] !== undefined && (
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 font-semibold border border-sky-400/20">
+                    {reviewsCountByProduct[selectedProduct.id]} {badgeSuffix}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <span className="text-xs text-slate-300 font-medium">{emptyLabel}</span>
+        )}
+        <ChevronDown
+          className={`w-4 h-4 text-[#F2C14E] shrink-0 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="rounded-2xl border border-slate-700 p-3 shadow-2xl space-y-2.5 bg-slate-950/95 text-white z-20">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filtrar producto por nombre, vendedor o marca..."
+              className="w-full rounded-xl bg-slate-900 border border-slate-700 pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#F2C14E]"
+            />
+          </div>
+
+          <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+            {showEmptyOption && (
+              <div
+                onClick={() => {
+                  onSelect('');
+                  setOpen(false);
+                  playSoftSound('tap');
+                }}
+                className="cursor-pointer rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-slate-900 border border-transparent hover:border-slate-700"
+              >
+                {emptyLabel}
+              </div>
+            )}
+            {filtered.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-4">
+                No hay productos que coincidan con &ldquo;{query}&rdquo;.
+              </p>
+            ) : (
+              filtered.map((p) => {
+                const isSelected = p.id === selectedProduct?.id;
+                const imgSrc =
+                  p.images?.[0] ||
+                  'https://placehold.co/120x120/071929/F2C14E?text=MC';
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => {
+                      onSelect(p.id);
+                      setOpen(false);
+                      playSoftSound('tap');
+                    }}
+                    className={`cursor-pointer rounded-xl p-2 flex items-center justify-between gap-2.5 border transition ${
+                      isSelected
+                        ? 'bg-slate-800 border-[#F2C14E]/80'
+                        : 'bg-slate-900/60 border-slate-800 hover:bg-slate-800/80 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onPreviewImage?.(imgSrc);
+                        }}
+                        className="w-10 h-10 rounded-lg overflow-hidden border border-slate-700 shrink-0 bg-slate-950"
+                      >
+                        <img
+                          src={imgSrc}
+                          alt={p.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {p.title}
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {p.seller_name} · {formatCOP(p.price)}
+                        </p>
+                      </div>
+                    </div>
+                    {reviewsCountByProduct[p.id] !== undefined && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-sky-200 border border-slate-700 shrink-0">
+                        {reviewsCountByProduct[p.id]} {badgeSuffix}
+                      </span>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MetricsAndCalculatorTab({
+  orders = [],
+  products = [],
+  sellers = [],
+  reviewsCountByProduct = {},
+  onPreviewImage,
+}) {
   const [range, setRange] = useState('30d');
   const [selectedSeller, setSelectedSeller] = useState('ALL');
 
   const [calcProductId, setCalcProductId] = useState('');
-  const [salePrice, setSalePrice] = useState(85000);
-  const [supplierCost, setSupplierCost] = useState(42000);
-  const [shippingAssumed, setShippingAssumed] = useState(0);
-  const [feePercent, setFeePercent] = useState(8);
-  const [adsOrPack, setAdsOrPack] = useState(5000);
-  const [unitsToCalc, setUnitsToCalc] = useState(10);
+  const [salePrice, setSalePrice] = useState('85000');
+  const [supplierCost, setSupplierCost] = useState('42000');
+  const [shippingAssumed, setShippingAssumed] = useState('0');
+  const [feePercent, setFeePercent] = useState('8');
+  const [adsOrPack, setAdsOrPack] = useState('5000');
+  const [fixedMonthlyCost, setFixedMonthlyCost] = useState('0');
+  const [unitsToCalc, setUnitsToCalc] = useState('10');
+
+  // Cubicaje / peso volumétrico
+  const [lengthCm, setLengthCm] = useState('30');
+  const [widthCm, setWidthCm] = useState('20');
+  const [heightCm, setHeightCm] = useState('15');
+  const [realWeightKg, setRealWeightKg] = useState('1.2');
+  const [volFactor, setVolFactor] = useState('5000');
 
   const rangeDaysMap = { '7d': 7, '15d': 15, '30d': 30, '6m': 180, '1y': 365 };
   const rangeLabelMap = {
@@ -630,7 +820,7 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
     1,
     salesBySeller.reduce((acc, s) => acc + s.total, 0)
   );
-  const donutColors = ['#F2C14E', '#22D3EE', '#34D399', '#A78BFA', '#FB7185', '#60A5FA'];
+  const donutColors = ['#F2C14E', '#38BDF8', '#34D399', '#A78BFA', '#FB7185', '#60A5FA'];
 
   const donutGradient = useMemo(() => {
     if (salesBySeller.length === 0) return 'conic-gradient(#1e293b 0% 100%)';
@@ -647,30 +837,46 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
 
   const handleLoadProductIntoCalc = (id) => {
     setCalcProductId(id);
+    if (!id) return;
     const p = products.find((item) => item.id === id);
     if (!p) return;
     const price = Number(p.price) || 0;
-    setSalePrice(price);
-    setSupplierCost(Math.round(price * 0.55));
+    setSalePrice(String(price));
+    setSupplierCost(String(Math.round(price * 0.55)));
     const ship = calculateMarketShippingCOP(
       price,
       p.shipping_type,
       p.shipping_tier || 'Estándar',
       p
     );
-    setShippingAssumed(ship.isFree ? 16000 : 0);
-    setUnitsToCalc(Math.max(1, Number(p.stock_quantity) || 1));
+    setShippingAssumed(ship.isFree ? '16000' : '0');
+    setUnitsToCalc(String(Math.max(1, Number(p.stock_quantity) || 1)));
   };
 
-  const feeValue = (Number(salePrice) || 0) * ((Number(feePercent) || 0) / 100);
-  const totalCostPerUnit =
-    (Number(supplierCost) || 0) +
-    (Number(shippingAssumed) || 0) +
-    feeValue +
-    (Number(adsOrPack) || 0);
-  const profitPerUnit = (Number(salePrice) || 0) - totalCostPerUnit;
-  const marginPercent =
-    (Number(salePrice) || 0) > 0 ? (profitPerUnit / Number(salePrice)) * 100 : 0;
+  const priceNum = Number(salePrice) || 0;
+  const costNum = Number(supplierCost) || 0;
+  const shipNum = Number(shippingAssumed) || 0;
+  const feeNum = Number(feePercent) || 0;
+  const adsNum = Number(adsOrPack) || 0;
+  const fixedNum = Number(fixedMonthlyCost) || 0;
+  const unitsNum = Math.max(1, Number(unitsToCalc) || 1);
+
+  const feeValue = priceNum * (feeNum / 100);
+  const totalCostPerUnit = costNum + shipNum + feeValue + adsNum;
+  const profitPerUnit = priceNum - totalCostPerUnit;
+  const marginPercent = priceNum > 0 ? (profitPerUnit / priceNum) * 100 : 0;
+  const roiPercent = totalCostPerUnit > 0 ? (profitPerUnit / totalCostPerUnit) * 100 : 0;
+  const breakEvenUnits =
+    fixedNum > 0 && profitPerUnit > 0 ? Math.ceil(fixedNum / profitPerUnit) : null;
+
+  const l = Number(lengthCm) || 0;
+  const w = Number(widthCm) || 0;
+  const h = Number(heightCm) || 0;
+  const factor = Math.max(1, Number(volFactor) || 5000);
+  const realKg = Number(realWeightKg) || 0;
+  const volumeM3 = (l * w * h) / 1_000_000;
+  const volumetricKg = (l * w * h) / factor;
+  const billableKg = Math.max(realKg, volumetricKg);
 
   return (
     <div className="space-y-6">
@@ -678,10 +884,10 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
         <div>
           <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-[#F2C14E]" />
-            Métricas y Comparativa de Ventas
+            Métricas, Fórmulas y Cubicaje
           </h2>
-          <p className="text-xs text-cyan-200/80">
-            Analiza la tienda completa o compara vendedor por vendedor en el periodo seleccionado.
+          <p className="text-xs text-slate-300 mt-0.5">
+            Analiza la tienda completa, proyecta márgenes reales sin cero bloqueado y calcula peso volumétrico.
           </p>
         </div>
 
@@ -694,7 +900,7 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                 range === key
                   ? 'bg-[#F2C14E] text-slate-950 border-[#F2C14E]'
-                  : 'bg-slate-950/80 text-cyan-100 border-cyan-400/30 hover:border-cyan-300'
+                  : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-slate-500'
               }`}
             >
               {rangeLabelMap[key]}
@@ -704,7 +910,7 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
           <select
             value={selectedSeller}
             onChange={(e) => setSelectedSeller(e.target.value)}
-            className="rounded-xl border border-cyan-400/35 bg-slate-950 px-3 py-1.5 text-xs font-bold text-white"
+            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white"
           >
             <option value="ALL">Toda la tienda</option>
             {sellerNames.map((name) => (
@@ -717,33 +923,33 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="mc-holo-panel rounded-2xl p-4">
-          <span className="text-[11px] font-bold uppercase text-cyan-300">
+        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-slate-400">
             Ventas ({rangeLabelMap[range]})
           </span>
           <p className="text-xl font-black text-[#F2C14E] mt-1">{formatCOP(totals.gross)}</p>
-          <p className="text-[11px] text-cyan-100/75">{filteredOrders.length} pedidos</p>
+          <p className="text-[11px] text-slate-400">{filteredOrders.length} pedidos</p>
         </div>
-        <div className="mc-holo-panel rounded-2xl p-4">
-          <span className="text-[11px] font-bold uppercase text-cyan-300">Ticket promedio</span>
+        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-slate-400">Ticket promedio</span>
           <p className="text-xl font-black text-white mt-1">{formatCOP(totals.avgTicket)}</p>
-          <p className="text-[11px] text-cyan-100/75">Por pedido en el periodo</p>
+          <p className="text-[11px] text-slate-400">Por pedido en el periodo</p>
         </div>
-        <div className="mc-holo-panel rounded-2xl p-4">
-          <span className="text-[11px] font-bold uppercase text-emerald-300">
+        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-emerald-400">
             Apartado Gratis
           </span>
           <p className="text-xl font-black text-white mt-1">{totals.freeBucketCount}</p>
-          <p className="text-[11px] text-cyan-100/75">No cobrados al encargado</p>
+          <p className="text-[11px] text-slate-400">No cobrados al encargado</p>
         </div>
-        <div className="mc-holo-panel rounded-2xl p-4">
-          <span className="text-[11px] font-bold uppercase text-amber-300">
+        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
+          <span className="text-[11px] font-bold uppercase text-sky-400">
             Envío estimado cobrado
           </span>
           <p className="text-xl font-black text-white mt-1">
             {formatCOP(totals.shippingCollected)}
           </p>
-          <p className="text-[11px] text-cyan-100/75">
+          <p className="text-[11px] text-slate-400">
             {totals.colCount} Col · {totals.intCount} Int
           </p>
         </div>
@@ -755,7 +961,7 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
             <TrendingUp className="w-4 h-4" /> Diagrama de Barras — Ventas por Vendedor
           </h3>
           {salesBySeller.length === 0 ? (
-            <p className="text-xs text-cyan-200/70 py-8 text-center">
+            <p className="text-xs text-slate-400 py-8 text-center">
               Sin pedidos registrados en este periodo.
             </p>
           ) : (
@@ -771,7 +977,7 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
                         {formatCOP(s.total)} ({sharePct}%)
                       </span>
                     </div>
-                    <div className="w-full h-3.5 rounded-full bg-slate-950/90 border border-cyan-400/20 overflow-hidden">
+                    <div className="w-full h-3 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{
@@ -793,11 +999,11 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
           </h3>
           <div className="flex flex-col sm:flex-row lg:flex-col items-center gap-5">
             <div
-              className="w-44 h-44 rounded-full relative flex items-center justify-center shrink-0 border border-cyan-300/30 shadow-xl"
+              className="w-44 h-44 rounded-full relative flex items-center justify-center shrink-0 border border-slate-700 shadow-lg"
               style={{ background: donutGradient }}
             >
               <div className="w-24 h-24 rounded-full bg-slate-950 flex flex-col items-center justify-center text-center p-2">
-                <span className="text-[10px] font-bold text-cyan-200 uppercase">Total</span>
+                <span className="text-[10px] font-bold text-slate-400 uppercase">Total</span>
                 <span className="text-xs font-black text-[#F2C14E]">
                   {formatCOP(
                     totalAllSellers === 1 && salesBySeller.length === 0 ? 0 : totalAllSellers
@@ -808,7 +1014,7 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
             <div className="w-full space-y-1.5 text-xs">
               {salesBySeller.map((s, idx) => (
                 <div key={s.name} className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 truncate text-cyan-100">
+                  <span className="flex items-center gap-2 truncate text-slate-200">
                     <span
                       className="w-3 h-3 rounded-sm shrink-0"
                       style={{ backgroundColor: donutColors[idx % donutColors.length] }}
@@ -825,91 +1031,51 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
         </div>
       </div>
 
-      <div className="mc-holo-panel rounded-3xl p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-400/20 pb-3">
+      <div className="mc-holo-panel rounded-3xl p-6 space-y-5">
+        <div className="border-b border-slate-800 pb-4 space-y-4">
           <h3 className="text-lg font-extrabold text-[#F2C14E] flex items-center gap-2">
-            <Calculator className="w-5 h-5" /> Calculadora de Ganancia por Producto
+            <Calculator className="w-5 h-5" /> Calculadora de Ganancia y Fórmulas
           </h3>
-          <select
-            value={calcProductId}
-            onChange={(e) => handleLoadProductIntoCalc(e.target.value)}
-            className="rounded-xl border border-cyan-400/35 bg-slate-950 px-3 py-1.5 text-xs font-bold text-white max-w-xs"
-          >
-            <option value="">Cargar datos desde un producto...</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title} ({formatCOP(p.price)})
-              </option>
-            ))}
-          </select>
+
+          <ProductReviewHoloPicker
+            products={products}
+            selectedId={calcProductId}
+            onSelect={handleLoadProductIntoCalc}
+            reviewsCountByProduct={reviewsCountByProduct}
+            onPreviewImage={onPreviewImage}
+            label="Cargar datos desde un producto (selector visual)"
+            showEmptyOption
+            emptyLabel="Cálculo manual (selecciona un producto si deseas precargar)"
+          />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <div>
-            <label className="block font-bold text-cyan-100 mb-1">Precio de venta (COP)</label>
-            <input
-              type="number"
-              value={salePrice}
-              onChange={(e) => setSalePrice(Number(e.target.value))}
-              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-cyan-100 mb-1">Costo del producto (COP)</label>
-            <input
-              type="number"
-              value={supplierCost}
-              onChange={(e) => setSupplierCost(Number(e.target.value))}
-              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-cyan-100 mb-1">
-              Envío asumido por tienda (COP)
-            </label>
-            <input
-              type="number"
-              value={shippingAssumed}
-              onChange={(e) => setShippingAssumed(Number(e.target.value))}
-              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-cyan-100 mb-1">Comisión plataforma (%)</label>
-            <input
-              type="number"
-              step="0.1"
-              value={feePercent}
-              onChange={(e) => setFeePercent(Number(e.target.value))}
-              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-cyan-100 mb-1">
-              Empaque / publicidad (COP)
-            </label>
-            <input
-              type="number"
-              value={adsOrPack}
-              onChange={(e) => setAdsOrPack(Number(e.target.value))}
-              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-cyan-100 mb-1">Unidades a proyectar</label>
-            <input
-              type="number"
-              min="1"
-              value={unitsToCalc}
-              onChange={(e) => setUnitsToCalc(Math.max(1, Number(e.target.value)))}
-              className="w-full rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-2 text-white"
-            />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {[
+            ['Precio de venta (COP)', salePrice, setSalePrice],
+            ['Costo del producto (COP)', supplierCost, setSupplierCost],
+            ['Envío asumido (COP)', shippingAssumed, setShippingAssumed],
+            ['Comisión plataforma (%)', feePercent, setFeePercent],
+            ['Empaque / pauta (COP)', adsOrPack, setAdsOrPack],
+            ['Costos fijos mes (COP)', fixedMonthlyCost, setFixedMonthlyCost],
+            ['Unidades a proyectar', unitsToCalc, setUnitsToCalc],
+          ].map(([label, val, setter]) => (
+            <div key={label}>
+              <label className="block font-bold text-slate-300 mb-1">{label}</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={val}
+                onChange={(e) => setter(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:outline-none focus:border-[#F2C14E]"
+              />
+            </div>
+          ))}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-          <div className="bg-slate-950/90 border border-cyan-400/25 rounded-2xl p-4">
-            <span className="text-[11px] font-bold text-cyan-200 uppercase">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-slate-400 uppercase">
               Ganancia neta / unidad
             </span>
             <p
@@ -920,29 +1086,89 @@ function MetricsAndCalculatorTab({ orders = [], products = [], sellers = [] }) {
               {formatCOP(profitPerUnit)}
             </p>
           </div>
-          <div className="bg-slate-950/90 border border-cyan-400/25 rounded-2xl p-4">
-            <span className="text-[11px] font-bold text-cyan-200 uppercase">
-              Margen neto real
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-slate-400 uppercase">
+              Margen / ROI
             </span>
-            <p
-              className={`text-2xl font-black mt-1 ${
-                marginPercent >= 0 ? 'text-[#F2C14E]' : 'text-rose-400'
-              }`}
-            >
-              {marginPercent.toFixed(1)}%
+            <p className="text-xl font-black text-[#F2C14E] mt-1">
+              {marginPercent.toFixed(1)}% · ROI {roiPercent.toFixed(1)}%
             </p>
           </div>
-          <div className="bg-slate-950/90 border border-cyan-400/25 rounded-2xl p-4">
-            <span className="text-[11px] font-bold text-cyan-200 uppercase">
-              Ganancia por {unitsToCalc} unidad(es)
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-slate-400 uppercase">
+              Ganancia ({unitsNum} ud.)
             </span>
             <p
               className={`text-2xl font-black mt-1 ${
-                profitPerUnit >= 0 ? 'text-cyan-300' : 'text-rose-400'
+                profitPerUnit >= 0 ? 'text-sky-300' : 'text-rose-400'
               }`}
             >
-              {formatCOP(profitPerUnit * unitsToCalc)}
+              {formatCOP(profitPerUnit * unitsNum)}
             </p>
+          </div>
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4">
+            <span className="text-[11px] font-bold text-slate-400 uppercase">
+              Punto de equilibrio
+            </span>
+            <p className="text-xl font-black text-white mt-1">
+              {breakEvenUnits ? `${breakEvenUnits} ud.` : '—'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mc-holo-panel rounded-3xl p-6 space-y-4">
+        <h3 className="text-lg font-extrabold text-[#F2C14E] flex items-center gap-2">
+          <Calculator className="w-5 h-5" /> Calculadora de Cubicaje y Peso Volumétrico
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          {[
+            ['Largo (cm)', lengthCm, setLengthCm],
+            ['Ancho (cm)', widthCm, setWidthCm],
+            ['Alto (cm)', heightCm, setHeightCm],
+            ['Peso real (kg)', realWeightKg, setRealWeightKg],
+          ].map(([label, val, setter]) => (
+            <div key={label}>
+              <label className="block font-bold text-slate-300 mb-1">{label}</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={val}
+                onChange={(e) => setter(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:outline-none focus:border-[#F2C14E]"
+              />
+            </div>
+          ))}
+          <div>
+            <label className="block font-bold text-slate-300 mb-1">Factor divisor</label>
+            <select
+              value={volFactor}
+              onChange={(e) => setVolFactor(e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:outline-none focus:border-[#F2C14E]"
+            >
+              <option value="5000">5000 (Aéreo / Courier)</option>
+              <option value="6000">6000 (Estándar)</option>
+              <option value="400">400 (Carga especial)</option>
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-3.5">
+            <span className="text-slate-400 uppercase font-bold block">Volumen</span>
+            <span className="text-lg font-black text-white">{volumeM3.toFixed(4)} m³</span>
+          </div>
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-3.5">
+            <span className="text-slate-400 uppercase font-bold block">Peso volumétrico</span>
+            <span className="text-lg font-black text-[#F2C14E]">
+              {volumetricKg.toFixed(2)} kg
+            </span>
+          </div>
+          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-3.5">
+            <span className="text-slate-400 uppercase font-bold block">Peso facturable</span>
+            <span className="text-lg font-black text-emerald-400">
+              {billableKg.toFixed(2)} kg
+            </span>
           </div>
         </div>
       </div>
@@ -958,172 +1184,15 @@ function OrderProductThumb({ ord, products = [], onPreview, size = 'md' }) {
       type="button"
       onClick={() => onPreview?.(thumbUrl)}
       title="Ampliar miniatura del producto"
-      className={`${sizeCls} relative rounded-2xl overflow-hidden border border-cyan-300/70 bg-slate-950 shrink-0 shadow-[0_0_22px_rgba(34,211,238,0.35)] hover:scale-105 hover:border-[#F2C14E] transition group`}
+      className={`${sizeCls} relative rounded-2xl overflow-hidden border border-slate-600/80 bg-slate-950 shrink-0 hover:scale-105 hover:border-[#F2C14E] transition group`}
     >
       <img
         src={thumbUrl}
         alt={ord?.product_name || 'Producto Market Colombia'}
         className="w-full h-full object-cover"
       />
-      <span className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-cyan-400/20 via-transparent to-amber-300/25 opacity-0 group-hover:opacity-100 transition" />
+      <span className="pointer-events-none absolute inset-0 bg-slate-950/20 opacity-0 group-hover:opacity-100 transition" />
     </button>
-  );
-}
-
-function ProductReviewHoloPicker({
-  products = [],
-  selectedId,
-  onSelect,
-  reviewsCountByProduct = {},
-  onPreviewImage,
-}) {
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-
-  const selectedProduct = useMemo(
-    () => products.find((p) => p.id === selectedId) || products[0] || null,
-    [products, selectedId]
-  );
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((p) =>
-      [p.title, p.seller_name, p.brand, p.shipping_type]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
-    );
-  }, [products, query]);
-
-  return (
-    <div className="relative space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-extrabold uppercase tracking-wider text-cyan-200 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[#F2C14E]" />
-          Selector visual 3D de producto para reseña
-        </label>
-        <span className="text-[11px] font-bold text-cyan-100/75">
-          {products.length} disponibles
-        </span>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="w-full mc-holo-3d-card rounded-2xl p-3 flex items-center justify-between gap-3 text-left border border-cyan-300/50 bg-gradient-to-r from-[#061524] via-[#0e395c] to-[#12517d] text-white hover:border-[#F2C14E]/80 transition"
-      >
-        {selectedProduct ? (
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-14 h-14 rounded-xl overflow-hidden border border-cyan-300/50 bg-slate-950 shrink-0">
-              <img
-                src={
-                  selectedProduct.images?.[0] ||
-                  'https://placehold.co/120x120/071929/F2C14E?text=MC'
-                }
-                alt={selectedProduct.title}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold truncate text-white">
-                {selectedProduct.title}
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
-                <span className="px-2 py-0.5 rounded-full bg-[#F2C14E] text-[#071929] font-black">
-                  {formatCOP(selectedProduct.price)}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/12 text-cyan-100 font-semibold truncate max-w-[170px]">
-                  {selectedProduct.seller_name || 'Market Colombia Oficial'}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 font-bold">
-                  {reviewsCountByProduct[selectedProduct.id] ?? 0} reseñas
-                </span>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <span className="text-xs text-cyan-100">Selecciona un producto...</span>
-        )}
-        <ChevronDown
-          className={`w-5 h-5 text-[#F2C14E] shrink-0 transition-transform ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
-
-      {open && (
-        <div className="rounded-2xl border border-cyan-300/50 p-3 shadow-2xl space-y-2.5 bg-slate-950/95 text-white">
-          <div className="relative">
-            <Search className="w-4 h-4 text-cyan-300 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtrar producto por nombre, vendedor o marca..."
-              className="w-full rounded-xl bg-white/10 border border-cyan-400/30 pl-9 pr-3 py-2 text-xs text-white placeholder:text-cyan-200/60 focus:outline-none focus:border-[#F2C14E]"
-            />
-          </div>
-
-          <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
-            {filtered.length === 0 ? (
-              <p className="text-xs text-cyan-200/70 text-center py-4">
-                No hay productos que coincidan con &ldquo;{query}&rdquo;.
-              </p>
-            ) : (
-              filtered.map((p) => {
-                const isSelected = p.id === selectedProduct?.id;
-                const imgSrc =
-                  p.images?.[0] ||
-                  'https://placehold.co/120x120/071929/F2C14E?text=MC';
-                return (
-                  <div
-                    key={p.id}
-                    onClick={() => {
-                      onSelect(p.id);
-                      setOpen(false);
-                      playSoftSound('tap');
-                    }}
-                    className={`cursor-pointer rounded-xl p-2 flex items-center justify-between gap-2.5 border transition ${
-                      isSelected
-                        ? 'bg-cyan-500/25 border-[#F2C14E] shadow-[0_0_20px_rgba(242,193,78,0.25)]'
-                        : 'bg-white/5 border-white/10 hover:bg-white/12 hover:border-cyan-300/50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onPreviewImage?.(imgSrc);
-                        }}
-                        className="w-11 h-11 rounded-lg overflow-hidden border border-cyan-300/40 shrink-0 bg-slate-900"
-                      >
-                        <img
-                          src={imgSrc}
-                          alt={p.title}
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-white truncate">
-                          {p.title}
-                        </p>
-                        <p className="text-[11px] text-cyan-200/80 truncate">
-                          {p.seller_name} · {formatCOP(p.price)}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 shrink-0">
-                      {reviewsCountByProduct[p.id] ?? 0} res.
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -1161,25 +1230,25 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
     <div className="space-y-1.5">
       {visible ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs sm:text-sm font-bold text-[#F2C14E] bg-slate-950/90 border border-amber-300/40 px-2.5 py-1 rounded-lg">
+          <span className="font-mono text-xs sm:text-sm font-bold text-[#F2C14E] bg-slate-950/90 border border-amber-300/35 px-2.5 py-1 rounded-lg">
             {passwordValue || 'Sin clave registrada'}
           </span>
           <button
             type="button"
             onClick={handleHide}
-            className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold"
           >
             Ocultar
           </button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm text-cyan-200/70">••••••••</span>
+          <span className="font-mono text-sm text-slate-400">••••••••</span>
           {!askingPin ? (
             <button
               type="button"
               onClick={handleOpenPin}
-              className="px-3 py-1 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/40 text-white text-xs font-bold"
+              className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-bold"
             >
               Ver
             </button>
@@ -1191,12 +1260,12 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 placeholder="PIN extra"
-                className="w-24 px-2.5 py-1 text-xs border border-cyan-300/40 rounded-lg bg-slate-950 text-white"
+                className="w-24 px-2.5 py-1 text-xs border border-slate-600 rounded-lg bg-slate-950 text-white"
                 autoFocus
               />
               <button
                 type="submit"
-                className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold"
+                className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold"
               >
                 Confirmar
               </button>
@@ -1207,7 +1276,7 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
                   setPin('');
                   setError('');
                 }}
-                className="px-2.5 py-1 rounded-lg text-cyan-200/70 hover:text-white text-xs"
+                className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white text-xs"
               >
                 Cancelar
               </button>
@@ -1218,7 +1287,7 @@ function ClientPasswordCell({ passwordValue, updatedAt, activePin }) {
       )}
 
       {updatedAt && (
-        <p className="text-[11px] text-cyan-200/65">
+        <p className="text-[11px] text-slate-400">
           Última actualización de clave: {new Date(updatedAt).toLocaleString('es-CO')}
         </p>
       )}
@@ -3034,17 +3103,17 @@ export default function AdminPage({
   if (!session || !isAuthorizedAdmin) {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-slate-950 text-white rounded-3xl border border-cyan-400/40 shadow-2xl p-8">
+        <div className="bg-slate-950 text-white rounded-3xl border border-slate-700/80 shadow-2xl p-8">
           <h1 className="text-2xl font-extrabold text-[#F2C14E]">
             Panel Privado · Market Colombia
           </h1>
-          <p className="text-xs text-cyan-100/75 mt-1">
+          <p className="text-xs text-slate-300 mt-1">
             Acceso exclusivo para la cuenta líder y administradores autorizados.
           </p>
 
           <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
             <div>
-              <label className="block text-xs font-bold text-cyan-100 mb-1">
+              <label className="block text-xs font-bold text-slate-200 mb-1">
                 Correo administrador
               </label>
               <input
@@ -3052,18 +3121,18 @@ export default function AdminPage({
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                className="w-full rounded-xl border border-cyan-400/30 bg-white/10 px-3.5 py-2.5 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F2C14E]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-cyan-100 mb-1">Contraseña</label>
+              <label className="block text-xs font-bold text-slate-200 mb-1">Contraseña</label>
               <input
                 type="password"
                 required
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full rounded-xl border border-cyan-400/30 bg-white/10 px-3.5 py-2.5 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F2C14E]"
               />
             </div>
 
@@ -3088,21 +3157,21 @@ export default function AdminPage({
   if (twoFactorEnabled && !secondFactorPassed) {
     return (
       <div className="max-w-md mx-auto px-4 py-12">
-        <div className="relative overflow-hidden bg-slate-950 text-white rounded-3xl border border-cyan-400/45 shadow-2xl p-8 space-y-4">
+        <div className="relative overflow-hidden bg-slate-950 text-white rounded-3xl border border-slate-700/80 shadow-2xl p-8 space-y-4">
           <MarketBox3D />
 
           <div className="flex items-center justify-center gap-2 text-[#F2C14E]">
             <ShieldCheck className="w-5 h-5" />
             <h1 className="text-xl font-extrabold">Verificación en dos pasos</h1>
           </div>
-          <p className="text-xs text-cyan-100/85 text-center">
+          <p className="text-xs text-slate-300 text-center">
             Sesión iniciada como <strong>{session.user?.email}</strong>. Ingresa tu PIN de
             seguridad para abrir el panel.
           </p>
 
           <form onSubmit={handleVerifySecondFactor} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-cyan-100 mb-1">
+              <label className="block text-xs font-bold text-slate-200 mb-1">
                 PIN de acceso (4 a 6 dígitos)
               </label>
               <input
@@ -3112,7 +3181,7 @@ export default function AdminPage({
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 placeholder="Ingresa tu PIN"
-                className="w-full rounded-xl border border-cyan-400/35 bg-white/10 px-3.5 py-2.5 text-sm text-white text-center tracking-widest"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white text-center tracking-widest focus:outline-none focus:border-[#F2C14E]"
                 autoFocus
               />
             </div>
@@ -3133,7 +3202,7 @@ export default function AdminPage({
               <button
                 type="button"
                 onClick={handleAdminLogout}
-                className="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs"
+                className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs"
               >
                 Salir
               </button>
@@ -3214,124 +3283,79 @@ export default function AdminPage({
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <style>{`
-        @keyframes mcHolo3dSweep {
-          0% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-          100% { background-position: 0% 50%; }
-        }
-        @keyframes mcHoloPrism {
-          0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0.45; }
-          50% { transform: translate3d(14px, -10px, 0) rotate(5deg); opacity: 0.8; }
-        }
-        @keyframes mcHoloScan {
-          0% { transform: translateY(-100%); opacity: 0; }
-          20% { opacity: 0.25; }
-          80% { opacity: 0.25; }
-          100% { transform: translateY(420%); opacity: 0; }
-        }
         @keyframes mcTabReveal3d {
-          from { opacity: 0; transform: perspective(1200px) rotateX(4deg) translateY(12px); }
-          to { opacity: 1; transform: perspective(1200px) rotateX(0deg) translateY(0); }
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
         }
         .mc-holo-shell {
           position: relative;
-          background: linear-gradient(125deg, #030914 0%, #071b30 45%, #0c2c4a 100%);
-          background-size: 200% 200%;
-          animation: mcHolo3dSweep 14s ease infinite;
+          background: linear-gradient(135deg, #0b1220 0%, #111c30 60%, #142238 100%);
         }
         .mc-holo-grid {
           background-image:
-            linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
-          background-size: 28px 28px;
+            linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+          background-size: 32px 32px;
         }
         .mc-holo-scanline {
-          position: absolute;
-          inset-inline: 0;
-          height: 36%;
-          background: linear-gradient(180deg, transparent, rgba(34, 211, 238, 0.14), transparent);
-          animation: mcHoloScan 7.5s linear infinite;
-          pointer-events: none;
+          display: none;
         }
         .mc-holo-border {
-          border: 1px solid rgba(103, 232, 249, 0.45);
-          box-shadow:
-            0 24px 58px -22px rgba(6, 182, 212, 0.48),
-            0 0 0 1px rgba(242, 193, 78, 0.18),
-            inset 0 1px 0 rgba(255, 255, 255, 0.22);
-        }
-        .mc-holo-prism {
-          animation: mcHoloPrism 7s ease-in-out infinite;
+          border: 1px solid rgba(148, 163, 184, 0.22);
+          box-shadow: 0 18px 40px -24px rgba(2, 6, 23, 0.75);
         }
         .mc-holo-panel {
           position: relative;
           overflow: hidden;
-          background: linear-gradient(160deg, rgba(6, 20, 36, 0.96) 0%, rgba(10, 35, 60, 0.94) 55%, rgba(6, 18, 32, 0.98) 100%);
-          border: 1px solid rgba(56, 189, 248, 0.34);
-          box-shadow:
-            0 22px 50px -24px rgba(2, 132, 199, 0.45),
-            inset 0 1px 0 rgba(186, 230, 253, 0.2);
+          background: rgba(11, 18, 32, 0.96);
+          border: 1px solid rgba(148, 163, 184, 0.2);
+          box-shadow: 0 14px 32px -22px rgba(2, 6, 23, 0.7);
           color: #f8fafc;
         }
         .mc-holo-3d-card {
           position: relative;
-          transform-style: preserve-3d;
-          transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease, border-color 0.26s ease;
-        }
-        .mc-holo-3d-card::before {
-          content: "";
-          position: absolute;
-          inset: 0;
-          border-radius: inherit;
-          pointer-events: none;
-          background: linear-gradient(120deg, rgba(34,211,238,0.14) 0%, rgba(255,255,255,0.06) 42%, rgba(242,193,78,0.12) 78%, transparent 100%);
-          opacity: 0.7;
+          transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
         }
         .mc-holo-3d-card:hover {
-          transform: perspective(1150px) translateY(-3px) rotateX(1.2deg);
-          border-color: rgba(34, 211, 238, 0.7);
-          box-shadow:
-            0 24px 48px -22px rgba(6, 182, 212, 0.5),
-            0 0 26px -10px rgba(242, 193, 78, 0.38);
+          transform: translateY(-2px);
+          border-color: rgba(242, 193, 78, 0.45);
+          box-shadow: 0 16px 32px -20px rgba(2, 6, 23, 0.85);
         }
         .mc-tab-reveal {
-          animation: mcTabReveal3d 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+          animation: mcTabReveal3d 0.22s ease both;
         }
       `}</style>
 
-      {/* Cabecera Oscura de Alto Contraste */}
+      {/* Cabecera Oscura de Alto Contraste y Limpia */}
       <div className="relative overflow-hidden mc-holo-shell mc-holo-grid mc-holo-border text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="mc-holo-scanline" />
-        <div className="pointer-events-none absolute -top-12 -left-10 w-56 h-56 rounded-full bg-cyan-500/10 blur-3xl mc-holo-prism" />
-        <div className="pointer-events-none absolute -bottom-16 right-12 w-56 h-56 rounded-full bg-amber-400/10 blur-3xl mc-holo-prism" />
         <div className="relative z-10 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-[#F2C14E] font-extrabold bg-slate-950/90 border border-[#F2C14E]/60 px-3 py-1 rounded-full">
+            <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-[#F2C14E] font-extrabold bg-slate-950/90 border border-[#F2C14E]/45 px-3 py-1 rounded-full">
               <Cpu className="w-3.5 h-3.5" />
-              Market Colombia Holo-3D v2{' '}
+              Market Colombia Admin{' '}
               {isLeadAdmin ? '· Cuenta Líder' : '· Admin Autorizado'}
             </span>
-            <span className="text-[11px] font-bold text-cyan-100 bg-slate-950/85 border border-cyan-400/50 px-2.5 py-0.5 rounded-full">
+            <span className="text-[11px] font-semibold text-slate-300 bg-slate-900/90 border border-slate-700 px-2.5 py-0.5 rounded-full">
               Pedidos deduplicados · Eliminación activa
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
             Panel de Control · Market Colombia
           </h1>
-          <p className="text-xs font-medium text-cyan-100">
+          <p className="text-xs font-medium text-slate-300">
             Sesión: {session.user?.email}
           </p>
         </div>
 
         <button
           onClick={handleAdminLogout}
-          className="relative z-10 inline-flex items-center gap-2 bg-slate-950/85 hover:bg-slate-900 border border-white/30 px-4 py-2.5 rounded-xl text-xs font-bold text-white transition"
+          className="relative z-10 inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold text-white transition"
         >
           <LogOut className="w-4 h-4" /> Cerrar sesión
         </button>
       </div>
 
-      {/* Pestañas Holográficas */}
+      {/* Pestañas */}
       <div className="flex flex-wrap gap-2 mt-6 mb-6">
         {[
           { id: 'orders', label: `Novedades y Pedidos (${uniqueOrders.length})`, icon: Bell },
@@ -3365,11 +3389,11 @@ export default function AdminPage({
               }}
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
                 active
-                  ? 'mc-holo-shell mc-holo-border text-white -translate-y-0.5'
-                  : 'bg-slate-950/90 text-cyan-100 border border-cyan-400/25 hover:border-cyan-300/60 hover:bg-slate-900'
+                  ? 'bg-[#F2C14E] text-slate-950 border border-[#F2C14E]'
+                  : 'bg-slate-900 text-slate-200 border border-slate-700/80 hover:border-slate-500 hover:bg-slate-800'
               }`}
             >
-              <Icon className="w-4 h-4 text-[#F2C14E]" />
+              <Icon className={`w-4 h-4 ${active ? 'text-slate-950' : 'text-[#F2C14E]'}`} />
               {tab.label}
             </button>
           );
@@ -3377,7 +3401,7 @@ export default function AdminPage({
       </div>
 
       {feedbackMsg && (
-        <div className="mc-tab-reveal mb-6 bg-emerald-950/90 border border-emerald-400/50 text-emerald-100 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center gap-2 shadow-lg">
+        <div className="mc-tab-reveal mb-6 bg-emerald-950/90 border border-emerald-500/40 text-emerald-100 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center gap-2 shadow-lg">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           <span>{feedbackMsg}</span>
         </div>
@@ -3389,6 +3413,8 @@ export default function AdminPage({
             orders={uniqueOrders}
             products={products}
             sellers={sellersList}
+            reviewsCountByProduct={reviewsCountByProduct}
+            onPreviewImage={setLightboxUrl}
           />
         )}
 
@@ -3396,11 +3422,11 @@ export default function AdminPage({
           <div className="space-y-5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                  <Radar className="w-3.5 h-3.5" /> Pedidos reales
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Radar className="w-3.5 h-3.5 text-sky-400" /> Pedidos reales
                 </span>
                 <p className="text-2xl font-black text-white mt-1">{uniqueOrders.length}</p>
-                <p className="text-[11px] text-cyan-100/70">Sin duplicados en vista</p>
+                <p className="text-[11px] text-slate-400">Sin duplicados en vista</p>
               </div>
               <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F2C14E] flex items-center gap-1.5">
@@ -3409,7 +3435,7 @@ export default function AdminPage({
                 <p className="text-xl font-black text-[#F2C14E] mt-1">
                   {formatCOP(orderMetrics.totalCop)}
                 </p>
-                <p className="text-[11px] text-cyan-100/70">Suma de pedidos activos</p>
+                <p className="text-[11px] text-slate-400">Suma de pedidos activos</p>
               </div>
               <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
@@ -3418,7 +3444,7 @@ export default function AdminPage({
                 <p className="text-2xl font-black text-white mt-1">
                   {orderMetrics.highValueCount}
                 </p>
-                <p className="text-[11px] text-cyan-100/70">Superan $500.000 COP</p>
+                <p className="text-[11px] text-slate-400">Superan $500.000 COP</p>
               </div>
               <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
@@ -3427,7 +3453,7 @@ export default function AdminPage({
                 <p className="text-2xl font-black text-white mt-1">
                   {orderMetrics.slaAlertsCount}
                 </p>
-                <p className="text-[11px] text-cyan-100/70">
+                <p className="text-[11px] text-slate-400">
                   {orderMetrics.pendingReturnsCount} devoluciones/reembolsos
                 </p>
               </div>
@@ -3438,26 +3464,26 @@ export default function AdminPage({
                 <h2 className="text-xl font-extrabold text-white">
                   Centro de Novedades — Pedidos recibidos
                 </h2>
-                <p className="text-xs text-cyan-200/75">
+                <p className="text-xs text-slate-300">
                   Filtra por estado, busca por ID/correo y elimina pedidos de prueba con un clic.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-cyan-300 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={orderSearch}
                     onChange={(e) => setOrderSearch(e.target.value)}
                     placeholder="Buscar ID, correo o producto..."
-                    className="rounded-xl bg-slate-950/80 border border-cyan-400/35 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-cyan-200/50"
+                    className="rounded-xl bg-slate-900 border border-slate-700 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-400"
                   />
                 </div>
                 <select
                   value={orderStatusFilter}
                   onChange={(e) => setOrderStatusFilter(e.target.value)}
-                  className="rounded-xl bg-slate-950/80 border border-cyan-400/35 px-3 py-1.5 text-xs font-bold text-cyan-100"
+                  className="rounded-xl bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-100"
                 >
                   <option value="all">Todos los estados</option>
                   {ORDER_STATUSES.map((st) => (
@@ -3468,7 +3494,7 @@ export default function AdminPage({
                 </select>
                 <button
                   onClick={fetchOrdersAndProfiles}
-                  className="text-xs font-bold bg-cyan-500/20 border border-cyan-300/40 text-white px-3 py-1.5 rounded-xl hover:bg-cyan-500/35"
+                  className="text-xs font-bold bg-slate-800 border border-slate-700 text-white px-3 py-1.5 rounded-xl hover:bg-slate-700"
                 >
                   Actualizar lista
                 </button>
@@ -3476,9 +3502,9 @@ export default function AdminPage({
             </div>
 
             {loadingOrders ? (
-              <p className="text-sm text-cyan-200">Cargando pedidos...</p>
+              <p className="text-sm text-slate-300">Cargando pedidos...</p>
             ) : filteredOrders.length === 0 ? (
-              <div className="mc-holo-panel p-10 rounded-3xl text-center text-cyan-100/80">
+              <div className="mc-holo-panel p-10 rounded-3xl text-center text-slate-300">
                 No hay pedidos que coincidan con el filtro actual.
               </div>
             ) : (
@@ -3514,21 +3540,21 @@ export default function AdminPage({
                       key={ord.id}
                       className="mc-holo-panel mc-holo-3d-card rounded-3xl p-5 sm:p-6 space-y-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-cyan-400/20">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="bg-[#F2C14E] text-slate-950 text-xs font-black px-3 py-1 rounded-full">
                             ID: {ord.order_code}
                           </span>
-                          <span className="text-xs text-cyan-200/75">
+                          <span className="text-xs text-slate-400">
                             {new Date(ord.created_at).toLocaleString('es-CO')}
                           </span>
                           {shipCalc.isFree && (
-                            <span className="inline-flex items-center gap-1 bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               Apartado Gratis · No cobrado al encargado
                             </span>
                           )}
                           {isHighValue && (
-                            <span className="inline-flex items-center gap-1 bg-amber-400/20 text-amber-200 border border-amber-300/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            <span className="inline-flex items-center gap-1 bg-amber-400/15 text-amber-200 border border-amber-300/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               <AlertTriangle className="w-3.5 h-3.5" />
                               Interno: &gt; $500.000 COP
                             </span>
@@ -3537,13 +3563,13 @@ export default function AdminPage({
                             <button
                               type="button"
                               onClick={() => setActiveTab('returns')}
-                              className="inline-flex items-center gap-1 bg-cyan-400/20 text-cyan-100 border border-cyan-300/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
+                              className="inline-flex items-center gap-1 bg-sky-500/15 text-sky-200 border border-sky-400/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
                             >
                               <ImageIcon className="w-3 h-3" /> {evidences.length} imagen(es)
                             </button>
                           )}
                           {isOrderSlaAlert && (
-                            <span className="inline-flex items-center gap-1 bg-rose-500/20 text-rose-200 border border-rose-400/40 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            <span className="inline-flex items-center gap-1 bg-rose-500/15 text-rose-200 border border-rose-400/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               <Clock className="w-3.5 h-3.5" />
                               SLA ({Math.floor(orderElapsedHours)} h)
                             </span>
@@ -3551,11 +3577,11 @@ export default function AdminPage({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="text-xs font-bold text-cyan-200">Estado:</label>
+                          <label className="text-xs font-bold text-slate-300">Estado:</label>
                           <select
                             value={ord.status}
                             onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
-                            className="rounded-xl border border-cyan-300/35 px-3 py-1.5 text-xs font-bold bg-slate-950/90 text-white"
+                            className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold bg-slate-900 text-white"
                           >
                             {ORDER_STATUSES.map((st) => (
                               <option key={st} value={st}>
@@ -3568,7 +3594,7 @@ export default function AdminPage({
                             disabled={deletingOrderId === ord.id}
                             onClick={() => handleDeleteOrder(ord)}
                             title="Eliminar pedido (ideal para pedidos de prueba)"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 text-xs font-extrabold disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-extrabold disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             {deletingOrderId === ord.id ? 'Eliminando...' : 'Eliminar pedido'}
@@ -3577,42 +3603,42 @@ export default function AdminPage({
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
-                        <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-400/20">
-                          <span className="text-[11px] font-bold uppercase text-cyan-300/80 block">
+                        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+                          <span className="text-[11px] font-bold uppercase text-slate-400 block">
                             Cuenta Google / Gmail
                           </span>
                           <p className="font-bold text-white break-all">{ord.buyer_email}</p>
                           {ord.buyer_name && (
-                            <p className="text-xs text-cyan-100/75">{ord.buyer_name}</p>
+                            <p className="text-xs text-slate-300">{ord.buyer_name}</p>
                           )}
                         </div>
 
-                        <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-400/20 flex items-center gap-3">
+                        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center gap-3">
                           <OrderProductThumb
                             ord={ord}
                             products={products}
                             onPreview={setLightboxUrl}
                           />
                           <div className="min-w-0">
-                            <span className="text-[11px] font-bold uppercase text-cyan-300/80 block">
+                            <span className="text-[11px] font-bold uppercase text-slate-400 block">
                               Producto y Modelo
                             </span>
                             <p className="font-bold text-white truncate">{ord.product_name}</p>
-                            <p className="text-xs text-cyan-100/75">
+                            <p className="text-xs text-slate-300">
                               Modelo: <strong>{ord.selected_variant || 'Único'}</strong> · Cant:{' '}
                               {ord.quantity} · {ord.seller_name}
                             </p>
                           </div>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-400/20">
-                          <span className="text-[11px] font-bold uppercase text-cyan-300/80 block">
+                        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+                          <span className="text-[11px] font-bold uppercase text-slate-400 block">
                             Envío y Pago
                           </span>
                           <p className="font-bold text-[#F2C14E]">
                             {ord.shipping_type} · {shipCalc.tier} · {formatCOP(totalCop)}
                           </p>
-                          <p className="text-xs text-cyan-100/80 mt-0.5">
+                          <p className="text-xs text-slate-300 mt-0.5">
                             {shipCalc.isFree ? (
                               <span className="text-emerald-300 font-bold">
                                 {shipCalc.freeBucket}
@@ -3621,13 +3647,13 @@ export default function AdminPage({
                               <>Envío estimado: {formatCOP(shipCalc.cost)}</>
                             )}
                           </p>
-                          <p className="text-xs text-cyan-100/80 mt-0.5">
+                          <p className="text-xs text-slate-300 mt-0.5">
                             Pago: <strong>{ord.payment_method}</strong>
                             {ord.card_reference ? ` · Ref/Tarjeta: ${ord.card_reference}` : ''}
                           </p>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-300/35 md:col-span-2 lg:col-span-3">
+                        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 md:col-span-2 lg:col-span-3">
                           <span className="text-[11px] font-bold uppercase text-amber-300 block">
                             Dirección de entrega completa
                           </span>
@@ -3641,12 +3667,12 @@ export default function AdminPage({
                       </div>
 
                       {isHighValue && (
-                        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-300/35 space-y-2.5">
+                        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/25 space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-extrabold text-amber-200">
                               Solicitud de confirmación al cliente (uso interno: supera $500.000 COP)
                             </span>
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-amber-300/40 text-amber-200">
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-950 border border-amber-300/35 text-amber-200">
                               Respuesta cliente: {ord.buyer_confirmation_status || 'not_needed'}
                             </span>
                           </div>
@@ -3658,7 +3684,7 @@ export default function AdminPage({
                                 onClick={() =>
                                   setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: tpl }))
                                 }
-                                className="text-[11px] font-bold bg-slate-950/80 hover:bg-amber-400/20 text-amber-200 border border-amber-300/35 px-2.5 py-1 rounded-lg"
+                                className="text-[11px] font-bold bg-slate-900 hover:bg-amber-400/20 text-amber-200 border border-amber-300/30 px-2.5 py-1 rounded-lg"
                               >
                                 Plantilla {i + 1}
                               </button>
@@ -3675,7 +3701,7 @@ export default function AdminPage({
                                 }))
                               }
                               placeholder="Mensaje editable para pedir confirmación al cliente..."
-                              className="flex-1 rounded-xl border border-amber-300/35 px-3 py-2 text-xs bg-slate-950/80 text-white"
+                              className="flex-1 rounded-xl border border-amber-300/30 px-3 py-2 text-xs bg-slate-950 text-white"
                             />
                             <button
                               type="button"
@@ -3689,9 +3715,9 @@ export default function AdminPage({
                         </div>
                       )}
 
-                      <div className="p-4 rounded-2xl bg-slate-950/70 border border-cyan-400/25 space-y-3">
+                      <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-xs font-extrabold uppercase text-cyan-200 flex items-center gap-1.5">
+                          <h3 className="text-xs font-extrabold uppercase text-slate-200 flex items-center gap-1.5">
                             <Truck className="w-4 h-4 text-[#F2C14E]" /> Paquetes / sub-envíos (
                             {orderShipments.length})
                           </h3>
@@ -3699,7 +3725,7 @@ export default function AdminPage({
                             <button
                               type="button"
                               onClick={() => handleCreateShipmentForOrder(ord, 'Envío Col')}
-                              className="px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-300/35 hover:bg-cyan-500/35 text-[11px] font-bold text-white"
+                              className="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-[11px] font-bold text-white"
                             >
                               + Paquete Envío Col
                             </button>
@@ -3708,7 +3734,7 @@ export default function AdminPage({
                               onClick={() =>
                                 handleCreateShipmentForOrder(ord, 'Envío International')
                               }
-                              className="px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-300/35 hover:bg-cyan-500/35 text-[11px] font-bold text-white"
+                              className="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-[11px] font-bold text-white"
                             >
                               + Paquete International
                             </button>
@@ -3716,7 +3742,7 @@ export default function AdminPage({
                         </div>
 
                         {orderShipments.length === 0 ? (
-                          <p className="text-xs text-cyan-200/65">
+                          <p className="text-xs text-slate-400">
                             Aún no se han creado paquetes independientes para este pedido.
                           </p>
                         ) : (
@@ -3737,21 +3763,21 @@ export default function AdminPage({
                               return (
                                 <div
                                   key={sh.id}
-                                  className="bg-slate-900/90 rounded-2xl border border-cyan-400/25 p-3.5 space-y-2.5 text-xs"
+                                  className="bg-slate-950/90 rounded-2xl border border-slate-800 p-3.5 space-y-2.5 text-xs"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <span className="font-extrabold text-[#F2C14E]">
                                         {sh.shipment_code}
                                       </span>
-                                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-cyan-100 font-bold text-[11px]">
+                                      <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 font-bold text-[11px]">
                                         {sh.shipping_type}
                                       </span>
                                       <span
                                         className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
                                           shCalc.isFree
-                                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
-                                            : 'bg-cyan-500/15 text-cyan-200'
+                                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-slate-800 text-slate-200'
                                         }`}
                                       >
                                         {shCalc.isFree
@@ -3759,17 +3785,17 @@ export default function AdminPage({
                                           : formatCOP(shCalc.cost)}
                                       </span>
                                       {sh.stock_deducted_at && (
-                                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 font-bold text-[11px]">
+                                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 font-bold text-[11px]">
                                           Stock descontado (1x)
                                         </span>
                                       )}
                                       {slaAlert && (
-                                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 font-bold text-[11px]">
+                                        <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 font-bold text-[11px]">
                                           SLA {Math.floor(hours)} h en Procesando
                                         </span>
                                       )}
                                       {lockedForSecondary && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 font-bold text-[11px]">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 font-bold text-[11px]">
                                           <Lock className="w-3 h-3" /> Bloqueado tras Enviado
                                         </span>
                                       )}
@@ -3781,7 +3807,7 @@ export default function AdminPage({
                                       onChange={(e) =>
                                         handleUpdateShipmentStatus(ord, sh, e.target.value)
                                       }
-                                      className="rounded-lg border border-cyan-300/35 px-2.5 py-1 text-xs font-bold bg-slate-950 text-white disabled:opacity-60"
+                                      className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-bold bg-slate-900 text-white disabled:opacity-60"
                                     >
                                       {SHIPMENT_STATUS_OPTIONS.map((st) => (
                                         <option key={st} value={st}>
@@ -3791,8 +3817,8 @@ export default function AdminPage({
                                     </select>
                                   </div>
 
-                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-cyan-400/15">
-                                    <div className="text-[11px] text-cyan-100/80">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800">
+                                    <div className="text-[11px] text-slate-300">
                                       Intentos fallidos: <strong>{attempts}/3</strong>
                                       {sh.last_attempt_reason
                                         ? ` · Último: ${sh.last_attempt_reason}`
@@ -3818,7 +3844,7 @@ export default function AdminPage({
                                               [sh.id]: e.target.value,
                                             }))
                                           }
-                                          className="rounded-lg border border-cyan-300/35 px-2 py-1 text-[11px] bg-slate-950 text-white disabled:opacity-60"
+                                          className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] bg-slate-900 text-white disabled:opacity-60"
                                         >
                                           {DELIVERY_FAIL_REASONS.map((r) => (
                                             <option key={r} value={r}>
@@ -3870,8 +3896,8 @@ export default function AdminPage({
                     onClick={() => setReturnFilter(f.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
                       returnFilter === f.id
-                        ? 'mc-holo-shell text-white border-cyan-300'
-                        : 'bg-slate-950/80 text-cyan-100 border-cyan-400/25'
+                        ? 'bg-[#F2C14E] text-slate-950 border-[#F2C14E]'
+                        : 'bg-slate-900 text-slate-200 border-slate-700'
                     }`}
                   >
                     {f.label}
@@ -3880,14 +3906,14 @@ export default function AdminPage({
               </div>
               <button
                 onClick={fetchOrdersAndProfiles}
-                className="text-xs font-bold bg-cyan-500/20 border border-cyan-300/40 text-white px-3 py-1.5 rounded-xl"
+                className="text-xs font-bold bg-slate-800 border border-slate-700 text-white px-3 py-1.5 rounded-xl hover:bg-slate-700"
               >
                 Actualizar solicitudes
               </button>
             </div>
 
             {filteredReturnOrders.length === 0 ? (
-              <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-cyan-100/75">
+              <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-slate-300">
                 No hay solicitudes de devolución o reembolso en este filtro.
               </div>
             ) : (
@@ -3903,7 +3929,7 @@ export default function AdminPage({
                       key={ord.id}
                       className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-400/20 pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
                         <div className="flex items-center gap-3">
                           <OrderProductThumb
                             ord={ord}
@@ -3919,12 +3945,12 @@ export default function AdminPage({
                             </span>
                           </div>
                         </div>
-                        <span className="text-xs text-cyan-200/80">
+                        <span className="text-xs text-slate-300">
                           Comprador: <strong>{ord.buyer_email}</strong>
                         </span>
                       </div>
 
-                      <div className="text-xs sm:text-sm space-y-1 bg-slate-950/75 border border-cyan-400/20 p-4 rounded-2xl">
+                      <div className="text-xs sm:text-sm space-y-1 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
                         <p>
                           <strong>Motivo del comprador:</strong>{' '}
                           {ord.return_reason || 'No indicado'}
@@ -3937,12 +3963,12 @@ export default function AdminPage({
                       </div>
 
                       <div className="space-y-2">
-                        <p className="text-xs font-extrabold text-cyan-200 flex items-center gap-1.5">
+                        <p className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
                           <ImageIcon className="w-4 h-4 text-[#F2C14E]" /> Imágenes adjuntas (
                           {evidences.length})
                         </p>
                         {evidences.length === 0 ? (
-                          <p className="text-xs text-cyan-200/55 italic">
+                          <p className="text-xs text-slate-400 italic">
                             Sin imágenes adjuntas en esta solicitud.
                           </p>
                         ) : (
@@ -3952,7 +3978,7 @@ export default function AdminPage({
                                 key={`${ord.id}_ev_${i}`}
                                 type="button"
                                 onClick={() => setLightboxUrl(url)}
-                                className="w-24 h-24 rounded-2xl overflow-hidden border border-cyan-300/45 bg-slate-950 hover:scale-105 transition"
+                                className="w-24 h-24 rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 hover:scale-105 transition"
                               >
                                 <img
                                   src={url}
@@ -3967,7 +3993,7 @@ export default function AdminPage({
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
                         <div>
-                          <label className="block text-xs font-bold text-cyan-100 mb-1">
+                          <label className="block text-xs font-bold text-slate-200 mb-1">
                             Estado de la solicitud
                           </label>
                           <select
@@ -3978,7 +4004,7 @@ export default function AdminPage({
                                 [ord.id]: { ...draft, return_status: e.target.value },
                               }))
                             }
-                            className="w-full rounded-xl border border-cyan-300/35 px-3 py-2 text-xs font-bold bg-slate-950 text-white"
+                            className="w-full rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold bg-slate-900 text-white"
                           >
                             {RETURN_STATUS_OPTIONS.map((st) => (
                               <option key={st} value={st}>
@@ -3989,7 +4015,7 @@ export default function AdminPage({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-cyan-100 mb-1">
+                          <label className="block text-xs font-bold text-slate-200 mb-1">
                             Nota / respuesta para el comprador
                           </label>
                           <input
@@ -4002,7 +4028,7 @@ export default function AdminPage({
                               }))
                             }
                             placeholder="Ej: Aprobada, revisaremos entrega..."
-                            className="w-full rounded-xl border border-cyan-300/35 px-3 py-2 text-xs bg-slate-950 text-white"
+                            className="w-full rounded-xl border border-slate-700 px-3 py-2 text-xs bg-slate-900 text-white"
                           />
                         </div>
 
@@ -4029,7 +4055,7 @@ export default function AdminPage({
                 Compradores registrados ({uniqueEmails.length})
               </h2>
               {uniqueEmails.length === 0 ? (
-                <p className="text-xs text-cyan-200/70">
+                <p className="text-xs text-slate-400">
                   Aún no hay actividad de compradores en pedidos, direcciones o favoritos.
                 </p>
               ) : (
@@ -4047,8 +4073,8 @@ export default function AdminPage({
                         onClick={() => setSelectedBuyerEmail(em)}
                         className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-between gap-2 ${
                           activeBuyerFilter === em
-                            ? 'mc-holo-shell border border-cyan-300 text-white'
-                            : 'bg-slate-950/75 text-cyan-100 border border-cyan-400/15 hover:border-cyan-300/45'
+                            ? 'bg-slate-800 border border-[#F2C14E]/80 text-white'
+                            : 'bg-slate-900/70 text-slate-200 border border-slate-800 hover:border-slate-600'
                         }`}
                       >
                         <span className="truncate">{em}</span>
@@ -4066,7 +4092,7 @@ export default function AdminPage({
 
             <div className="lg:col-span-8 space-y-5">
               {!activeBuyerFilter ? (
-                <div className="mc-holo-panel rounded-3xl p-8 text-center text-sm text-cyan-200/75">
+                <div className="mc-holo-panel rounded-3xl p-8 text-center text-sm text-slate-300">
                   Selecciona un comprador para ver toda su información.
                 </div>
               ) : (
@@ -4074,26 +4100,26 @@ export default function AdminPage({
                   <div className="mc-holo-panel mc-holo-3d-card rounded-3xl p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-cyan-300">
-                          Perfil inspeccionado · Holo-ID
+                        <span className="text-[11px] font-bold uppercase text-slate-400">
+                          Perfil inspeccionado
                         </span>
                         <h3 className="text-lg font-extrabold text-white break-all">
                           {activeBuyerFilter}
                         </h3>
                         {activeBuyerProfile?.full_name && (
-                          <p className="text-xs font-semibold text-cyan-100 mt-0.5">
+                          <p className="text-xs font-semibold text-slate-200 mt-0.5">
                             Nombre: {activeBuyerProfile.full_name}
                           </p>
                         )}
-                        <p className="text-xs text-cyan-200/75 mt-1">
+                        <p className="text-xs text-slate-400 mt-1">
                           {buyerFilteredOrders.length} pedidos · {buyerFilteredAddresses.length}{' '}
                           direcciones · {buyerFilteredPayments.length} preferencias de pago ·{' '}
                           {buyerFilteredFavorites.length} favoritos
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5 text-[11px]">
-                          <div className="bg-slate-950/75 px-3 py-2 rounded-xl border border-cyan-400/20">
-                            <span className="font-bold text-cyan-300/80 uppercase block">
+                          <div className="bg-slate-900 px-3 py-2 rounded-xl border border-slate-800">
+                            <span className="font-bold text-slate-400 uppercase block">
                               Cuenta creada
                             </span>
                             <span className="font-semibold text-white">
@@ -4102,8 +4128,8 @@ export default function AdminPage({
                                 : 'Sin registro'}
                             </span>
                           </div>
-                          <div className="bg-slate-950/75 px-3 py-2 rounded-xl border border-cyan-400/20">
-                            <span className="font-bold text-cyan-300/80 uppercase block">
+                          <div className="bg-slate-900 px-3 py-2 rounded-xl border border-slate-800">
+                            <span className="font-bold text-slate-400 uppercase block">
                               Último inicio de sesión
                             </span>
                             <span className="font-semibold text-white">
@@ -4112,8 +4138,8 @@ export default function AdminPage({
                                 : 'Sin registro'}
                             </span>
                           </div>
-                          <div className="bg-slate-950/75 px-3 py-2 rounded-xl border border-cyan-400/20">
-                            <span className="font-bold text-cyan-300/80 uppercase block">
+                          <div className="bg-slate-900 px-3 py-2 rounded-xl border border-slate-800">
+                            <span className="font-bold text-slate-400 uppercase block">
                               Última conexión
                             </span>
                             <span className="font-semibold text-white">
@@ -4130,7 +4156,7 @@ export default function AdminPage({
                           type="button"
                           disabled={generatingSupportLink}
                           onClick={handleGenerateSupportLink}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/45 disabled:opacity-50 text-white text-xs font-extrabold"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 disabled:opacity-50 text-white text-xs font-extrabold"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           {generatingSupportLink
@@ -4141,8 +4167,8 @@ export default function AdminPage({
                         <span
                           className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full border ${
                             isActiveBuyerBlocked
-                              ? 'bg-rose-500/20 text-rose-200 border-rose-400/45'
-                              : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                              ? 'bg-rose-500/15 text-rose-200 border-rose-400/35'
+                              : 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
                           }`}
                         >
                           {isActiveBuyerBlocked ? 'Cuenta bloqueada' : 'Cuenta activa'}
@@ -4151,8 +4177,8 @@ export default function AdminPage({
                     </div>
 
                     {lastSupportLink && (
-                      <div className="p-3 rounded-2xl bg-slate-950/80 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-cyan-100 font-semibold">
+                      <div className="p-3 rounded-2xl bg-slate-900 border border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-200 font-semibold">
                           Enlace de un solo uso listo:
                         </span>
                         <button
@@ -4165,12 +4191,12 @@ export default function AdminPage({
                       </div>
                     )}
 
-                    <div className="p-4 rounded-2xl bg-cyan-950/50 border border-cyan-400/30 space-y-2.5">
+                    <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="font-extrabold text-xs uppercase text-cyan-200 flex items-center gap-1.5">
+                        <h4 className="font-extrabold text-xs uppercase text-slate-200 flex items-center gap-1.5">
                           <Monitor className="w-4 h-4 text-[#F2C14E]" /> Telemetría y dispositivo
                         </h4>
-                        <span className="text-[11px] text-cyan-200/70">
+                        <span className="text-[11px] text-slate-400">
                           {activeBuyerProfile?.telemetry_updated_at
                             ? `Actualizado: ${new Date(
                                 activeBuyerProfile.telemetry_updated_at
@@ -4180,24 +4206,24 @@ export default function AdminPage({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                        <div className="bg-slate-950/80 px-3 py-2 rounded-xl border border-cyan-400/20">
-                          <span className="text-[10px] font-bold uppercase text-cyan-300/80 block">
+                        <div className="bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
                             Dispositivo / Navegador
                           </span>
                           <span className="font-bold text-white">
                             {activeBuyerProfile?.last_device_summary || 'No registrado'}
                           </span>
                         </div>
-                        <div className="bg-slate-950/80 px-3 py-2 rounded-xl border border-cyan-400/20">
-                          <span className="text-[10px] font-bold uppercase text-cyan-300/80 flex items-center gap-1">
+                        <div className="bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
                             <Globe className="w-3 h-3" /> Ubicación aproximada
                           </span>
                           <span className="font-bold text-white">
                             {activeBuyerProfile?.last_country_city || 'No registrada'}
                           </span>
                         </div>
-                        <div className="bg-slate-950/80 px-3 py-2 rounded-xl border border-cyan-400/20">
-                          <span className="text-[10px] font-bold uppercase text-cyan-300/80 block">
+                        <div className="bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
                             IP de red
                           </span>
                           <span className="font-mono font-bold text-[#F2C14E]">
@@ -4207,26 +4233,26 @@ export default function AdminPage({
                       </div>
 
                       {activeBuyerProfile?.last_user_agent && (
-                        <p className="text-[11px] text-cyan-100/80 bg-slate-950/75 px-3 py-1.5 rounded-xl border border-cyan-400/20 break-all">
+                        <p className="text-[11px] text-slate-300 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 break-all">
                           <strong>User-Agent:</strong> {activeBuyerProfile.last_user_agent}
                         </p>
                       )}
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-400/35 space-y-3">
+                    <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 space-y-3">
                       <h4 className="font-extrabold text-xs uppercase text-rose-200 flex items-center gap-1.5">
                         <Ban className="w-4 h-4" /> Bloqueo por infracción (motivo y fecha)
                       </h4>
 
                       {isActiveBuyerBlocked && (
-                        <div className="bg-slate-950/85 p-3 rounded-xl border border-rose-400/40 text-xs space-y-1">
+                        <div className="bg-slate-950 p-3 rounded-xl border border-rose-400/30 text-xs space-y-1">
                           <p className="font-extrabold text-rose-300">
                             Bloqueado desde:{' '}
                             {activeBlockedAt
                               ? new Date(activeBlockedAt).toLocaleString('es-CO')
                               : 'Fecha registrada'}
                           </p>
-                          <p className="text-cyan-100">
+                          <p className="text-slate-200">
                             <strong>Motivo:</strong>{' '}
                             {activeBlockedReason || 'Infracción registrada'}
                           </p>
@@ -4239,7 +4265,7 @@ export default function AdminPage({
                           placeholder="Motivo de infracción o fraude (obligatorio para bloquear)..."
                           value={blockReasonInput}
                           onChange={(e) => setBlockReasonInput(e.target.value)}
-                          className="flex-1 rounded-xl border border-rose-400/35 px-3 py-2 text-xs bg-slate-950/85 text-white"
+                          className="flex-1 rounded-xl border border-rose-400/30 px-3 py-2 text-xs bg-slate-950 text-white"
                         />
                         {!isActiveBuyerBlocked ? (
                           <button
@@ -4265,8 +4291,8 @@ export default function AdminPage({
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-cyan-400/20">
-                      <h4 className="font-extrabold text-xs uppercase text-cyan-200 mb-2 flex items-center gap-1.5">
+                    <div className="pt-3 border-t border-slate-800">
+                      <h4 className="font-extrabold text-xs uppercase text-slate-200 mb-2 flex items-center gap-1.5">
                         <KeyRound className="w-4 h-4 text-[#F2C14E]" /> Clave de acceso del cliente
                       </h4>
                       <ClientPasswordCell
@@ -4282,20 +4308,20 @@ export default function AdminPage({
                       <MapPin className="w-4 h-4 text-[#F2C14E]" /> Direcciones guardadas
                     </h4>
                     {buyerFilteredAddresses.length === 0 ? (
-                      <p className="text-xs text-cyan-200/70">Sin direcciones guardadas.</p>
+                      <p className="text-xs text-slate-400">Sin direcciones guardadas.</p>
                     ) : (
                       buyerFilteredAddresses.map((a) => (
                         <div
                           key={a.id}
-                          className="bg-slate-950/75 border border-cyan-400/20 p-3 rounded-2xl text-xs"
+                          className="bg-slate-900 border border-slate-800 p-3 rounded-2xl text-xs"
                         >
                           <p className="font-bold text-white">
                             {a.label} {a.is_default ? '(Predeterminada)' : ''} — {a.address_line}
                           </p>
                           {a.city_department && (
-                            <p className="text-cyan-200/80">{a.city_department}</p>
+                            <p className="text-slate-300">{a.city_department}</p>
                           )}
-                          {a.phone && <p className="text-cyan-200/65">Tel: {a.phone}</p>}
+                          {a.phone && <p className="text-slate-400">Tel: {a.phone}</p>}
                         </div>
                       ))
                     )}
@@ -4306,18 +4332,18 @@ export default function AdminPage({
                       <CreditCard className="w-4 h-4 text-[#F2C14E]" /> Preferencias de pago
                     </h4>
                     {buyerFilteredPayments.length === 0 ? (
-                      <p className="text-xs text-cyan-200/70">Sin preferencias de pago guardadas.</p>
+                      <p className="text-xs text-slate-400">Sin preferencias de pago guardadas.</p>
                     ) : (
                       buyerFilteredPayments.map((pm) => (
                         <div
                           key={pm.id}
-                          className="bg-slate-950/75 border border-cyan-400/20 p-3 rounded-2xl text-xs"
+                          className="bg-slate-900 border border-slate-800 p-3 rounded-2xl text-xs"
                         >
                           <p className="font-bold text-white">
                             {pm.method_type} · {pm.alias}
                           </p>
                           {pm.reference_hint && (
-                            <p className="text-cyan-200/80">{pm.reference_hint}</p>
+                            <p className="text-slate-300">{pm.reference_hint}</p>
                           )}
                         </div>
                       ))
@@ -4329,19 +4355,19 @@ export default function AdminPage({
                       <Heart className="w-4 h-4 text-rose-400" /> Favoritos guardados
                     </h4>
                     {buyerFilteredFavorites.length === 0 ? (
-                      <p className="text-xs text-cyan-200/70">Sin productos favoritos.</p>
+                      <p className="text-xs text-slate-400">Sin productos favoritos.</p>
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {buyerFilteredFavorites.map((f) => (
                           <span
                             key={f.id}
-                            className="inline-flex items-center gap-2 text-xs font-bold bg-rose-500/15 text-white border border-rose-400/35 px-3 py-1.5 rounded-xl"
+                            className="inline-flex items-center gap-2 text-xs font-bold bg-rose-500/15 text-white border border-rose-400/30 px-3 py-1.5 rounded-xl"
                           >
                             {f.product?.images?.[0] && (
                               <button
                                 type="button"
                                 onClick={() => setLightboxUrl(f.product.images[0])}
-                                className="w-6 h-6 rounded-md overflow-hidden border border-rose-300/40 shrink-0"
+                                className="w-6 h-6 rounded-md overflow-hidden border border-rose-300/35 shrink-0"
                               >
                                 <img
                                   src={f.product.images[0]}
@@ -4362,12 +4388,12 @@ export default function AdminPage({
                       <Package className="w-4 h-4 text-[#F2C14E]" /> Historial de pedidos
                     </h4>
                     {buyerFilteredOrders.length === 0 ? (
-                      <p className="text-xs text-cyan-200/70">Sin pedidos registrados.</p>
+                      <p className="text-xs text-slate-400">Sin pedidos registrados.</p>
                     ) : (
                       buyerFilteredOrders.map((o) => (
                         <div
                           key={o.id}
-                          className="bg-slate-950/75 border border-cyan-400/20 p-3.5 rounded-2xl text-xs flex flex-wrap items-center gap-3"
+                          className="bg-slate-900 border border-slate-800 p-3.5 rounded-2xl text-xs flex flex-wrap items-center gap-3"
                         >
                           <OrderProductThumb
                             ord={o}
@@ -4379,7 +4405,7 @@ export default function AdminPage({
                             <p className="font-extrabold text-white">
                               {o.order_code} · {o.product_name} ({formatCOP(o.product_price)})
                             </p>
-                            <p className="text-cyan-200/80">
+                            <p className="text-slate-300">
                               Estado: <strong>{o.status}</strong> · Entrega: {o.delivery_address}
                             </p>
                             {o.return_status && (
@@ -5120,7 +5146,7 @@ export default function AdminPage({
                               'https://placehold.co/100x100/071929/F2C14E?text=MC'
                           )
                         }
-                        className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-950 border border-cyan-300/40"
+                        className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-950 border border-slate-700"
                       >
                         <img
                           src={
@@ -5138,11 +5164,11 @@ export default function AdminPage({
                           {p.shipping_tier || 'Estándar'}
                         </p>
                         {hasFreeScope && (
-                          <span className="inline-block text-[10px] font-extrabold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 px-2 py-0.5 rounded-full mt-0.5">
+                          <span className="inline-block text-[10px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 px-2 py-0.5 rounded-full mt-0.5">
                             Envío gratis ({p.free_shipping_scope || 'activo'})
                           </span>
                         )}
-                        <p className="text-[11px] text-cyan-200/75 flex items-center gap-1 truncate mt-0.5">
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1 truncate mt-0.5">
                           <Store className="w-3 h-3" /> {p.seller_name} · Stock:{' '}
                           {p.stock_quantity}
                         </p>
@@ -5151,19 +5177,19 @@ export default function AdminPage({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => handleDuplicateAsOtherSeller(p)}
-                        className="p-2 rounded-lg bg-amber-400/20 text-amber-200"
+                        className="p-2 rounded-lg bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
                       >
                         <Copy className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleEditProduct(p)}
-                        className="p-2 rounded-lg bg-white/10 text-white"
+                        className="p-2 rounded-lg bg-slate-800 text-white hover:bg-slate-700"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleDeleteProduct(p.id)}
-                        className="p-2 rounded-lg bg-rose-500/20 text-rose-200"
+                        className="p-2 rounded-lg bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -5183,7 +5209,7 @@ export default function AdminPage({
               onSubmit={handleSaveReview}
               className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4 h-fit"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-cyan-400/20 pb-3">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
                 <h2 className="text-lg font-extrabold text-white">
                   {editingReviewId ? 'Editar reseña existente' : 'Agregar y moderar reseñas'}
                 </h2>
@@ -5208,7 +5234,7 @@ export default function AdminPage({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-cyan-100 mb-1">
+                  <label className="block text-xs font-bold text-slate-200 mb-1">
                     Comprador *
                   </label>
                   <input
@@ -5216,14 +5242,14 @@ export default function AdminPage({
                     required
                     value={reviewAuthor}
                     onChange={(e) => setReviewAuthor(e.target.value)}
-                    className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-cyan-100 mb-1">
+                  <label className="block text-xs font-bold text-slate-200 mb-1">
                     Calificación
                   </label>
-                  <div className="flex items-center gap-1 rounded-xl border border-cyan-400/30 px-2.5 py-2 bg-slate-950/85">
+                  <div className="flex items-center gap-1 rounded-xl border border-slate-700 px-2.5 py-2 bg-slate-900">
                     {[1, 2, 3, 4, 5].map((starVal) => (
                       <button
                         key={starVal}
@@ -5245,11 +5271,11 @@ export default function AdminPage({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-cyan-100 mb-1">Etiqueta</label>
+                  <label className="block text-xs font-bold text-slate-200 mb-1">Etiqueta</label>
                   <select
                     value={reviewBadge}
                     onChange={(e) => setReviewBadge(e.target.value)}
-                    className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
                   >
                     <option value="Compra verificada">Compra verificada</option>
                     <option value="Compra verificada · Devolución">
@@ -5263,7 +5289,7 @@ export default function AdminPage({
                 type="date"
                 value={reviewDate}
                 onChange={(e) => setReviewDate(e.target.value)}
-                className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
 
               <textarea
@@ -5272,12 +5298,12 @@ export default function AdminPage({
                 placeholder="Comentario *"
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
-                className="w-full rounded-xl border border-cyan-400/30 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
 
-              <div className="p-3.5 rounded-2xl bg-slate-950/75 border border-cyan-400/25 space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-300/35 text-xs font-bold text-white cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white cursor-pointer">
                     <Camera className="w-3.5 h-3.5" />
                     <span>{uploadingReviewFiles ? 'Subiendo...' : 'Fotos'}</span>
                     <input
@@ -5288,7 +5314,7 @@ export default function AdminPage({
                       className="hidden"
                     />
                   </label>
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-cyan-300/25 text-xs font-bold text-cyan-100 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer">
                     <Paperclip className="w-3.5 h-3.5" />
                     <span>Otros archivos</span>
                     <input
@@ -5305,12 +5331,12 @@ export default function AdminPage({
                     placeholder="Enlace de referencia (opcional)"
                     value={reviewExtraLink}
                     onChange={(e) => setReviewExtraLink(e.target.value)}
-                    className="flex-1 rounded-xl border border-cyan-400/30 bg-slate-950 px-3 py-1.5 text-xs text-white"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
                   />
                   <button
                     type="button"
                     onClick={handleAddAdminReviewLink}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 text-xs font-bold text-white"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-bold text-white"
                   >
                     <Link2 className="w-3.5 h-3.5" /> Añadir
                   </button>
@@ -5363,12 +5389,12 @@ export default function AdminPage({
                           {r.author_name} · {r.rating} ★ ({r.review_date})
                         </p>
                         {r.badge_label && (
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-500/35">
                             {r.badge_label}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-cyan-100/85">{r.comment}</p>
+                      <p className="text-xs text-slate-300">{r.comment}</p>
                       {atts.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           {atts.map((att, idx) =>
@@ -5377,7 +5403,7 @@ export default function AdminPage({
                                 key={idx}
                                 type="button"
                                 onClick={() => setLightboxUrl(att.url)}
-                                className="w-12 h-12 rounded-lg overflow-hidden border border-cyan-300/40 bg-slate-950"
+                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-700 bg-slate-950"
                               >
                                 <img
                                   src={att.url}
@@ -5391,7 +5417,7 @@ export default function AdminPage({
                                 href={att.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-200 bg-white/10 px-2 py-1 rounded-lg"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-200 bg-slate-800 px-2 py-1 rounded-lg"
                               >
                                 {att.type === 'link' ? (
                                   <ExternalLink className="w-3 h-3" />
@@ -5409,14 +5435,14 @@ export default function AdminPage({
                       <button
                         type="button"
                         onClick={() => handleStartEditReview(r)}
-                        className="p-1.5 rounded-lg bg-white/10 text-white"
+                        className="p-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteReview(r.id)}
-                        className="p-1.5 rounded-lg bg-rose-500/20 text-rose-200"
+                        className="p-1.5 rounded-lg bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -5440,12 +5466,12 @@ export default function AdminPage({
                   value={mailboxSearch}
                   onChange={(e) => setMailboxSearch(e.target.value)}
                   placeholder="Buscar por asunto, correo, tipo o mensaje..."
-                  className="w-60 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-1.5 text-xs text-white"
+                  className="w-60 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
                 />
                 <button
                   type="button"
                   onClick={fetchMailbox}
-                  className="text-xs font-bold bg-cyan-500/20 border border-cyan-300/40 text-white px-3 py-1.5 rounded-xl"
+                  className="text-xs font-bold bg-slate-800 border border-slate-700 text-white px-3 py-1.5 rounded-xl hover:bg-slate-700"
                 >
                   Actualizar buzón
                 </button>
@@ -5453,7 +5479,7 @@ export default function AdminPage({
             </div>
 
             {filteredMailboxItems.length === 0 ? (
-              <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-cyan-200/75">
+              <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-slate-300">
                 {mailboxItems.length === 0
                   ? 'Aún no hay sugerencias ni avisos en el buzón.'
                   : 'No hay avisos que coincidan con la búsqueda.'}
@@ -5472,18 +5498,18 @@ export default function AdminPage({
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200">
+                            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-slate-800 text-sky-200 border border-slate-700">
                               {m.kind || 'Sugerencia'}
                             </span>
                             <span className="text-xs font-bold text-white">{senderLabel}</span>
                             {emailLabel && (
-                              <span className="text-xs text-cyan-200/70">({emailLabel})</span>
+                              <span className="text-xs text-slate-400">({emailLabel})</span>
                             )}
                             <span
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
                                 m.status === 'Resuelto'
-                                  ? 'bg-emerald-500/20 text-emerald-200'
-                                  : 'bg-amber-400/20 text-amber-200'
+                                  ? 'bg-emerald-500/15 text-emerald-200'
+                                  : 'bg-amber-400/15 text-amber-200'
                               }`}
                             >
                               {m.status || 'Nuevo'}
@@ -5492,7 +5518,7 @@ export default function AdminPage({
                           <p className="text-sm font-extrabold text-[#F2C14E] pt-1">
                             Asunto: {subjectText}
                           </p>
-                          <p className="text-sm text-cyan-100">{m.message}</p>
+                          <p className="text-sm text-slate-200">{m.message}</p>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -5504,14 +5530,14 @@ export default function AdminPage({
                                 m.status === 'Resuelto' ? 'Nuevo' : 'Resuelto'
                               )
                             }
-                            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white"
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
                           >
                             {m.status === 'Resuelto' ? 'Marcar nuevo' : 'Marcar resuelto'}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteMailboxItem(m.id)}
-                            className="p-2 rounded-lg bg-rose-500/20 text-rose-200"
+                            className="p-2 rounded-lg bg-rose-500/15 text-rose-200"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -5529,7 +5555,7 @@ export default function AdminPage({
                             }))
                           }
                           placeholder="Respuesta oficial para el comprador..."
-                          className="flex-1 rounded-xl border border-cyan-400/30 px-3 py-2 text-xs bg-slate-950/85 text-white"
+                          className="flex-1 rounded-xl border border-slate-700 px-3 py-2 text-xs bg-slate-900 text-white"
                         />
                         <button
                           type="button"
@@ -5556,7 +5582,7 @@ export default function AdminPage({
                 placeholder="Nueva categoría..."
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                className="flex-1 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
               <button
                 type="submit"
@@ -5565,7 +5591,7 @@ export default function AdminPage({
                 <Plus className="w-4 h-4" /> Crear
               </button>
             </form>
-            <div className="divide-y divide-cyan-400/15">
+            <div className="divide-y divide-slate-800">
               {categories.map((c) => (
                 <div key={c.id} className="py-2.5 flex items-center justify-between text-sm">
                   <span className="font-semibold text-white">{c.name}</span>
@@ -5587,12 +5613,12 @@ export default function AdminPage({
               <h2 className="text-lg font-extrabold text-[#F2C14E] flex items-center gap-2">
                 <Volume2 className="w-5 h-5" /> Sonidos interactivos suaves
               </h2>
-              <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-950/75 border border-cyan-400/25 cursor-pointer">
+              <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-900 border border-slate-800 cursor-pointer">
                 <div>
                   <p className="text-sm font-bold text-white">
                     Activar sonidos suaves en acciones clave
                   </p>
-                  <p className="text-xs text-cyan-200/75">
+                  <p className="text-xs text-slate-400">
                     Reproduce un tono discreto al guardar, publicar o editar en la tienda.
                   </p>
                 </div>
@@ -5614,16 +5640,16 @@ export default function AdminPage({
                 <h2 className="text-lg font-extrabold text-[#F2C14E]">
                   Administradores y Doble Barrera
                 </h2>
-                <p className="text-xs text-cyan-200/75 mt-0.5">
+                <p className="text-xs text-slate-400 mt-0.5">
                   Cuenta líder fija: <strong>{LEAD_ADMIN_EMAIL}</strong>.
                 </p>
               </div>
 
               <form
                 onSubmit={handleUpdatePinAnd2FA}
-                className="space-y-3 border-b border-cyan-400/20 pb-5"
+                className="space-y-3 border-b border-slate-800 pb-5"
               >
-                <label className="flex items-center gap-2 text-xs font-bold text-cyan-100 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={twoFactorEnabled}
@@ -5635,7 +5661,7 @@ export default function AdminPage({
 
                 <div className="flex flex-wrap items-end gap-2">
                   <div>
-                    <label className="block text-xs font-bold text-cyan-100 mb-1">
+                    <label className="block text-xs font-bold text-slate-200 mb-1">
                       PIN actual o nuevo (4 a 6 dígitos)
                     </label>
                     <input
@@ -5644,7 +5670,7 @@ export default function AdminPage({
                       value={newPinInput}
                       disabled={!isLeadAdmin}
                       onChange={(e) => setNewPinInput(e.target.value)}
-                      className="w-40 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                      className="w-40 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
                     />
                   </div>
                   <button
@@ -5668,7 +5694,7 @@ export default function AdminPage({
                     value={newAdminEmail}
                     disabled={!isLeadAdmin}
                     onChange={(e) => setNewAdminEmail(e.target.value)}
-                    className="flex-1 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
                   />
                   <button
                     type="submit"
@@ -5681,7 +5707,7 @@ export default function AdminPage({
 
                 {extraAdmins.map((em) => (
                   <div key={em} className="py-2 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-cyan-100">{em}</span>
+                    <span className="font-semibold text-slate-200">{em}</span>
                     {isLeadAdmin && (
                       <button
                         type="button"
@@ -5709,13 +5735,13 @@ export default function AdminPage({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, store_name: e.target.value })
                 }
-                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
               <input
                 type="text"
                 value={settingsForm.slogan}
                 onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
-                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
               <input
                 type="text"
@@ -5723,7 +5749,7 @@ export default function AdminPage({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, sub_slogan: e.target.value })
                 }
-                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
               <input
                 type="email"
@@ -5731,7 +5757,7 @@ export default function AdminPage({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, contact_email: e.target.value })
                 }
-                className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2 text-sm text-white"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
               />
               <button
                 type="submit"
@@ -5759,11 +5785,11 @@ export default function AdminPage({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-3xl w-full bg-slate-950 text-white rounded-3xl border border-cyan-400/50 p-4 shadow-2xl space-y-3"
+            className="max-w-3xl w-full bg-slate-950 text-white rounded-3xl border border-slate-700 p-4 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase text-[#F2C14E]">
-                Vista previa holográfica
+                Vista previa
               </span>
               <button
                 type="button"
