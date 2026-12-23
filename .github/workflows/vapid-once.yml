@@ -1,12 +1,15 @@
 name: Generate VAPID Keys Once
 on:
   workflow_dispatch: {}
+permissions:
+  contents: read
 jobs:
   gen:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx --yes web-push generate-vapid-json
+      - name: Generate VAPID JSON
+        run: npx --yes web-push generate-vapid-json
