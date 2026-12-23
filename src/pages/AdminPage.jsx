@@ -61,6 +61,8 @@ import AdminSettingsTab from '../components/admin/AdminSettingsTab';
 import MetricsAndCalculatorTab from '../components/admin/MetricsAndCalculatorTab';
 import SellerProfilePanel from '../components/SellerProfilePanel';
 
+const STORAGE_BUCKET = 'products';
+
 const emptyProduct = {
   id: null,
   title: '',
@@ -424,26 +426,34 @@ export default function AdminPage({ onNotifyEvent }) {
     setTwoFactorVerified(false);
   };
 
-  const uploadFilesToCloudinary = async (files) => {
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-    if (!cloudName || !uploadPreset) {
-      throw new Error('Falta configurar Cloudinary en las variables de entorno.');
-    }
+  const uploadFilesToSupabaseStorage = async (files, folder = 'catalog') => {
     const urls = [];
     for (const file of files) {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('upload_preset', uploadPreset);
-      const res = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-        { method: 'POST', body: fd }
-      );
-      const data = await res.json();
-      if (!res.ok || !data.secure_url) {
-        throw new Error(data?.error?.message || 'Error al subir archivo.');
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const safeBase = file.name
+        .replace(/\.[^.]+$/, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .slice(0, 40);
+      const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeBase || 'img'}.${ext || 'jpg'}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(filePath, file, {
+          cacheControl: '3600',
+          upsert: false,
+          contentType: file.type || 'image/jpeg',
+        });
+
+      if (uploadErr) {
+        throw new Error(`Supabase Storage (${STORAGE_BUCKET}): ${uploadErr.message}`);
       }
-      urls.push(data.secure_url);
+
+      const { data: publicData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+      if (!publicData?.publicUrl) {
+        throw new Error('No se pudo obtener la URL pública del archivo en Supabase Storage.');
+      }
+      urls.push(publicData.publicUrl);
     }
     return urls;
   };
@@ -453,13 +463,14 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!files.length) return;
     setUploadingImages(true);
     try {
-      const urls = await uploadFilesToCloudinary(files);
+      const urls = await uploadFilesToSupabaseStorage(files, 'products');
       setProductForm((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
-      pushNotice('Imágenes subidas correctamente.');
+      pushNotice('Imágenes subidas correctamente a Supabase Storage.');
     } catch (err) {
       pushNotice(err.message);
     } finally {
       setUploadingImages(false);
+      e.target.value = '';
     }
   };
 
@@ -473,9 +484,9 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!files.length) return;
     setUploadingImages(true);
     try {
-      const urls = await uploadFilesToCloudinary(files);
+      const urls = await uploadFilesToSupabaseStorage(files, 'products');
       setProductForm((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
-      pushNotice('Imágenes agregadas por arrastrar y soltar.');
+      pushNotice('Imágenes subidas a Supabase Storage por arrastrar y soltar.');
     } catch (err) {
       pushNotice(err.message);
     } finally {
@@ -945,15 +956,18 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!files.length) return;
     setUploadingReviewFiles(true);
     try {
-      const urls = await uploadFilesToCloudinary(files);
+      const urls = await uploadFilesToSupabaseStorage(files, 'reviews');
       const nextAtts = urls.map((url, idx) => ({
         type: imagesOnly ? 'image' : 'file',
         name: files[idx]?.name || (imagesOnly ? 'Foto' : 'Archivo'),
         url,
       }));
       setReviewAttachments((prev) => [...prev, ...nextAtts]);
+    } catch (err) {
+      pushNotice(err.message);
     } finally {
       setUploadingReviewFiles(false);
+      e.target.value = '';
     }
   };
 
@@ -1257,7 +1271,7 @@ export default function AdminPage({ onNotifyEvent }) {
 
   if (!authChecked) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-slate-400">
+      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-slate-600">
         Verificando sesión...
       </div>
     );
@@ -1307,34 +1321,14 @@ export default function AdminPage({ onNotifyEvent }) {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-7 space-y-5 text-slate-100">
-      <style>{`
-        .mc-holo-shell {
-          background: linear-gradient(120deg, #0b1926 0%, #102436 100%) !important;
-          color: #f8fafc !important;
-          border: 1px solid rgba(148, 163, 184, 0.2);
-        }
-        .mc-holo-panel {
-          background: rgba(13, 25, 38, 0.78);
-          border: 1px solid rgba(148, 163, 184, 0.16);
-          color: #f8fafc;
-        }
-        .mc-holo-3d-card {
-          transition: transform 0.18s ease, border-color 0.18s ease;
-        }
-        .mc-holo-3d-card:hover {
-          transform: translateY(-1px);
-          border-color: rgba(242, 193, 78, 0.35);
-        }
-      `}</style>
-
-      <div className="mc-holo-shell rounded-2xl px-6 py-5 shadow-md flex flex-wrap items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-4 py-7 space-y-5 text-slate-900">
+      <div className="bg-[#123B5D] text-white rounded-2xl px-6 py-5 shadow-sm border border-[#0C2942] flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] uppercase tracking-wider text-amber-300/80 font-semibold">
+          <span className="text-[11px] uppercase tracking-wider text-[#F2C14E] font-bold">
             Administración
           </span>
-          <h1 className="text-xl font-bold text-white mt-0.5">Market Colombia</h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h1 className="text-xl font-extrabold text-white mt-0.5">Market Colombia</h1>
+          <p className="text-xs text-slate-200 mt-0.5">
             {session.user.email} · {isLeadAdmin ? 'Cuenta Líder' : 'Admin'}
           </p>
         </div>
@@ -1353,7 +1347,7 @@ export default function AdminPage({ onNotifyEvent }) {
                   target_url: '/admin',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-amber-300"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0C2942] hover:bg-slate-900 border border-white/20 text-xs font-bold text-[#F2C14E]"
             >
               <Bell className="w-3.5 h-3.5" /> Probar aviso
             </button>
@@ -1361,7 +1355,7 @@ export default function AdminPage({ onNotifyEvent }) {
           <button
             type="button"
             onClick={handleLogout}
-            className="px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-slate-200"
+            className="px-3.5 py-2 rounded-xl bg-white text-[#123B5D] hover:bg-slate-100 text-xs font-bold"
           >
             Cerrar sesión
           </button>
@@ -1369,19 +1363,19 @@ export default function AdminPage({ onNotifyEvent }) {
       </div>
 
       {notice && (
-        <div className="bg-slate-900/90 border border-amber-300/30 text-amber-100 px-4 py-3 rounded-xl text-sm flex items-center justify-between gap-3">
+        <div className="bg-amber-50 border border-amber-300 text-slate-900 px-4 py-3 rounded-xl text-sm font-medium flex items-center justify-between gap-3">
           <span>{notice}</span>
           <button
             type="button"
             onClick={() => setNotice('')}
-            className="text-slate-400 hover:text-white"
+            className="text-slate-600 hover:text-slate-950"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-300 pb-3">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -1390,10 +1384,10 @@ export default function AdminPage({ onNotifyEvent }) {
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
                 active
-                  ? 'bg-amber-300 text-slate-950 border-amber-300'
-                  : 'bg-slate-900/60 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                  ? 'bg-[#F2C14E] text-[#123B5D] border-[#123B5D]/30 shadow-xs'
+                  : 'bg-white text-slate-800 border-slate-300 hover:border-[#123B5D] hover:text-[#123B5D]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -1541,7 +1535,7 @@ export default function AdminPage({ onNotifyEvent }) {
       )}
 
       {activeTab === 'sellers' && (
-        <div className="mc-holo-panel rounded-2xl p-4">
+        <div className="mc-classic-panel rounded-2xl p-4">
           <SellerProfilePanel onSaved={loadAllAdminData} />
         </div>
       )}
@@ -1638,12 +1632,12 @@ export default function AdminPage({ onNotifyEvent }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-4xl max-h-[90vh] bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 p-2"
+            className="relative max-w-4xl max-h-[90vh] bg-white rounded-2xl overflow-hidden border border-slate-300 p-2"
           >
             <button
               type="button"
               onClick={() => setLightboxUrl('')}
-              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-slate-950/80 text-white"
+              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-slate-900 text-white"
             >
               <X className="w-5 h-5" />
             </button>
