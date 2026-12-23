@@ -19,6 +19,9 @@ import { SHIPPING_MODES } from '../../config/storeDefaults';
 import { SHIPPING_TIERS } from '../../utils/shippingCalculator';
 import ProductEditorPreview from '../ProductEditorPreview';
 
+const fieldClass =
+  'w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 bg-white focus:outline-none focus:border-[#123B5D]';
+
 export default function AdminProductsTab({
   products = [],
   categories = [],
@@ -63,9 +66,9 @@ export default function AdminProductsTab({
       <div className="lg:col-span-7 space-y-6">
         <form
           onSubmit={onSaveProduct}
-          className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5"
+          className="bg-white rounded-2xl border border-slate-300 p-6 shadow-sm space-y-5 text-slate-900"
         >
-          <div className="flex items-center justify-between border-b pb-3">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <h2 className="text-lg font-extrabold text-[#123B5D]">
               {productForm.id ? 'Editar producto' : 'Publicar nuevo producto'}
             </h2>
@@ -82,7 +85,7 @@ export default function AdminProductsTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Nombre del producto (opcional)
               </label>
               <input
@@ -90,12 +93,12 @@ export default function AdminProductsTab({
                 placeholder="Ej: Audífonos inalámbricos o Parrilla eléctrica"
                 value={productForm.title}
                 onChange={(e) => setProductForm({ ...productForm, title: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Vendedor asignado *
               </label>
               <select
@@ -108,7 +111,7 @@ export default function AdminProductsTab({
                     seller_name: chosen?.name || productForm.seller_name,
                   });
                 }}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                className={fieldClass}
               >
                 {sellersList.length === 0 ? (
                   <option value="">Market Colombia Oficial</option>
@@ -123,36 +126,38 @@ export default function AdminProductsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Precio fijo en COP *
               </label>
               <input
                 type="number"
                 required
                 min="0"
+                placeholder="Ej: 45000"
                 value={productForm.price}
                 onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Precio anterior / oferta (opcional)
               </label>
               <input
                 type="number"
                 min="0"
+                placeholder="Ej: 60000"
                 value={productForm.compare_at_price}
                 onChange={(e) =>
                   setProductForm({ ...productForm, compare_at_price: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Categoría (opcional)
               </label>
               <select
@@ -160,7 +165,7 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, category_id: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                className={fieldClass}
               >
                 <option value="">Sin categoría</option>
                 {categories.map((c) => (
@@ -172,7 +177,7 @@ export default function AdminProductsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Modalidad de envío
               </label>
               <select
@@ -180,7 +185,7 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, shipping_type: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                className={fieldClass}
               >
                 {SHIPPING_MODES.map((m) => (
                   <option key={m} value={m}>
@@ -191,7 +196,7 @@ export default function AdminProductsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Calidad del envío
               </label>
               <select
@@ -199,7 +204,7 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, shipping_tier: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                className={fieldClass}
               >
                 {SHIPPING_TIERS.map((tier) => (
                   <option key={tier.id} value={tier.label}>
@@ -209,7 +214,7 @@ export default function AdminProductsTab({
               </select>
             </div>
 
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-2">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2">
               <label className="block text-xs font-extrabold text-emerald-950">
                 Etiqueta de Envío Gratis (va a Apartado Gratis, no se cobra al encargado)
               </label>
@@ -221,7 +226,7 @@ export default function AdminProductsTab({
                     free_shipping_scope: e.target.value,
                   })
                 }
-                className="w-full rounded-xl border border-emerald-300 px-3 py-2 text-sm bg-white font-bold text-slate-800"
+                className="w-full rounded-xl border border-emerald-400 px-3 py-2 text-sm bg-white font-bold text-slate-900"
               >
                 <option value="none">Sin etiqueta de envío gratis (regla normal)</option>
                 <option value="col">Envío gratis — Solo Envío Col</option>
@@ -233,7 +238,7 @@ export default function AdminProductsTab({
               </p>
             </div>
 
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-sky-50/60 border border-sky-200 space-y-3">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-sky-50 border border-sky-200 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4" />
@@ -259,12 +264,12 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, custom_badge_text: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                className={fieldClass}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-800 mb-1">
                     Color de fondo
                   </label>
                   <input
@@ -277,7 +282,7 @@ export default function AdminProductsTab({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-800 mb-1">
                     Color de texto
                   </label>
                   <input
@@ -290,7 +295,7 @@ export default function AdminProductsTab({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-800 mb-1">
                     Brillo de etiqueta
                   </label>
                   <select
@@ -298,7 +303,7 @@ export default function AdminProductsTab({
                     onChange={(e) =>
                       setProductForm({ ...productForm, custom_badge_glow: e.target.value })
                     }
-                    className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-bold bg-white"
+                    className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-bold bg-white text-slate-900"
                   >
                     <option value="none">Sin brillo</option>
                     <option value="soft">Brillo suave</option>
@@ -309,7 +314,7 @@ export default function AdminProductsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Unidades disponibles (Stock) *
               </label>
               <input
@@ -320,18 +325,18 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, stock_quantity: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Estado de publicación
               </label>
               <select
                 value={productForm.status}
                 onChange={(e) => setProductForm({ ...productForm, status: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                className={fieldClass}
               >
                 <option value="published">Publicado (Visible)</option>
                 <option value="draft">Borrador (Oculto)</option>
@@ -340,7 +345,7 @@ export default function AdminProductsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Estrellas mostradas (1.0 a 5.0)
               </label>
               <input
@@ -352,12 +357,12 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, rating_override: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Ventas este mes (número) *
               </label>
               <input
@@ -368,12 +373,12 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, monthly_sales_count: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
             <div className="sm:col-span-2 flex flex-wrap items-center gap-6">
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={productForm.is_available}
@@ -383,7 +388,7 @@ export default function AdminProductsTab({
                 />
                 Disponible para compra
               </label>
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={productForm.show_public_stats}
@@ -395,10 +400,10 @@ export default function AdminProductsTab({
               </label>
             </div>
 
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-xs font-extrabold text-slate-800">
-                  Imágenes del producto *
+                <label className="block text-xs font-extrabold text-slate-900">
+                  Imágenes del producto (Supabase Storage) *
                 </label>
                 <div className="flex rounded-xl bg-white border border-slate-300 p-0.5 text-xs font-bold">
                   <button
@@ -413,7 +418,7 @@ export default function AdminProductsTab({
                     className={`px-3 py-1 rounded-lg ${
                       productForm.imageMode === 'upload'
                         ? 'bg-[#123B5D] text-white'
-                        : 'text-slate-600'
+                        : 'text-slate-700'
                     }`}
                   >
                     Subir archivo
@@ -430,7 +435,7 @@ export default function AdminProductsTab({
                     className={`px-3 py-1 rounded-lg ${
                       productForm.imageMode === 'url'
                         ? 'bg-[#123B5D] text-white'
-                        : 'text-slate-600'
+                        : 'text-slate-700'
                     }`}
                   >
                     URL directa
@@ -451,18 +456,18 @@ export default function AdminProductsTab({
                     setIsDraggingImages(false);
                   }}
                   onDrop={onDropImages}
-                  className={`p-5 rounded-2xl border-2 border-dashed transition text-center space-y-2 ${
+                  className={`p-5 rounded-xl border-2 border-dashed transition text-center space-y-2 ${
                     isDraggingImages
-                      ? 'border-sky-500 bg-sky-50/90 ring-4 ring-sky-200'
+                      ? 'border-[#123B5D] bg-sky-50 ring-4 ring-sky-100'
                       : 'border-slate-300 bg-white'
                   }`}
                 >
                   <Upload className="w-6 h-6 mx-auto text-[#123B5D]" />
-                  <p className="text-xs font-bold text-slate-800">
+                  <p className="text-xs font-bold text-slate-900">
                     Arrastra tus fotos aquí o selecciona desde tu dispositivo
                   </p>
-                  <label className="inline-flex items-center gap-2 bg-[#123B5D] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
-                    <span>{uploadingImages ? 'Subiendo fotos...' : 'Seleccionar fotos'}</span>
+                  <label className="inline-flex items-center gap-2 bg-[#123B5D] hover:bg-[#0C2942] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
+                    <span>{uploadingImages ? 'Subiendo a Supabase...' : 'Seleccionar fotos'}</span>
                     <input
                       type="file"
                       multiple
@@ -476,14 +481,11 @@ export default function AdminProductsTab({
                       {productForm.images.map((url, i) => (
                         <div
                           key={`${url}-${i}`}
-                          className="relative w-20 h-20 rounded-xl overflow-hidden border bg-slate-100"
+                          className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-300 bg-slate-100"
                         >
                           <img src={url} alt="" className="w-full h-full object-cover" />
-                          <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 flex items-center justify-between px-1 py-0.5 text-white">
-                            <button
-                              type="button"
-                              onClick={() => onMoveProductImage(i, -1)}
-                            >
+                          <div className="absolute inset-x-0 bottom-0 bg-slate-950/80 flex items-center justify-between px-1 py-0.5 text-white">
+                            <button type="button" onClick={() => onMoveProductImage(i, -1)}>
                               <ChevronUp className="w-3 h-3 -rotate-90" />
                             </button>
                             <button
@@ -498,10 +500,7 @@ export default function AdminProductsTab({
                             >
                               <X className="w-3 h-3" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onMoveProductImage(i, 1)}
-                            >
+                            <button type="button" onClick={() => onMoveProductImage(i, 1)}>
                               <ChevronDown className="w-3 h-3 -rotate-90" />
                             </button>
                           </div>
@@ -518,13 +517,13 @@ export default function AdminProductsTab({
                   onChange={(e) =>
                     setProductForm({ ...productForm, imageUrlsText: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 bg-white"
                 />
               )}
             </div>
 
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
+              <label className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                 <Video className="w-4 h-4 text-[#123B5D]" /> Video del producto (opcional)
               </label>
               <input
@@ -534,11 +533,11 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, video_url: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 bg-white"
               />
             </div>
 
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-amber-50/70 border border-amber-300 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
                   <Layers className="w-4 h-4" /> Casillas personalizadas
@@ -554,25 +553,21 @@ export default function AdminProductsTab({
               {productForm.customSpecs.map((row, index) => (
                 <div
                   key={index}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border"
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-slate-300"
                 >
                   <input
                     type="text"
                     placeholder="Nombre"
                     value={row.label}
-                    onChange={(e) =>
-                      onUpdateCustomSpecRow(index, 'label', e.target.value)
-                    }
-                    className="sm:col-span-5 rounded-lg border px-2.5 py-1.5 text-xs"
+                    onChange={(e) => onUpdateCustomSpecRow(index, 'label', e.target.value)}
+                    className="sm:col-span-5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
                   />
                   <input
                     type="text"
                     placeholder="Valor"
                     value={row.value}
-                    onChange={(e) =>
-                      onUpdateCustomSpecRow(index, 'value', e.target.value)
-                    }
-                    className="sm:col-span-6 rounded-lg border px-2.5 py-1.5 text-xs"
+                    onChange={(e) => onUpdateCustomSpecRow(index, 'value', e.target.value)}
+                    className="sm:col-span-6 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
                   />
                   <button
                     type="button"
@@ -593,21 +588,21 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, variantsText: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
               {activeVariantLabels.length > 0 && activeFormImages.length > 0 && (
-                <div className="p-3.5 rounded-2xl bg-slate-50 border space-y-2">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
                   <p className="text-xs font-extrabold text-[#123B5D]">Foto por modelo</p>
                   {activeVariantLabels.map((vLabel) => (
                     <div
                       key={vLabel}
-                      className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border"
+                      className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-slate-300"
                     >
-                      <span className="text-xs font-bold">{vLabel}</span>
+                      <span className="text-xs font-bold text-slate-900">{vLabel}</span>
                       <select
                         value={productForm.modelImages?.[vLabel] || ''}
                         onChange={(e) => onSetModelImage(vLabel, e.target.value)}
-                        className="rounded-lg border px-2.5 py-1 text-xs bg-white"
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white text-slate-900"
                       >
                         <option value="">Sin foto vinculada</option>
                         {activeFormImages.map((imgUrl, idx) => (
@@ -627,11 +622,11 @@ export default function AdminProductsTab({
                 onChange={(e) =>
                   setProductForm({ ...productForm, submodelsText: e.target.value })
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className={fieldClass}
               />
             </div>
 
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border space-y-3">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-3">
               <span className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
                 <BookOpen className="w-4 h-4" /> Mis guías guardadas
               </span>
@@ -649,7 +644,7 @@ export default function AdminProductsTab({
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
                         isChecked
                           ? 'bg-[#123B5D] text-white border-[#123B5D]'
-                          : 'bg-white text-slate-700 border-slate-300'
+                          : 'bg-white text-slate-800 border-slate-300'
                       }`}
                     >
                       <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -674,25 +669,25 @@ export default function AdminProductsTab({
                   );
                 })}
               </div>
-              <div className="p-3 rounded-2xl bg-white border space-y-2">
+              <div className="p-3 rounded-xl bg-white border border-slate-300 space-y-2">
                 <input
                   type="text"
                   placeholder="Nombre de la guía"
                   value={guideDraftTitle}
                   onChange={(e) => setGuideDraftTitle(e.target.value)}
-                  className="w-full rounded-xl border px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900"
                 />
                 <textarea
                   rows="2"
                   placeholder="Información de la guía..."
                   value={guideDraftContent}
                   onChange={(e) => setGuideDraftContent(e.target.value)}
-                  className="w-full rounded-xl border px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900"
                 />
                 <button
                   type="button"
                   onClick={onSaveGuideToLibrary}
-                  className="inline-flex items-center gap-1.5 bg-emerald-600 text-white font-bold text-xs px-4 py-2 rounded-xl"
+                  className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs px-4 py-2 rounded-xl"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   {guideDraftId ? 'Guardar cambios de la guía' : 'Guardar guía'}
@@ -705,7 +700,7 @@ export default function AdminProductsTab({
               placeholder="Marca"
               value={productForm.brand}
               onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              className={fieldClass}
             />
             <input
               type="text"
@@ -714,7 +709,7 @@ export default function AdminProductsTab({
               onChange={(e) =>
                 setProductForm({ ...productForm, dimensions: e.target.value })
               }
-              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              className={fieldClass}
             />
             <textarea
               rows="2"
@@ -723,7 +718,7 @@ export default function AdminProductsTab({
               onChange={(e) =>
                 setProductForm({ ...productForm, specifications: e.target.value })
               }
-              className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              className={`sm:col-span-2 ${fieldClass}`}
             />
             <textarea
               rows="3"
@@ -732,14 +727,14 @@ export default function AdminProductsTab({
               onChange={(e) =>
                 setProductForm({ ...productForm, description: e.target.value })
               }
-              className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              className={`sm:col-span-2 ${fieldClass}`}
             />
           </div>
 
           <button
             type="submit"
             disabled={savingProduct}
-            className="w-full py-3 rounded-2xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow"
+            className="w-full py-3 rounded-xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow-sm"
           >
             {savingProduct
               ? 'Guardando...'
@@ -756,7 +751,7 @@ export default function AdminProductsTab({
       </div>
 
       <div className="lg:col-span-5 space-y-3">
-        <h2 className="text-lg font-extrabold text-white">
+        <h2 className="text-lg font-extrabold text-[#123B5D]">
           Catálogo actual ({products.length})
         </h2>
         {products.map((p) => {
@@ -766,7 +761,7 @@ export default function AdminProductsTab({
           return (
             <div
               key={p.id}
-              className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4 flex items-center justify-between gap-3"
+              className="mc-classic-card mc-classic-hover rounded-2xl p-4 flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <button
@@ -774,32 +769,32 @@ export default function AdminProductsTab({
                   onClick={() =>
                     onPreviewImage?.(
                       p.images?.[0] ||
-                        'https://placehold.co/100x100/071929/F2C14E?text=MC'
+                        'https://placehold.co/100x100/123B5D/F2C14E?text=MC'
                     )
                   }
-                  className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-950 border border-slate-700"
+                  className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-100 border border-slate-300"
                 >
                   <img
                     src={
                       p.images?.[0] ||
-                      'https://placehold.co/100x100/071929/F2C14E?text=MC'
+                      'https://placehold.co/100x100/123B5D/F2C14E?text=MC'
                     }
                     alt=""
                     className="w-full h-full object-cover"
                   />
                 </button>
                 <div className="min-w-0">
-                  <p className="font-bold text-sm text-white truncate">{p.title}</p>
-                  <p className="text-xs font-extrabold text-[#F2C14E]">
+                  <p className="font-bold text-sm text-slate-900 truncate">{p.title}</p>
+                  <p className="text-xs font-extrabold text-[#123B5D]">
                     {formatCOP(p.price)} · {p.shipping_type} ·{' '}
                     {p.shipping_tier || 'Estándar'}
                   </p>
                   {hasFreeScope && (
-                    <span className="inline-block text-[10px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 px-2 py-0.5 rounded-full mt-0.5">
+                    <span className="inline-block text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-full mt-0.5">
                       Envío gratis ({p.free_shipping_scope || 'activo'})
                     </span>
                   )}
-                  <p className="text-[11px] text-slate-400 flex items-center gap-1 truncate mt-0.5">
+                  <p className="text-[11px] text-slate-600 flex items-center gap-1 truncate mt-0.5">
                     <Store className="w-3 h-3" /> {p.seller_name} · Stock:{' '}
                     {p.stock_quantity}
                   </p>
@@ -809,21 +804,21 @@ export default function AdminProductsTab({
                 <button
                   type="button"
                   onClick={() => onDuplicateAsOtherSeller(p)}
-                  className="p-2 rounded-lg bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                  className="p-2 rounded-lg bg-amber-100 text-[#123B5D] hover:bg-amber-200"
                 >
                   <Copy className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onEditProduct(p)}
-                  className="p-2 rounded-lg bg-slate-800 text-white hover:bg-slate-700"
+                  className="p-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200"
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onDeleteProduct(p.id)}
-                  className="p-2 rounded-lg bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                  className="p-2 rounded-lg bg-red-50 text-[#D94F4F] hover:bg-red-100"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
