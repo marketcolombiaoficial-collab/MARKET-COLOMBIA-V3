@@ -2,6 +2,45 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+@layer base {
+  html,
+  body {
+    background-color: #f4f6f9;
+    color: #111827;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  input,
+  select,
+  textarea {
+    color: #111827;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748b;
+    opacity: 1;
+  }
+}
+
+.mc-classic-card {
+  background-color: #ffffff;
+  border: 1px solid #d1d5db;
+  color: #111827;
+}
+
+.mc-classic-panel {
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #111827;
+}
+
+.mc-classic-hover {
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mc-classic-hover:hover {
+  transform: translateY(-1px);
+  border-color: #123b5d;
+  box-shadow: 0 6px 16px rgba(18, 59, 93, 0.08);
 }
