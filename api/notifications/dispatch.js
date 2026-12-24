@@ -16,8 +16,23 @@ export default async function handler(req, res) {
       audience = 'broadcast',
       recipient_email = null,
       audio_url = null,
+      image_url = null,
+      attachment_url = null,
+      attachment_name = null,
+      attachment_type = null,
+      target_url = '/perfil?tab=notifications',
       metadata = {},
     } = body;
+
+    const cleanMetadata = {
+      ...(metadata && typeof metadata === 'object' ? metadata : {}),
+      image_url: image_url || metadata?.image_url || null,
+      attachment_url: attachment_url || metadata?.attachment_url || null,
+      attachment_name: attachment_name || metadata?.attachment_name || null,
+      attachment_type: attachment_type || metadata?.attachment_type || null,
+      target_url: target_url || metadata?.target_url || '/perfil?tab=notifications',
+      audio_url: audio_url || metadata?.audio_url || null,
+    };
 
     if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
       return res.status(200).json({
@@ -32,29 +47,42 @@ export default async function handler(req, res) {
       auth: { persistSession: false },
     });
 
-    const { data, error } = await supabase
+    const baseRow = {
+      title: String(title || 'Aviso Market Colombia'),
+      message: String(message || ''),
+      audience: audience || 'broadcast',
+      recipient_email: recipient_email ? String(recipient_email).trim().toLowerCase() : null,
+      metadata: cleanMetadata,
+    };
+
+    // Intento principal con audio_url; si la columna no existe en schema cache, reintenta sin ella
+    let insertRes = await supabase
       .from('notifications')
-      .insert([
-        {
-          title,
-          message,
-          audience,
-          recipient_email,
-          audio_url,
-          metadata,
-        },
-      ])
+      .insert([{ ...baseRow, audio_url: audio_url || null }])
       .select()
       .single();
 
-    if (error) {
-      return res.status(400).json({ ok: false, error: error.message });
+    if (insertRes.error && String(insertRes.error.message || '').includes('audio_url')) {
+      insertRes = await supabase
+        .from('notifications')
+        .insert([baseRow])
+        .select()
+        .single();
+    }
+
+    if (insertRes.error) {
+      return res.status(400).json({
+        ok: false,
+        code: insertRes.error.code || null,
+        error: insertRes.error.message,
+      });
     }
 
     return res.status(200).json({
       ok: true,
       push_disabled: true,
-      notification: data,
+      saved: true,
+      notification: insertRes.data,
     });
   } catch (err) {
     return res.status(500).json({
