@@ -31,6 +31,8 @@ const NOTIF_PREFS_STORAGE_KEY = 'mc_notification_prefs_v1';
 const NOTIF_FEED_STORAGE_KEY = 'mc_notification_feed_v1';
 const DEDUCTED_SHIPMENTS_KEY = 'mc_stock_deducted_shipments_v1';
 const SESSION_VISIT_KEY = 'mc_visit_notified_v1';
+const STORE_CACHE_KEY = 'mc_store_cache_v1';
+const STORE_CACHE_TTL_MS = 3 * 60 * 1000;
 
 const DEFAULT_NOTIFICATION_PREFS = {
   inAppBell: true,
@@ -59,6 +61,27 @@ function safeWriteStorageJson(key, value) {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+function readSessionCache(key, ttlMs) {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.ts !== 'number') return null;
+    if (Date.now() - parsed.ts > ttlMs) return null;
+    return parsed.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCache(key, data) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
   } catch {}
 }
 
@@ -191,36 +214,38 @@ export default function App() {
     }, 7000);
   }, []);
 
-  // Evita POST directo con on_conflict=event_key cuando no hay sesión activa (evita 403/42501).
-  const persistNotificationToDb = useCallback(async (payload) => {
-    if (!user?.email) return false;
-    try {
-      const { error } = await supabase.from('notifications').insert([
-        {
-          event_key: payload.event_key,
-          recipient_email: payload.recipient_email || null,
-          audience: payload.audience || 'user',
-          category: payload.category || 'orders',
-          title: payload.title,
-          body: payload.body || '',
-          image_url: payload.image_url || null,
-          sound_url: payload.sound_url || null,
-          target_url: payload.target_url || '/perfil?tab=notifications',
-          metadata: payload.metadata || {},
-          is_read: false,
-        },
-      ]);
-      if (error) {
-        if (error.code !== '23505') {
-          console.warn('MC_NOTIF_INSERT_SKIPPED:', error.code, error.message);
+  const persistNotificationToDb = useCallback(
+    async (payload) => {
+      if (!user?.email) return false;
+      try {
+        const { error } = await supabase.from('notifications').insert([
+          {
+            event_key: payload.event_key,
+            recipient_email: payload.recipient_email || null,
+            audience: payload.audience || 'user',
+            category: payload.category || 'orders',
+            title: payload.title,
+            body: payload.body || '',
+            image_url: payload.image_url || null,
+            sound_url: payload.sound_url || null,
+            target_url: payload.target_url || '/perfil?tab=notifications',
+            metadata: payload.metadata || {},
+            is_read: false,
+          },
+        ]);
+        if (error) {
+          if (error.code !== '23505') {
+            console.warn('MC_NOTIF_INSERT_SKIPPED:', error.code, error.message);
+          }
+          return false;
         }
+        return true;
+      } catch {
         return false;
       }
-      return true;
-    } catch {
-      return false;
-    }
-  }, [user?.email]);
+    },
+    [user?.email]
+  );
 
   const syncPushSubscription = useCallback(
     async (currentUser) => {
@@ -572,21 +597,42 @@ export default function App() {
     }
   }, []);
 
-  const loadStoreData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [prodRes, catRes, setRes] = await Promise.all([
-        supabase.from('products').select('*').order('created_at', { ascending: false }),
-        supabase.from('categories').select('*').order('name', { ascending: true }),
-        supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(),
-      ]);
-      setProducts(Array.isArray(prodRes?.data) ? prodRes.data : []);
-      setCategories(Array.isArray(catRes?.data) ? catRes.data : []);
-      if (setRes?.data) applyStoreSettings(setRes.data);
-    } catch {} finally {
-      setLoading(false);
-    }
-  }, [applyStoreSettings]);
+  const loadStoreData = useCallback(
+    async ({ force = false } = {}) => {
+      if (!force) {
+        const cached = readSessionCache(STORE_CACHE_KEY, STORE_CACHE_TTL_MS);
+        if (cached) {
+          setProducts(Array.isArray(cached.products) ? cached.products : []);
+          setCategories(Array.isArray(cached.categories) ? cached.categories : []);
+          if (cached.settings) applyStoreSettings(cached.settings);
+          setLoading(false);
+          return;
+        }
+      }
+      setLoading(true);
+      try {
+        const [prodRes, catRes, setRes] = await Promise.all([
+          supabase.from('products').select('*').order('created_at', { ascending: false }),
+          supabase.from('categories').select('*').order('name', { ascending: true }),
+          supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(),
+        ]);
+        const nextProducts = Array.isArray(prodRes?.data) ? prodRes.data : [];
+        const nextCategories = Array.isArray(catRes?.data) ? catRes.data : [];
+        const nextSettings = setRes?.data || null;
+        setProducts(nextProducts);
+        setCategories(nextCategories);
+        if (nextSettings) applyStoreSettings(nextSettings);
+        writeSessionCache(STORE_CACHE_KEY, {
+          products: nextProducts,
+          categories: nextCategories,
+          settings: nextSettings,
+        });
+      } catch {} finally {
+        setLoading(false);
+      }
+    },
+    [applyStoreSettings]
+  );
 
   const refreshUnreadNotifications = useCallback(async (currentUser) => {
     const email = currentUser?.email;
@@ -863,7 +909,7 @@ export default function App() {
     try {
       stopWatcher = startBlockWatcher({
         email: user.email,
-        intervalMs: 5000,
+        intervalMs: 30000,
         onStatusChange: async (status) => {
           if (status.blocked) {
             setBlockedAccountInfo({
@@ -1025,7 +1071,7 @@ export default function App() {
                   products={products}
                   categories={categories}
                   storeSettings={storeSettings}
-                  onRefreshData={loadStoreData}
+                  onRefreshData={() => loadStoreData({ force: true })}
                   hasShipmentStockBeenDeducted={hasShipmentStockBeenDeducted}
                   markShipmentStockDeducted={markShipmentStockDeducted}
                   onNotifyEvent={pushUnifiedNotification}
