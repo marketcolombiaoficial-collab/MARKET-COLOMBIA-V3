@@ -440,7 +440,7 @@ export default function AdminPage({ onNotifyEvent }) {
       const { error: uploadErr } = await supabase.storage
         .from(STORAGE_BUCKET)
         .upload(filePath, file, {
-          cacheControl: '3600',
+          cacheControl: '31536000',
           upsert: false,
           contentType: file.type || 'image/jpeg',
         });
@@ -693,7 +693,11 @@ export default function AdminPage({ onNotifyEvent }) {
       }
       playSoftSound('success');
       setProductForm(emptyProduct);
-      await loadAllAdminData();
+      const { data: refreshedProds } = await safeSelectTable(
+        supabase.from('products').select('*').order('created_at', { ascending: false }),
+        null
+      );
+      if (Array.isArray(refreshedProds)) setProducts(refreshedProds);
     } catch (err) {
       pushNotice(err.message);
     } finally {
@@ -775,9 +779,14 @@ export default function AdminPage({ onNotifyEvent }) {
   };
 
   const handleDeleteProduct = async (id) => {
-    await supabase.from('products').delete().eq('id', id);
+    const { error } = await supabase.from('products').delete().eq('id', id);
+    if (error) {
+      pushNotice(`No se pudo eliminar el producto: ${error.message}`);
+      return;
+    }
+    setProducts((prev) => prev.filter((item) => item.id !== id));
     playSoftSound('tap');
-    await loadAllAdminData();
+    pushNotice('Producto eliminado.');
   };
 
   const handleCreateCategory = async (e) => {
@@ -1014,21 +1023,55 @@ export default function AdminPage({ onNotifyEvent }) {
         attachments: reviewAttachments,
       };
       if (editingReviewId) {
-        await supabase.from('product_reviews').update(payload).eq('id', editingReviewId);
+        const { error } = await supabase
+          .from('product_reviews')
+          .update(payload)
+          .eq('id', editingReviewId);
+        if (error) {
+          pushNotice(`No se pudo actualizar la reseña: ${error.message}`);
+          return;
+        }
       } else {
-        await supabase.from('product_reviews').insert([payload]);
+        const { error } = await supabase.from('product_reviews').insert([payload]);
+        if (error) {
+          pushNotice(`No se pudo crear la reseña: ${error.message}`);
+          return;
+        }
       }
       resetReviewForm();
       playSoftSound('success');
-      await loadAllAdminData();
+      const { data: revsData } = await safeSelectTable(
+        supabase.from('product_reviews').select('*').order('created_at', { ascending: false }),
+        null
+      );
+      if (Array.isArray(revsData)) {
+        const revMap = {};
+        revsData.forEach((r) => {
+          if (!revMap[r.product_id]) revMap[r.product_id] = [];
+          revMap[r.product_id].push(r);
+        });
+        setReviewsByProduct(revMap);
+      }
     } finally {
       setSavingReview(false);
     }
   };
 
   const handleDeleteReview = async (id) => {
-    await supabase.from('product_reviews').delete().eq('id', id);
-    await loadAllAdminData();
+    const { error } = await supabase.from('product_reviews').delete().eq('id', id);
+    if (error) {
+      pushNotice(`No se pudo eliminar la reseña: ${error.message}`);
+      return;
+    }
+    setReviewsByProduct((prev) => {
+      const next = {};
+      Object.entries(prev).forEach(([pid, list]) => {
+        next[pid] = (Array.isArray(list) ? list : []).filter((item) => item.id !== id);
+      });
+      return next;
+    });
+    playSoftSound('tap');
+    pushNotice('Reseña eliminada.');
   };
 
   const handleUpdateMailboxStatus = async (id, nextStatus) => {
