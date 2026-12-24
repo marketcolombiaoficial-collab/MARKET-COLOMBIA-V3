@@ -191,28 +191,36 @@ export default function App() {
     }, 7000);
   }, []);
 
+  // Evita POST directo con on_conflict=event_key cuando no hay sesión activa (evita 403/42501).
   const persistNotificationToDb = useCallback(async (payload) => {
+    if (!user?.email) return false;
     try {
-      await supabase.from('notifications').upsert(
-        [
-          {
-            event_key: payload.event_key,
-            recipient_email: payload.recipient_email || null,
-            audience: payload.audience || 'user',
-            category: payload.category || 'orders',
-            title: payload.title,
-            body: payload.body || '',
-            image_url: payload.image_url || null,
-            sound_url: payload.sound_url || null,
-            target_url: payload.target_url || '/perfil?tab=notifications',
-            metadata: payload.metadata || {},
-            is_read: false,
-          },
-        ],
-        { onConflict: 'event_key', ignoreDuplicates: true }
-      );
-    } catch {}
-  }, []);
+      const { error } = await supabase.from('notifications').insert([
+        {
+          event_key: payload.event_key,
+          recipient_email: payload.recipient_email || null,
+          audience: payload.audience || 'user',
+          category: payload.category || 'orders',
+          title: payload.title,
+          body: payload.body || '',
+          image_url: payload.image_url || null,
+          sound_url: payload.sound_url || null,
+          target_url: payload.target_url || '/perfil?tab=notifications',
+          metadata: payload.metadata || {},
+          is_read: false,
+        },
+      ]);
+      if (error) {
+        if (error.code !== '23505') {
+          console.warn('MC_NOTIF_INSERT_SKIPPED:', error.code, error.message);
+        }
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [user?.email]);
 
   const syncPushSubscription = useCallback(
     async (currentUser) => {
@@ -350,7 +358,7 @@ export default function App() {
         });
       }
 
-      if (entry.dispatchExternal !== false) {
+      if (entry.dispatchExternal !== false && user?.email) {
         dispatchExternalNotification({
           event_key: dedupId,
           recipient_email: recipientEmail,
@@ -604,7 +612,7 @@ export default function App() {
   }, [loadStoreData]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !user?.email) return;
     if (window.sessionStorage.getItem(SESSION_VISIT_KEY)) return;
     window.sessionStorage.setItem(SESSION_VISIT_KEY, '1');
     const eventKey = `visitor_connect_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -627,7 +635,7 @@ export default function App() {
       body,
       target_url: '/admin',
     }).catch(() => {});
-  }, [persistNotificationToDb]);
+  }, [user?.email, persistNotificationToDb]);
 
   useEffect(() => {
     let channel = null;
@@ -703,6 +711,7 @@ export default function App() {
   }, [user?.email, isLeaderAdmin, pushUnifiedNotification]);
 
   useEffect(() => {
+    if (!user?.email) return;
     let channel = null;
     try {
       channel = supabase
