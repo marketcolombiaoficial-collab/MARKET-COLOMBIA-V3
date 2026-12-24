@@ -5,6 +5,41 @@ import { supabase } from '../lib/supabaseClient';
 import CustomProductBadge from './CustomProductBadge';
 import ProductPriceBadge from './ProductPriceBadge';
 
+const FAVORITES_CACHE_TTL_MS = 2 * 60 * 1000;
+const favMemoryCache = new Map();
+
+function readFavoritesCache(email) {
+  if (!email) return null;
+  const mem = favMemoryCache.get(email);
+  if (mem && Date.now() - mem.ts <= FAVORITES_CACHE_TTL_MS) {
+    return mem.ids;
+  }
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(`mc_favs_v1_${email}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.ts !== 'number' || !Array.isArray(parsed.ids)) return null;
+    if (Date.now() - parsed.ts > FAVORITES_CACHE_TTL_MS) return null;
+    const set = new Set(parsed.ids.map(String));
+    favMemoryCache.set(email, { ts: parsed.ts, ids: set });
+    return set;
+  } catch {
+    return null;
+  }
+}
+
+function writeFavoritesCache(email, idsSet) {
+  if (!email) return;
+  const ids = Array.from(idsSet).map(String);
+  const ts = Date.now();
+  favMemoryCache.set(email, { ts, ids: new Set(ids) });
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(`mc_favs_v1_${email}`, JSON.stringify({ ts, ids }));
+  } catch {}
+}
+
 export default function ProductCard({ product, categoryName, user }) {
   const [isFavorite, setIsFavorite] = useState(false);
   const [togglingFav, setTogglingFav] = useState(false);
@@ -47,15 +82,22 @@ export default function ProductCard({ product, categoryName, user }) {
         if (active) setIsFavorite(false);
         return;
       }
+
+      const cachedIds = readFavoritesCache(resolvedEmail);
+      if (cachedIds) {
+        if (active) setIsFavorite(cachedIds.has(String(productId)));
+        return;
+      }
+
       try {
         const { data } = await supabase
           .from('buyer_favorites')
-          .select('id')
-          .ilike('buyer_email', resolvedEmail)
-          .eq('product_id', productId)
-          .maybeSingle();
+          .select('product_id')
+          .ilike('buyer_email', resolvedEmail);
 
-        if (active) setIsFavorite(Boolean(data));
+        const nextSet = new Set((data || []).map((row) => String(row.product_id)));
+        writeFavoritesCache(resolvedEmail, nextSet);
+        if (active) setIsFavorite(nextSet.has(String(productId)));
       } catch {
         if (active) setIsFavorite(false);
       }
@@ -90,12 +132,15 @@ export default function ProductCard({ product, categoryName, user }) {
     setTogglingFav(true);
 
     try {
+      const currentSet = readFavoritesCache(emailToUse) || new Set();
       if (isFavorite) {
         await supabase
           .from('buyer_favorites')
           .delete()
           .ilike('buyer_email', emailToUse)
           .eq('product_id', productId);
+        currentSet.delete(String(productId));
+        writeFavoritesCache(emailToUse, currentSet);
         setIsFavorite(false);
       } else {
         await supabase.from('buyer_favorites').insert([
@@ -104,6 +149,8 @@ export default function ProductCard({ product, categoryName, user }) {
             product_id: productId,
           },
         ]);
+        currentSet.add(String(productId));
+        writeFavoritesCache(emailToUse, currentSet);
         setIsFavorite(true);
       }
     } catch {}
@@ -123,6 +170,7 @@ export default function ProductCard({ product, categoryName, user }) {
             alt={product.title || 'Producto'}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
+            decoding="async"
           />
 
           <div className="absolute top-2.5 left-2.5 max-w-[75%]">
