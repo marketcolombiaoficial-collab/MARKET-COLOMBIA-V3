@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue, useEffect } from 'react';
 import { SlidersHorizontal, ArrowUpDown, ShieldCheck, X } from 'lucide-react';
 import ProductCard from '../components/ProductCard';
 import RecentlyVisitedSection from '../components/RecentlyVisitedSection';
 import { playSoftSound } from '../utils/uiSounds';
+
+const INITIAL_VISIBLE_PRODUCTS = 24;
 
 function cleanStoreText(text = '') {
   return String(text || '')
@@ -124,10 +126,15 @@ export default function HomePage({
   const [maxPrice, setMaxPrice] = useState('');
   const [sortBy, setSortBy] = useState('newest');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_PRODUCTS);
 
   const safeProducts = Array.isArray(products) ? products : [];
   const safeCategories = Array.isArray(categories) ? categories : [];
-  const safeSearch = String(searchQuery || '');
+  const deferredSearch = useDeferredValue(String(searchQuery || '').trim().toLowerCase());
+
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_PRODUCTS);
+  }, [deferredSearch, selectedCategory, onlyAvailable, minPrice, maxPrice, sortBy]);
 
   const categoryMap = useMemo(() => {
     const map = {};
@@ -140,16 +147,18 @@ export default function HomePage({
   }, [safeCategories]);
 
   const filteredProducts = useMemo(() => {
+    const minVal = minPrice !== '' ? Number(minPrice) : null;
+    const maxVal = maxPrice !== '' ? Number(maxPrice) : null;
+
     return safeProducts
       .filter((p) => p && p.status === 'published')
       .filter((p) => {
-        if (safeSearch.trim()) {
-          const q = safeSearch.toLowerCase();
-          const inTitle = (p.title || '').toLowerCase().includes(q);
-          const inSeller = (p.seller_name || '').toLowerCase().includes(q);
-          const inBrand = (p.brand || '').toLowerCase().includes(q);
-          const inDesc = (p.short_description || '').toLowerCase().includes(q);
-          const inCat = (categoryMap[p.category_id] || '').toLowerCase().includes(q);
+        if (deferredSearch) {
+          const inTitle = (p.title || '').toLowerCase().includes(deferredSearch);
+          const inSeller = (p.seller_name || '').toLowerCase().includes(deferredSearch);
+          const inBrand = (p.brand || '').toLowerCase().includes(deferredSearch);
+          const inDesc = (p.short_description || '').toLowerCase().includes(deferredSearch);
+          const inCat = (categoryMap[p.category_id] || '').toLowerCase().includes(deferredSearch);
           if (!inTitle && !inSeller && !inBrand && !inDesc && !inCat) return false;
         }
         if (selectedCategory !== 'all' && String(p.category_id) !== String(selectedCategory)) {
@@ -158,10 +167,10 @@ export default function HomePage({
         if (onlyAvailable && (!p.is_available || Number(p.stock_quantity) <= 0)) {
           return false;
         }
-        if (minPrice !== '' && Number(p.price) < Number(minPrice)) {
+        if (minVal !== null && Number(p.price) < minVal) {
           return false;
         }
-        if (maxPrice !== '' && Number(p.price) > Number(maxPrice)) {
+        if (maxVal !== null && Number(p.price) > maxVal) {
           return false;
         }
         return true;
@@ -175,7 +184,7 @@ export default function HomePage({
       });
   }, [
     safeProducts,
-    safeSearch,
+    deferredSearch,
     selectedCategory,
     onlyAvailable,
     minPrice,
@@ -184,6 +193,11 @@ export default function HomePage({
     categoryMap,
   ]);
 
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleLimit),
+    [filteredProducts, visibleLimit]
+  );
+
   const clearFilters = () => {
     setSelectedCategory('all');
     setOnlyAvailable(false);
@@ -191,6 +205,7 @@ export default function HomePage({
     setMaxPrice('');
     setSearchQuery('');
     setSortBy('newest');
+    setVisibleLimit(INITIAL_VISIBLE_PRODUCTS);
   };
 
   const sharedFilterProps = {
@@ -260,7 +275,8 @@ export default function HomePage({
               Filtrar
             </button>
             <p className="text-sm text-slate-600">
-              Mostrando <strong className="text-slate-900">{filteredProducts.length}</strong>{' '}
+              Mostrando <strong className="text-slate-900">{visibleProducts.length}</strong> de{' '}
+              <strong className="text-slate-900">{filteredProducts.length}</strong>{' '}
               {filteredProducts.length === 1 ? 'producto' : 'productos'}
             </p>
           </div>
@@ -352,17 +368,34 @@ export default function HomePage({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-                {filteredProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    categoryName={categoryMap[product.category_id]}
-                    storeSettings={storeSettings}
-                    user={user}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                  {visibleProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      categoryName={categoryMap[product.category_id]}
+                      storeSettings={storeSettings}
+                      user={user}
+                    />
+                  ))}
+                </div>
+
+                {visibleLimit < filteredProducts.length && (
+                  <div className="mt-6 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSoftSound('tap');
+                        setVisibleLimit((prev) => prev + INITIAL_VISIBLE_PRODUCTS);
+                      }}
+                      className="px-6 py-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#123B5D] text-sm font-extrabold text-[#123B5D] shadow-sm"
+                    >
+                      Cargar más ({filteredProducts.length - visibleLimit} restantes)
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
