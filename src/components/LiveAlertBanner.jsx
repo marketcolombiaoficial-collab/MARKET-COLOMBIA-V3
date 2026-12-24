@@ -1,5 +1,14 @@
 import React from 'react';
-import { PackageCheck, Bell, ShieldAlert, Sparkles, MessageSquare, Star } from 'lucide-react';
+import {
+  PackageCheck,
+  Bell,
+  ShieldAlert,
+  Sparkles,
+  MessageSquare,
+  Star,
+  FileText,
+} from 'lucide-react';
+import { playCustomNotificationSound } from '../utils/appNotifications';
 
 const DEFAULT_BRAND_ICON =
   'https://uzsjuaifsbfgqdvanrtt.supabase.co/storage/v1/object/public/VIDEOS/Untitled%20folder/market-colombia-icon.png.jpg';
@@ -46,10 +55,31 @@ export default function LiveAlertBanner({ alert, onClose, onOpen }) {
   const kind = alert.kind || alert.category || 'order';
   const accent = KIND_ACCENTS[kind] || KIND_ACCENTS.order;
   const brandIcon = alert.brandIcon || DEFAULT_BRAND_ICON;
-  const rightThumb = alert.image_url || alert.icon || '';
+  const meta = alert.metadata && typeof alert.metadata === 'object' ? alert.metadata : {};
+  const attachmentUrl = alert.attachment_url || meta.attachment_url || '';
+  const attachmentName = alert.attachment_name || meta.attachment_name || 'Archivo adjunto';
+  const imageUrl = alert.image_url || meta.image_url || '';
+  const audioUrl = alert.audio_url || meta.audio_url || '';
+  const rightThumb = imageUrl || alert.icon || '';
   const timeLabel = alert.timeLabel || 'ahora';
 
+  const triggerSoundIfConfigured = () => {
+    if (audioUrl) {
+      playCustomNotificationSound({
+        soundUrl: audioUrl,
+        category: kind,
+        audience: alert.audience || 'user',
+      }).catch(() => {});
+    }
+  };
+
   const handleOpen = () => {
+    triggerSoundIfConfigured();
+    if (attachmentUrl) {
+      window.open(attachmentUrl, '_blank', 'noopener,noreferrer');
+    } else if (imageUrl) {
+      window.open(imageUrl, '_blank', 'noopener,noreferrer');
+    }
     if (typeof onOpen === 'function') {
       onOpen(alert.url || alert.target_url || '/perfil?tab=notifications', alert);
     }
@@ -96,6 +126,12 @@ export default function LiveAlertBanner({ alert, onClose, onOpen }) {
             <p className="line-clamp-2 text-[11px] text-slate-200 leading-snug">
               {alert.body}
             </p>
+          )}
+          {attachmentUrl && (
+            <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 underline">
+              <FileText className="w-3 h-3" />
+              Abrir {attachmentName}
+            </span>
           )}
         </button>
 
