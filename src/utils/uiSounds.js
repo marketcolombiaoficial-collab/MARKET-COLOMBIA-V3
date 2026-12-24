@@ -83,6 +83,10 @@ export function getCustomSoundsMap() {
   return loadCustomSoundsMap();
 }
 
+export function getCustomSounds() {
+  return getCustomSoundsMap();
+}
+
 export function setCustomSoundsMap(nextMap, options = {}) {
   const overwriteLocal = options?.overwriteLocal !== false;
   const clean = sanitizeSoundsMap(nextMap);
@@ -93,6 +97,19 @@ export function setCustomSoundsMap(nextMap, options = {}) {
     } catch {}
   }
   return clean;
+}
+
+export function saveCustomSoundEntry(slotKey, entry) {
+  if (typeof slotKey !== 'string' || !slotKey.trim()) return getCustomSoundsMap();
+  const key = slotKey.trim();
+  const current = getCustomSoundsMap();
+  const next = { ...current };
+  if (!entry) {
+    delete next[key];
+  } else {
+    next[key] = entry;
+  }
+  return setCustomSoundsMap(next, { overwriteLocal: true });
 }
 
 export const setGlobalCustomSounds = setCustomSoundsMap;
@@ -182,6 +199,17 @@ export function pauseSound() {
     activeStatus = 'paused';
     emitPlayerState();
   }
+}
+
+export function pauseAllSounds() {
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+    } catch {}
+  }
+  activeStatus = 'idle';
+  emitPlayerState();
 }
 
 export function seekSound(seconds) {
