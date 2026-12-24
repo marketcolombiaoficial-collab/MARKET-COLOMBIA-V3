@@ -4,6 +4,27 @@ import { ShoppingBag, Trash2 } from 'lucide-react';
 import { formatCOP } from '../../utils/formatCOP';
 import { ProfileCartSummary } from '../../utils/CRCShippingCalculator';
 
+function resolveMatchedProduct(products, item) {
+  const targetId = String(item?.product_id ?? item?.productId ?? '').trim();
+  const targetSlug = String(item?.slug ?? '').trim();
+  return (products || []).find((p) => {
+    const pid = String(p?.id ?? p?.product_id ?? '').trim();
+    if (targetId && pid && pid === targetId) return true;
+    if (targetSlug && p?.slug && String(p.slug) === targetSlug) return true;
+    return false;
+  });
+}
+
+function isItemUnavailable(prod) {
+  if (!prod) return false;
+  if (prod.is_active === false || prod.active === false) return true;
+  if (prod.stock !== undefined && prod.stock !== null && prod.stock !== '') {
+    const stockNum = Number(prod.stock);
+    if (Number.isFinite(stockNum) && stockNum <= 0) return true;
+  }
+  return false;
+}
+
 export default function ProfileCartTab({
   cartItems = [],
   products = [],
@@ -25,10 +46,22 @@ export default function ProfileCartTab({
   onCheckoutCart,
 }) {
   const hasUnavailableItems = cartItems.some((item) => {
-    const prod = products.find((p) => String(p.id) === String(item.product_id));
-    if (!prod) return false;
-    return Number(prod.stock ?? 0) <= 0 || prod.is_active === false;
+    const prod = resolveMatchedProduct(products, item);
+    return isItemUnavailable(prod);
   });
+
+  const computedSubtotal = cartItems.reduce((acc, item) => {
+    const prod = resolveMatchedProduct(products, item);
+    if (isItemUnavailable(prod)) return acc;
+    const unit = Number(item.product_price ?? prod?.price ?? 0) || 0;
+    const qty = Number(item.quantity || 1) || 1;
+    return acc + unit * qty;
+  }, 0);
+
+  const effectiveSubtotal = Number(cartSubtotal) > 0 ? Number(cartSubtotal) : computedSubtotal;
+  const effectiveShipping = Number(shippingCost) || 0;
+  const effectiveTotal =
+    Number(cartTotal) > 0 ? Number(cartTotal) : effectiveSubtotal + effectiveShipping;
 
   return (
     <div className="space-y-4">
@@ -79,9 +112,13 @@ export default function ProfileCartTab({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-3">
             {cartItems.map((item) => {
-              const prod = products.find((p) => String(p.id) === String(item.product_id));
-              const stock = prod ? Number(prod.stock ?? 0) : 99;
-              const isUnavailable = prod ? stock <= 0 || prod.is_active === false : false;
+              const prod = resolveMatchedProduct(products, item);
+              const hasStockNumber =
+                prod && prod.stock !== undefined && prod.stock !== null && prod.stock !== '';
+              const stock = hasStockNumber ? Number(prod.stock) : 99;
+              const unavailable = isItemUnavailable(prod);
+              const unitPrice = Number(item.product_price ?? prod?.price ?? 0) || 0;
+              const qty = Number(item.quantity || 1) || 1;
               const thumb =
                 item.product_image ||
                 prod?.images?.[0] ||
@@ -91,7 +128,7 @@ export default function ProfileCartTab({
                 <div
                   key={item.key}
                   className={`bg-white rounded-2xl border p-4 flex items-center gap-4 shadow-sm ${
-                    isUnavailable ? 'border-red-300 bg-red-50/40' : 'border-slate-200'
+                    unavailable ? 'border-red-300 bg-red-50/40' : 'border-slate-200'
                   }`}
                 >
                   <img
@@ -106,30 +143,28 @@ export default function ProfileCartTab({
                     <p className="text-xs text-slate-500">
                       Variante: {item.selected_variant || 'Único'}
                     </p>
-                    {isUnavailable && (
+                    {unavailable && (
                       <p className="text-[11px] font-extrabold text-red-700 mt-0.5">
                         Agotado o no disponible — quítalo para continuar
                       </p>
                     )}
                     <p className="text-sm font-black text-[#123B5D] mt-1">
-                      {formatCOP(Number(item.product_price || 0) * Number(item.quantity || 1))}
+                      {formatCOP(unitPrice * qty)}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onUpdateCartQty(item.key, Number(item.quantity || 1) - 1)}
+                      onClick={() => onUpdateCartQty(item.key, qty - 1)}
                       className="w-7 h-7 rounded-lg bg-slate-100 font-bold text-slate-700"
                     >
                       -
                     </button>
-                    <span className="w-6 text-center text-xs font-extrabold">
-                      {item.quantity}
-                    </span>
+                    <span className="w-6 text-center text-xs font-extrabold">{qty}</span>
                     <button
                       type="button"
-                      disabled={isUnavailable || Number(item.quantity || 1) >= stock}
-                      onClick={() => onUpdateCartQty(item.key, Number(item.quantity || 1) + 1)}
+                      disabled={unavailable || (hasStockNumber && qty >= stock)}
+                      onClick={() => onUpdateCartQty(item.key, qty + 1)}
                       className="w-7 h-7 rounded-lg bg-slate-100 font-bold text-slate-700 disabled:opacity-40"
                     >
                       +
@@ -198,9 +233,9 @@ export default function ProfileCartTab({
             </div>
 
             <ProfileCartSummary
-              subtotal={cartSubtotal}
-              shippingCost={shippingCost}
-              total={cartTotal}
+              subtotal={effectiveSubtotal}
+              shippingCost={effectiveShipping}
+              total={effectiveTotal}
               formatCOP={formatCOP}
             />
 
