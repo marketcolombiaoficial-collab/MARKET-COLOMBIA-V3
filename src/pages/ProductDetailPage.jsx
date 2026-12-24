@@ -25,6 +25,7 @@ import {
   FileText,
   ExternalLink,
   Edit3,
+  Trash2,
   X,
   ShoppingCart,
 } from 'lucide-react';
@@ -36,6 +37,38 @@ import { playSoftSound } from '../utils/uiSounds';
 import SellerProfileModal from '../components/SellerProfileModal';
 
 const HIGH_VALUE_THRESHOLD_COP = 500000;
+const REVIEWS_CACHE_TTL_MS = 2 * 60 * 1000;
+
+function readReviewsCache(productId) {
+  if (typeof window === 'undefined' || !productId) return null;
+  try {
+    const raw = window.sessionStorage.getItem(`mc_reviews_cache_v1_${productId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.ts !== 'number') return null;
+    if (Date.now() - parsed.ts > REVIEWS_CACHE_TTL_MS) return null;
+    return Array.isArray(parsed.data) ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeReviewsCache(productId, data) {
+  if (typeof window === 'undefined' || !productId) return;
+  try {
+    window.sessionStorage.setItem(
+      `mc_reviews_cache_v1_${productId}`,
+      JSON.stringify({ ts: Date.now(), data })
+    );
+  } catch {}
+}
+
+function clearReviewsCache(productId) {
+  if (typeof window === 'undefined' || !productId) return;
+  try {
+    window.sessionStorage.removeItem(`mc_reviews_cache_v1_${productId}`);
+  } catch {}
+}
 
 function getYoutubeEmbedUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -237,6 +270,7 @@ export default function ProductDetailPage({
   const [editReviewBadge, setEditReviewBadge] = useState('Compra verificada');
   const [editReviewPhotos, setEditReviewPhotos] = useState([]);
   const [savingEditReview, setSavingEditReview] = useState(false);
+  const [deletingReviewId, setDeletingReviewId] = useState(null);
 
   const [openSellerModal, setOpenSellerModal] = useState(false);
 
@@ -306,17 +340,30 @@ export default function ProductDetailPage({
     setSelectedSubmodel(secondaryList.length > 0 ? secondaryList[0] : '');
   }, [product]);
 
-  const loadReviews = useCallback(async () => {
-    if (!product?.id) return;
-    setLoadingReviews(true);
-    const { data } = await supabase
-      .from('product_reviews')
-      .select('*')
-      .eq('product_id', product.id)
-      .order('review_date', { ascending: false });
-    setReviews(data || []);
-    setLoadingReviews(false);
-  }, [product?.id]);
+  const loadReviews = useCallback(
+    async ({ force = false } = {}) => {
+      if (!product?.id) return;
+      if (!force) {
+        const cached = readReviewsCache(product.id);
+        if (cached) {
+          setReviews(cached);
+          setLoadingReviews(false);
+          return;
+        }
+      }
+      setLoadingReviews(true);
+      const { data } = await supabase
+        .from('product_reviews')
+        .select('*')
+        .eq('product_id', product.id)
+        .order('review_date', { ascending: false });
+      const list = data || [];
+      setReviews(list);
+      writeReviewsCache(product.id, list);
+      setLoadingReviews(false);
+    },
+    [product?.id]
+  );
 
   useEffect(() => {
     loadReviews();
@@ -586,7 +633,10 @@ export default function ProductDetailPage({
     for (const file of files) {
       const ext = file.name.split('.').pop();
       const fileName = `reviews/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error } = await supabase.storage.from('market-images').upload(fileName, file);
+      const { error } = await supabase.storage.from('market-images').upload(fileName, file, {
+        cacheControl: '31536000',
+        upsert: false,
+      });
       if (!error) {
         const { data: pub } = supabase.storage.from('market-images').getPublicUrl(fileName);
         if (pub?.publicUrl) {
@@ -682,7 +732,8 @@ export default function ProductDetailPage({
     setShowReviewForm(false);
     setReviewMsg('¡Reseña publicada con éxito!');
     playSoftSound('success');
-    await loadReviews();
+    clearReviewsCache(product.id);
+    await loadReviews({ force: true });
   };
 
   const handleStartEditOwnReview = (rev) => {
@@ -757,7 +808,37 @@ export default function ProductDetailPage({
     setEditReviewPhotos([]);
     setReviewMsg('Tu reseña fue actualizada.');
     playSoftSound('success');
-    await loadReviews();
+    clearReviewsCache(product.id);
+    await loadReviews({ force: true });
+  };
+
+  const handleDeleteOwnReview = async (rev) => {
+    if (!rev?.id || !canCurrentUserEditReview(rev)) return;
+    if (typeof window !== 'undefined') {
+      const ok = window.confirm('¿Eliminar tu reseña de este producto?');
+      if (!ok) return;
+    }
+
+    setDeletingReviewId(rev.id);
+    setReviewMsg('');
+    const { error } = await supabase.from('product_reviews').delete().eq('id', rev.id);
+    setDeletingReviewId(null);
+
+    if (error) {
+      setReviewMsg('No se pudo eliminar tu reseña: ' + error.message);
+      return;
+    }
+
+    if (editingReviewId === rev.id) {
+      setEditingReviewId(null);
+      setEditReviewPhotos([]);
+    }
+
+    const nextList = reviews.filter((item) => item.id !== rev.id);
+    setReviews(nextList);
+    writeReviewsCache(product.id, nextList);
+    setReviewMsg('Tu reseña fue eliminada.');
+    playSoftSound('tap');
   };
 
   const handleQuickLogin = async (e) => {
@@ -1736,13 +1817,24 @@ export default function ProductDetailPage({
 
                     <div className="flex items-center gap-2">
                       {isOwnReview && !isEditingThis && (
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditOwnReview(rev)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#123B5D]"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" /> Editar
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditOwnReview(rev)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#123B5D]"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingReviewId === rev.id}
+                            onClick={() => handleDeleteOwnReview(rev)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-xs font-bold text-[#D94F4F] disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {deletingReviewId === rev.id ? 'Borrando...' : 'Eliminar'}
+                          </button>
+                        </>
                       )}
                       <span className="text-xs text-slate-400">{rev.review_date}</span>
                     </div>
