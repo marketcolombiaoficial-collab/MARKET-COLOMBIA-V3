@@ -15,6 +15,7 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import { DEFAULT_STORE_SETTINGS } from '../config/storeDefaults';
 import { calculateMarketShippingCOP } from '../utils/shippingCalculator';
+import { uploadMediaHybrid } from '../utils/mediaStorage';
 import {
   isSoundEnabled,
   setSoundEnabled,
@@ -107,6 +108,13 @@ async function safeSelectTable(queryBuilder, fallback = []) {
   } catch (err) {
     return { data: fallback, error: err };
   }
+}
+
+function clearProductReviewsCache(productId) {
+  if (typeof window === 'undefined' || !productId) return;
+  try {
+    window.sessionStorage.removeItem(`mc_reviews_cache_v1_${productId}`);
+  } catch {}
 }
 
 export default function AdminPage({ onNotifyEvent }) {
@@ -426,36 +434,25 @@ export default function AdminPage({ onNotifyEvent }) {
     setTwoFactorVerified(false);
   };
 
-  const uploadFilesToSupabaseStorage = async (files, folder = 'catalog') => {
+  const uploadFilesHybridBatch = async (files, folder = 'products', options = {}) => {
     const urls = [];
+    const providers = new Set();
+
     for (const file of files) {
-      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const safeBase = file.name
-        .replace(/\.[^.]+$/, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]+/g, '-')
-        .slice(0, 40);
-      const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeBase || 'img'}.${ext || 'jpg'}`;
-
-      const { error: uploadErr } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(filePath, file, {
-          cacheControl: '31536000',
-          upsert: false,
-          contentType: file.type || 'image/jpeg',
-        });
-
-      if (uploadErr) {
-        throw new Error(`Supabase Storage (${STORAGE_BUCKET}): ${uploadErr.message}`);
+      const result = await uploadMediaHybrid(file, {
+        folder: `market-colombia/${folder}`,
+        preferCloudinary: options.preferCloudinary ?? true,
+        preferExtra: options.preferExtra ?? false,
+        fallbackBucket: STORAGE_BUCKET,
+      });
+      if (!result?.url) {
+        throw new Error(`No se pudo obtener URL para ${file.name || 'archivo'}.`);
       }
-
-      const { data: publicData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
-      if (!publicData?.publicUrl) {
-        throw new Error('No se pudo obtener la URL pública del archivo en Supabase Storage.');
-      }
-      urls.push(publicData.publicUrl);
+      urls.push(result.url);
+      if (result.provider) providers.add(result.provider);
     }
-    return urls;
+
+    return { urls, providers: Array.from(providers) };
   };
 
   const handleImageUpload = async (e) => {
@@ -463,9 +460,11 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!files.length) return;
     setUploadingImages(true);
     try {
-      const urls = await uploadFilesToSupabaseStorage(files, 'products');
+      const { urls, providers } = await uploadFilesHybridBatch(files, 'products', {
+        preferCloudinary: true,
+      });
       setProductForm((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
-      pushNotice('Imágenes subidas correctamente a Supabase Storage.');
+      pushNotice(`Imágenes subidas (${providers.join(' / ') || 'híbrido'}).`);
     } catch (err) {
       pushNotice(err.message);
     } finally {
@@ -484,9 +483,11 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!files.length) return;
     setUploadingImages(true);
     try {
-      const urls = await uploadFilesToSupabaseStorage(files, 'products');
+      const { urls, providers } = await uploadFilesHybridBatch(files, 'products', {
+        preferCloudinary: true,
+      });
       setProductForm((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
-      pushNotice('Imágenes subidas a Supabase Storage por arrastrar y soltar.');
+      pushNotice(`Imágenes subidas por arrastrar y soltar (${providers.join(' / ') || 'híbrido'}).`);
     } catch (err) {
       pushNotice(err.message);
     } finally {
@@ -965,7 +966,10 @@ export default function AdminPage({ onNotifyEvent }) {
     if (!files.length) return;
     setUploadingReviewFiles(true);
     try {
-      const urls = await uploadFilesToSupabaseStorage(files, 'reviews');
+      const { urls } = await uploadFilesHybridBatch(files, 'reviews', {
+        preferCloudinary: imagesOnly,
+        preferExtra: !imagesOnly,
+      });
       const nextAtts = urls.map((url, idx) => ({
         type: imagesOnly ? 'image' : 'file',
         name: files[idx]?.name || (imagesOnly ? 'Foto' : 'Archivo'),
@@ -1038,6 +1042,7 @@ export default function AdminPage({ onNotifyEvent }) {
           return;
         }
       }
+      clearProductReviewsCache(reviewProductId);
       resetReviewForm();
       playSoftSound('success');
       const { data: revsData } = await safeSelectTable(
@@ -1066,7 +1071,9 @@ export default function AdminPage({ onNotifyEvent }) {
     setReviewsByProduct((prev) => {
       const next = {};
       Object.entries(prev).forEach(([pid, list]) => {
-        next[pid] = (Array.isArray(list) ? list : []).filter((item) => item.id !== id);
+        const arr = Array.isArray(list) ? list : [];
+        if (arr.some((item) => item.id === id)) clearProductReviewsCache(pid);
+        next[pid] = arr.filter((item) => item.id !== id);
       });
       return next;
     });
