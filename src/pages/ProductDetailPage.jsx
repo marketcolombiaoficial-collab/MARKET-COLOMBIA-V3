@@ -34,10 +34,12 @@ import { formatCOP, generateOrderCode } from '../utils/formatCOP';
 import { getPriceOfferDetails } from '../utils/priceFormatting';
 import { recordVisitedProduct } from '../utils/recentlyVisited';
 import { playSoftSound } from '../utils/uiSounds';
+import * as mediaStorage from '../utils/mediaStorage';
 import SellerProfileModal from '../components/SellerProfileModal';
 
 const HIGH_VALUE_THRESHOLD_COP = 500000;
 const REVIEWS_CACHE_TTL_MS = 2 * 60 * 1000;
+const FAVS_CACHE_TTL_MS = 2 * 60 * 1000;
 
 function readReviewsCache(productId) {
   if (typeof window === 'undefined' || !productId) return null;
@@ -68,6 +70,45 @@ function clearReviewsCache(productId) {
   try {
     window.sessionStorage.removeItem(`mc_reviews_cache_v1_${productId}`);
   } catch {}
+}
+
+function getFavsCacheKey(email) {
+  return `mc_favs_v1_${String(email || '').trim().toLowerCase()}`;
+}
+
+function readFavsCache(email) {
+  if (typeof window === 'undefined' || !email) return null;
+  try {
+    const raw = window.sessionStorage.getItem(getFavsCacheKey(email));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.ts !== 'number') return null;
+    if (Date.now() - parsed.ts > FAVS_CACHE_TTL_MS) return null;
+    return Array.isArray(parsed.ids) ? parsed.ids.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFavsCache(email, ids) {
+  if (typeof window === 'undefined' || !email) return;
+  try {
+    const uniqueIds = Array.from(new Set((ids || []).map(String)));
+    window.sessionStorage.setItem(
+      getFavsCacheKey(email),
+      JSON.stringify({ ts: Date.now(), ids: uniqueIds })
+    );
+  } catch {}
+}
+
+function updateFavsCacheItem(email, productId, isFav) {
+  if (!email || !productId) return;
+  const current = readFavsCache(email) || [];
+  const target = String(productId);
+  const next = isFav
+    ? Array.from(new Set([...current, target]))
+    : current.filter((id) => id !== target);
+  writeFavsCache(email, next);
 }
 
 function getYoutubeEmbedUrl(rawUrl) {
@@ -273,6 +314,7 @@ export default function ProductDetailPage({
   const [deletingReviewId, setDeletingReviewId] = useState(null);
 
   const [openSellerModal, setOpenSellerModal] = useState(false);
+  const [videoUnlocked, setVideoUnlocked] = useState(false);
 
   const [isFavorite, setIsFavorite] = useState(false);
   const [togglingFav, setTogglingFav] = useState(false);
@@ -303,6 +345,7 @@ export default function ProductDetailPage({
     setConfirmedOrder(null);
     setCheckoutOpen(false);
     setOpenSellerModal(false);
+    setVideoUnlocked(false);
     setQuantity(1);
     setReviewMsg('');
     setCartAddedNotice('');
@@ -383,15 +426,19 @@ export default function ProductDetailPage({
         return;
       }
 
+      const cachedFavIds = readFavsCache(user.email);
+      const hasCachedFavs = Array.isArray(cachedFavIds);
+      if (hasCachedFavs && product?.id && active) {
+        setIsFavorite(cachedFavIds.includes(String(product.id)));
+      }
+
       const [favRes, addrRes, payRes, ordRes] = await Promise.all([
-        product?.id
+        !hasCachedFavs
           ? supabase
               .from('buyer_favorites')
-              .select('id')
+              .select('product_id')
               .ilike('buyer_email', user.email)
-              .eq('product_id', product.id)
-              .maybeSingle()
-          : Promise.resolve({ data: null }),
+          : Promise.resolve({ data: null, skipped: true }),
         supabase
           .from('buyer_addresses')
           .select('*')
@@ -426,7 +473,14 @@ export default function ProductDetailPage({
         );
       }
 
-      setIsFavorite(Boolean(favRes.data));
+      if (!favRes?.skipped && Array.isArray(favRes?.data)) {
+        const ids = favRes.data.map((row) => String(row.product_id));
+        writeFavsCache(user.email, ids);
+        if (product?.id) {
+          setIsFavorite(ids.includes(String(product.id)));
+        }
+      }
+
       const addrs = addrRes.data || [];
       const pays = payRes.data || [];
       setSavedAddresses(addrs);
@@ -630,22 +684,51 @@ export default function ProductDetailPage({
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return [];
     const uploaded = [];
+    const hybridUpload =
+      typeof mediaStorage?.uploadMediaHybrid === 'function'
+        ? mediaStorage.uploadMediaHybrid
+        : null;
+
     for (const file of files) {
-      const ext = file.name.split('.').pop();
-      const fileName = `reviews/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error } = await supabase.storage.from('market-images').upload(fileName, file, {
-        cacheControl: '31536000',
-        upsert: false,
-      });
-      if (!error) {
-        const { data: pub } = supabase.storage.from('market-images').getPublicUrl(fileName);
-        if (pub?.publicUrl) {
-          uploaded.push({
-            type: 'image',
-            name: file.name,
-            url: pub.publicUrl,
+      let uploadedUrl = '';
+      let provider = 'supabase';
+
+      if (hybridUpload) {
+        try {
+          const res = await hybridUpload(file, {
+            folder: 'market-colombia/reviews',
+            preferCloudinary: true,
           });
+          if (res?.url) {
+            uploadedUrl = res.url;
+            provider = res.provider || 'cloudinary';
+          }
+        } catch {
+          uploadedUrl = '';
         }
+      }
+
+      if (!uploadedUrl) {
+        const ext = (file.name || 'jpg').split('.').pop() || 'jpg';
+        const fileName = `reviews/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+        const { error } = await supabase.storage.from('market-images').upload(fileName, file, {
+          cacheControl: '31536000',
+          upsert: false,
+        });
+        if (!error) {
+          const { data: pub } = supabase.storage.from('market-images').getPublicUrl(fileName);
+          uploadedUrl = pub?.publicUrl || '';
+          provider = 'supabase';
+        }
+      }
+
+      if (uploadedUrl) {
+        uploaded.push({
+          type: 'image',
+          name: file.name,
+          url: uploadedUrl,
+          provider,
+        });
       }
     }
     return uploaded;
@@ -877,6 +960,7 @@ export default function ProductDetailPage({
         .ilike('buyer_email', user.email)
         .eq('product_id', product.id);
       setIsFavorite(false);
+      updateFavsCacheItem(user.email, product.id, false);
     } else {
       await supabase.from('buyer_favorites').insert([
         {
@@ -885,6 +969,7 @@ export default function ProductDetailPage({
         },
       ]);
       setIsFavorite(true);
+      updateFavsCacheItem(user.email, product.id, true);
       playSoftSound('success');
     }
     setTogglingFav(false);
@@ -1647,14 +1732,31 @@ export default function ProductDetailPage({
                   allowFullScreen
                 />
               </div>
-            ) : (
+            ) : videoUnlocked ? (
               <video
                 src={videoUrl}
                 controls
+                autoPlay
                 playsInline
                 preload="metadata"
                 className="w-full max-h-[460px] mx-auto"
               />
+            ) : (
+              <div className="p-8 text-center text-white space-y-3">
+                <p className="text-sm text-slate-200">
+                  Video alojado en enlace externo/Cloudinary (carga bajo demanda para ahorrar datos).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoUnlocked(true);
+                    playSoftSound('tap');
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F2C14E] text-[#123B5D] font-extrabold text-xs"
+                >
+                  <Video className="w-4 h-4" /> Cargar y reproducir video
+                </button>
+              </div>
             )}
           </div>
         </section>
