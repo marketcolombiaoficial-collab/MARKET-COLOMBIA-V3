@@ -282,23 +282,23 @@ export default function AdminMailboxTab({
         const eventKey = `mailbox_reply_${item.id}_${Date.now()}`;
         const replyTitle = `Respuesta del buzón: ${item.subject || item.title || 'Tu mensaje'}`;
         const replyBody = draft || 'El administrador marcó tu mensaje como resuelto.';
-        await supabase.from('notifications').upsert(
-          [
-            {
-              event_key: eventKey,
-              recipient_email: buyerEmail,
-              audience: 'user',
-              category: 'mailbox',
-              title: replyTitle,
-              body: replyBody,
-              image_url: DEFAULT_ICON_URL,
-              target_url: '/perfil?tab=notifications',
-              metadata: { mailbox_id: item.id, groupKey: `mailbox_${item.id}` },
-              is_read: false,
-            },
-          ],
-          { onConflict: 'event_key', ignoreDuplicates: true }
-        );
+        const { error: notifErr } = await supabase.from('notifications').insert([
+          {
+            event_key: eventKey,
+            recipient_email: buyerEmail,
+            audience: 'user',
+            category: 'mailbox',
+            title: replyTitle,
+            body: replyBody,
+            image_url: DEFAULT_ICON_URL,
+            target_url: '/perfil?tab=notifications',
+            metadata: { mailbox_id: item.id, groupKey: `mailbox_${item.id}` },
+            is_read: false,
+          },
+        ]);
+        if (notifErr && notifErr.code !== '23505') {
+          console.warn('MC_MAILBOX_NOTIF_WARN:', notifErr.code, notifErr.message);
+        }
         await dispatchExternalNotification({
           event_key: eventKey,
           recipient_email: buyerEmail,
