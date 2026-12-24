@@ -203,9 +203,20 @@ export async function dispatchExternalNotification(payload = {}) {
       headers,
       body: JSON.stringify(payload),
     });
-    return await res.json().catch(() => ({ ok: res.ok }));
+    const data = await res.json().catch(() => ({}));
+    return { ...data, ok: Boolean(res.ok && data?.ok !== false), status: res.status };
   } catch {
-    return { ok: false };
+    return { ok: false, status: 0 };
+  }
+}
+
+export function openNotificationAttachment(url = '') {
+  if (typeof window === 'undefined' || !url) return false;
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -216,10 +227,27 @@ export async function triggerAppNotification({
   url = '/admin',
   icon = '/favicon.ico',
   badge = '/favicon.ico',
+  image_url = '',
+  attachment_url = '',
+  attachment_name = '',
+  attachment_type = '',
+  audio_url = '',
+  category = 'orders',
+  audience = 'user',
 }) {
   if (typeof window === 'undefined') return false;
-  const resolvedIcon = icon || '/favicon.ico';
+  const resolvedIcon = image_url || icon || '/favicon.ico';
   const resolvedBadge = badge || resolvedIcon;
+  const payloadData = {
+    url,
+    image_url: image_url || '',
+    attachment_url: attachment_url || '',
+    attachment_name: attachment_name || '',
+    attachment_type: attachment_type || '',
+    audio_url: audio_url || '',
+    category,
+    audience,
+  };
 
   if ('serviceWorker' in navigator && Notification.permission === 'granted') {
     try {
@@ -231,7 +259,7 @@ export async function triggerAppNotification({
           renotify: true,
           icon: resolvedIcon,
           badge: resolvedBadge,
-          data: { url },
+          data: payloadData,
         });
         return true;
       }
@@ -248,11 +276,18 @@ export async function triggerAppNotification({
       tag,
       renotify: true,
       icon: resolvedIcon,
-      data: { url },
+      data: payloadData,
     });
 
     n.onclick = () => {
       window.focus();
+      if (audio_url) {
+        playCustomNotificationSound({ soundUrl: audio_url, category, audience }).catch(() => {});
+      }
+      const targetFile = attachment_url || image_url;
+      if (targetFile) {
+        openNotificationAttachment(targetFile);
+      }
       if (url && window.location.pathname !== url) {
         window.location.assign(url);
       }
