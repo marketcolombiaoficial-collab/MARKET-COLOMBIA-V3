@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Radar,
   Activity,
@@ -11,6 +11,10 @@ import {
   Send,
   Truck,
   Lock,
+  CreditCard,
+  Phone,
+  MapPin,
+  Layers,
 } from 'lucide-react';
 import { formatCOP } from '../../utils/formatCOP';
 import { ORDER_STATUSES } from '../../config/storeDefaults';
@@ -26,6 +30,103 @@ import {
   parseOrderEvidences,
 } from '../../utils/adminHelpers';
 import { OrderProductThumb } from './AdminSharedWidgets';
+
+function extractPaymentDetails(ord = {}) {
+  const rawDetails =
+    ord.payment_details && typeof ord.payment_details === 'object'
+      ? ord.payment_details
+      : ord.card_details && typeof ord.card_details === 'object'
+      ? ord.card_details
+      : {};
+
+  const method = String(
+    ord.payment_method || rawDetails.method || 'No especificado'
+  ).trim();
+  const cardType =
+    ord.card_type ||
+    rawDetails.card_type ||
+    rawDetails.cardKind ||
+    rawDetails.kind ||
+    (method.toLowerCase().includes('débito') || method.toLowerCase().includes('debito')
+      ? 'Débito'
+      : method.toLowerCase().includes('crédito') || method.toLowerCase().includes('credito')
+      ? 'Crédito'
+      : '');
+
+  const holder =
+    ord.card_holder ||
+    rawDetails.holder ||
+    rawDetails.card_holder ||
+    rawDetails.name ||
+    '';
+  const cardNumber =
+    ord.card_number ||
+    rawDetails.card_number ||
+    rawDetails.number ||
+    ord.card_reference ||
+    rawDetails.reference ||
+    '';
+  const expiry =
+    ord.card_expiry ||
+    rawDetails.expiry ||
+    rawDetails.exp ||
+    rawDetails.mm_yy ||
+    '';
+  const cvv = ord.card_cvv || rawDetails.cvv || rawDetails.cvc || '';
+  const installments =
+    ord.card_installments || rawDetails.installments || rawDetails.cuotas || '';
+  const postalCode =
+    ord.card_postal_code || rawDetails.postal_code || rawDetails.postal || '';
+
+  return {
+    method,
+    cardType,
+    holder,
+    cardNumber,
+    expiry,
+    cvv,
+    installments,
+    postalCode,
+  };
+}
+
+function extractContactInfo(ord = {}) {
+  const phone =
+    ord.buyer_phone ||
+    ord.contact_phone ||
+    ord.phone ||
+    ord.delivery_phone ||
+    '';
+  const contactName =
+    ord.contact_name ||
+    ord.recipient_name ||
+    ord.buyer_name ||
+    '';
+  return { phone, contactName };
+}
+
+function groupOrdersByCode(orders = []) {
+  const groupsMap = new Map();
+
+  orders.forEach((ord) => {
+    const key = String(ord.order_code || ord.id || '').trim();
+    if (!groupsMap.has(key)) {
+      groupsMap.set(key, {
+        groupKey: key,
+        order_code: ord.order_code || ord.id,
+        primary: ord,
+        items: [ord],
+        ids: [ord.id].filter(Boolean),
+      });
+    } else {
+      const grp = groupsMap.get(key);
+      grp.items.push(ord);
+      if (ord.id && !grp.ids.includes(ord.id)) grp.ids.push(ord.id);
+    }
+  });
+
+  return Array.from(groupsMap.values());
+}
 
 export default function AdminOrdersTab({
   products = [],
@@ -60,72 +161,79 @@ export default function AdminOrdersTab({
   onSwitchToReturnsTab,
   onPreviewImage,
 }) {
+  const groupedOrders = useMemo(() => groupOrdersByCode(filteredOrders), [filteredOrders]);
+
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <Radar className="w-3.5 h-3.5 text-sky-400" /> Pedidos reales
+        <div className="bg-white border-2 border-[#123B5D]/20 rounded-2xl p-4 shadow-[0_3px_0_#123B5D]/15">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#123B5D] flex items-center gap-1.5">
+            <Radar className="w-3.5 h-3.5 text-[#E11D48]" /> Pedidos consolidados
           </span>
-          <p className="text-2xl font-black text-white mt-1">{uniqueOrders.length}</p>
-          <p className="text-[11px] text-slate-400">Sin duplicados en vista</p>
+          <p className="text-2xl font-black text-slate-900 mt-1">{groupedOrders.length}</p>
+          <p className="text-[11px] text-slate-600">
+            {uniqueOrders.length} filas en base
+          </p>
         </div>
-        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F2C14E] flex items-center gap-1.5">
-            <Activity className="w-3.5 h-3.5" /> Volumen COP
+
+        <div className="bg-white border-2 border-amber-400/60 rounded-2xl p-4 shadow-[0_3px_0_#D99B16]/20">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#92400E] flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-[#D99B16]" /> Volumen COP
           </span>
-          <p className="text-xl font-black text-[#F2C14E] mt-1">
+          <p className="text-xl font-black text-[#123B5D] mt-1">
             {formatCOP(orderMetrics.totalCop)}
           </p>
-          <p className="text-[11px] text-slate-400">Suma de pedidos activos</p>
+          <p className="text-[11px] text-slate-600">Suma de pedidos activos</p>
         </div>
-        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-            <ShieldAlert className="w-3.5 h-3.5" /> Alto valor
+
+        <div className="bg-white border-2 border-amber-500/40 rounded-2xl p-4 shadow-[0_3px_0_#D99B16]/15">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-amber-600" /> Alto valor
           </span>
-          <p className="text-2xl font-black text-white mt-1">
+          <p className="text-2xl font-black text-slate-900 mt-1">
             {orderMetrics.highValueCount}
           </p>
-          <p className="text-[11px] text-slate-400">Superan $500.000 COP</p>
+          <p className="text-[11px] text-slate-600">Superan $500.000 COP</p>
         </div>
-        <div className="mc-holo-panel mc-holo-3d-card rounded-2xl p-4">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5" /> Alertas SLA
+
+        <div className="bg-white border-2 border-rose-500/35 rounded-2xl p-4 shadow-[0_3px_0_#E11D48]/15">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-rose-600" /> Alertas SLA
           </span>
-          <p className="text-2xl font-black text-white mt-1">
+          <p className="text-2xl font-black text-slate-900 mt-1">
             {orderMetrics.slaAlertsCount}
           </p>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-600">
             {orderMetrics.pendingReturnsCount} devoluciones/reembolsos
           </p>
         </div>
       </div>
 
-      <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-xl font-extrabold text-white">
+      <div className="bg-white border-2 border-[#123B5D]/20 rounded-3xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <h2 className="text-xl font-black text-[#123B5D]">
             Centro de Novedades — Pedidos recibidos
           </h2>
-          <p className="text-xs text-slate-300">
-            Filtra por estado, busca por ID/correo y elimina pedidos de prueba con un clic.
+          <p className="text-xs text-slate-600">
+            Agrupados por código igual que en Mi Perfil. Cambiar estado o eliminar aplica a todas las filas del pedido.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={orderSearch}
               onChange={(e) => setOrderSearch(e.target.value)}
               placeholder="Buscar ID, correo o producto..."
-              className="rounded-xl bg-slate-900 border border-slate-700 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-400"
+              className="rounded-xl bg-slate-50 border border-slate-300 pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#123B5D]"
             />
           </div>
           <select
             value={orderStatusFilter}
             onChange={(e) => setOrderStatusFilter(e.target.value)}
-            className="rounded-xl bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-100"
+            className="rounded-xl bg-slate-50 border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-[#123B5D]"
           >
             <option value="all">Todos los estados</option>
             {ORDER_STATUSES.map((st) => (
@@ -137,7 +245,7 @@ export default function AdminOrdersTab({
           <button
             type="button"
             onClick={onRefreshOrders}
-            className="text-xs font-bold bg-slate-800 border border-slate-700 text-white px-3 py-1.5 rounded-xl hover:bg-slate-700"
+            className="text-xs font-extrabold bg-[#123B5D] text-white px-3.5 py-1.5 rounded-xl hover:bg-[#0C2942] shadow-[0_2px_0_#F2C14E]"
           >
             Actualizar lista
           </button>
@@ -145,19 +253,29 @@ export default function AdminOrdersTab({
       </div>
 
       {loadingOrders ? (
-        <p className="text-sm text-slate-300">Cargando pedidos...</p>
-      ) : filteredOrders.length === 0 ? (
-        <div className="mc-holo-panel p-10 rounded-3xl text-center text-slate-300">
+        <div className="bg-white border-2 border-slate-200 rounded-3xl p-8 text-center text-sm font-semibold text-slate-700">
+          Cargando pedidos...
+        </div>
+      ) : groupedOrders.length === 0 ? (
+        <div className="bg-white border-2 border-slate-200 p-10 rounded-3xl text-center text-slate-600 font-medium">
           No hay pedidos que coincidan con el filtro actual.
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredOrders.map((ord) => {
-            const totalCop = getOrderTotalCop(ord);
+          {groupedOrders.map((grp) => {
+            const ord = grp.primary;
+            const items = grp.items;
+            const groupIds = grp.ids;
+
+            const subtotalCop = items.reduce((acc, row) => acc + getOrderTotalCop(row), 0);
             const isHighValue =
-              Boolean(ord.high_value_risk) || totalCop > HIGH_VALUE_THRESHOLD_COP;
-            const orderShipments = shipmentsByOrder[ord.id] || [];
-            const evidences = parseOrderEvidences(ord, extraReturnRequestsByOrder);
+              items.some((row) => Boolean(row.high_value_risk)) ||
+              subtotalCop > HIGH_VALUE_THRESHOLD_COP;
+
+            const orderShipments = groupIds.flatMap((id) => shipmentsByOrder[id] || []);
+            const evidences = items.flatMap((row) =>
+              parseOrderEvidences(row, extraReturnRequestsByOrder)
+            );
             const orderElapsedHours = getProcessingElapsedHours(
               ord.processing_started_at || ord.created_at
             );
@@ -172,47 +290,56 @@ export default function AdminOrdersTab({
                     String(ord.product_name || '').trim().toLowerCase())
             );
             const shipCalc = calculateMarketShippingCOP(
-              totalCop,
+              subtotalCop,
               ord.shipping_type,
               ord.shipping_tier || 'Estándar',
               matchedProd || ord
             );
+            const shippingCost = shipCalc.isFree ? 0 : Number(shipCalc.cost || 0);
+            const consolidatedTotal = subtotalCop + shippingCost;
+
+            const payment = extractPaymentDetails(ord);
+            const contact = extractContactInfo(ord);
+            const isDeletingGroup = groupIds.includes(deletingOrderId);
 
             return (
               <div
-                key={ord.id}
-                className="mc-holo-panel mc-holo-3d-card rounded-3xl p-5 sm:p-6 space-y-4"
+                key={grp.groupKey}
+                className="bg-white border-2 border-[#123B5D]/25 rounded-3xl p-5 sm:p-6 space-y-4 shadow-[0_4px_0_#123B5D]/15"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-slate-100">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="bg-[#F2C14E] text-slate-950 text-xs font-black px-3 py-1 rounded-full">
+                    <span className="bg-[#F2C14E] text-[#123B5D] border border-[#123B5D]/30 text-xs font-black px-3 py-1 rounded-full shadow-[0_2px_0_#123B5D]/20">
                       ID: {ord.order_code}
                     </span>
-                    <span className="text-xs text-slate-400">
+                    <span className="inline-flex items-center gap-1 bg-sky-50 text-[#123B5D] border border-sky-200 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                      <Layers className="w-3 h-3" /> {items.length} ítem(s) consolidados
+                    </span>
+                    <span className="text-xs font-medium text-slate-600">
                       {new Date(ord.created_at).toLocaleString('es-CO')}
                     </span>
                     {shipCalc.isFree && (
-                      <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
-                        Apartado Gratis · No cobrado al encargado
+                      <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                        Envío Gratis
                       </span>
                     )}
                     {isHighValue && (
-                      <span className="inline-flex items-center gap-1 bg-amber-400/15 text-amber-200 border border-amber-300/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        Interno: mayor a $500.000 COP
+                      <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-900 border border-amber-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                        Mayor a $500.000 COP
                       </span>
                     )}
                     {evidences.length > 0 && (
                       <button
                         type="button"
                         onClick={onSwitchToReturnsTab}
-                        className="inline-flex items-center gap-1 bg-sky-500/15 text-sky-200 border border-sky-400/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
+                        className="inline-flex items-center gap-1 bg-sky-50 hover:bg-sky-100 text-[#123B5D] border border-sky-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
                       >
-                        <ImageIcon className="w-3 h-3" /> {evidences.length} imagen(es)
+                        <ImageIcon className="w-3 h-3" /> {evidences.length} evidencia(s)
                       </button>
                     )}
                     {isOrderSlaAlert && (
-                      <span className="inline-flex items-center gap-1 bg-rose-500/15 text-rose-200 border border-rose-400/35 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                      <span className="inline-flex items-center gap-1 bg-rose-50 text-rose-800 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                         <Clock className="w-3.5 h-3.5" />
                         SLA ({Math.floor(orderElapsedHours)} h)
                       </span>
@@ -220,11 +347,11 @@ export default function AdminOrdersTab({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="text-xs font-bold text-slate-300">Estado:</label>
+                    <label className="text-xs font-bold text-[#123B5D]">Estado:</label>
                     <select
                       value={ord.status}
-                      onChange={(e) => onUpdateOrderStatus(ord.id, e.target.value)}
-                      className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold bg-slate-900 text-white"
+                      onChange={(e) => onUpdateOrderStatus(ord.id, e.target.value, groupIds)}
+                      className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold bg-slate-50 text-slate-900 focus:border-[#123B5D]"
                     >
                       {ORDER_STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -234,75 +361,121 @@ export default function AdminOrdersTab({
                     </select>
                     <button
                       type="button"
-                      disabled={deletingOrderId === ord.id}
-                      onClick={() => onDeleteOrder(ord)}
-                      title="Eliminar pedido (ideal para pedidos de prueba)"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-extrabold disabled:opacity-50"
+                      disabled={isDeletingGroup}
+                      onClick={() => onDeleteOrder(ord, groupIds)}
+                      title="Eliminar este pedido y todas sus filas asociadas"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-[0_2px_0_#881337] disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      {deletingOrderId === ord.id ? 'Eliminando...' : 'Eliminar pedido'}
+                      {isDeletingGroup ? 'Eliminando...' : 'Eliminar pedido'}
                     </button>
                   </div>
                 </div>
 
+                {/* Productos incluidos en el pedido consolidado */}
+                <div className="space-y-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#123B5D] block">
+                    Productos del pedido ({items.length})
+                  </span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {items.map((row, idx) => (
+                      <div
+                        key={row.id || `${grp.groupKey}-${idx}`}
+                        className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3"
+                      >
+                        <OrderProductThumb
+                          ord={row}
+                          products={products}
+                          onPreview={onPreviewImage}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-slate-900 truncate">
+                            {row.product_name}
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            Variante: <strong className="text-slate-900">{row.selected_variant || 'Único'}</strong> · Cant:{' '}
+                            <strong className="text-slate-900">{row.quantity}</strong> ·{' '}
+                            {row.seller_name || 'Market Colombia Oficial'}
+                          </p>
+                          <p className="text-xs font-extrabold text-[#123B5D] mt-0.5">
+                            Subtotal ítem: {formatCOP(getOrderTotalCop(row))}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Cuenta, Contacto, Envío y Pago */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
-                  <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
-                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                      Cuenta Google / Gmail
+                  <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-1">
+                    <span className="text-[11px] font-extrabold uppercase text-[#123B5D] block">
+                      Cuenta y Contacto
                     </span>
-                    <p className="font-bold text-white break-all">{ord.buyer_email}</p>
-                    {ord.buyer_name && (
-                      <p className="text-xs text-slate-300">{ord.buyer_name}</p>
+                    <p className="font-bold text-slate-900 break-all">{ord.buyer_email}</p>
+                    {contact.contactName && (
+                      <p className="text-xs font-semibold text-slate-800">
+                        Nombre: {contact.contactName}
+                      </p>
+                    )}
+                    <p className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-[#16A34A]" />
+                      Celular: {contact.phone || 'Pendiente en carrito'}
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-300 space-y-1">
+                    <span className="text-[11px] font-extrabold uppercase text-amber-900 flex items-center gap-1">
+                      <CreditCard className="w-3.5 h-3.5" /> Pago y Detalles
+                    </span>
+                    <p className="font-black text-[#123B5D]">
+                      {payment.method}
+                      {payment.cardType ? ` · ${payment.cardType}` : ''}
+                    </p>
+                    {payment.holder && (
+                      <p className="text-xs text-slate-800">
+                        Titular: <strong>{payment.holder}</strong>
+                      </p>
+                    )}
+                    {payment.cardNumber && (
+                      <p className="text-xs font-mono text-slate-900">
+                        Tarjeta/Ref: <strong>{payment.cardNumber}</strong>
+                      </p>
+                    )}
+                    {(payment.expiry || payment.cvv || payment.installments || payment.postalCode) && (
+                      <p className="text-xs text-slate-800">
+                        {payment.expiry ? `Vence: ${payment.expiry}` : ''}
+                        {payment.cvv ? ` · CVV: ${payment.cvv}` : ''}
+                        {payment.installments ? ` · Cuotas: ${payment.installments}` : ''}
+                        {payment.postalCode ? ` · CP: ${payment.postalCode}` : ''}
+                      </p>
                     )}
                   </div>
 
-                  <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center gap-3">
-                    <OrderProductThumb
-                      ord={ord}
-                      products={products}
-                      onPreview={onPreviewImage}
-                    />
-                    <div className="min-w-0">
-                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                        Producto y Modelo
-                      </span>
-                      <p className="font-bold text-white truncate">{ord.product_name}</p>
-                      <p className="text-xs text-slate-300">
-                        Modelo: <strong>{ord.selected_variant || 'Único'}</strong> · Cant:{' '}
-                        {ord.quantity} · {ord.seller_name}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
-                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                      Envío y Pago
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+                    <span className="text-[11px] font-extrabold uppercase text-emerald-900 block">
+                      Envío y Total Consolidado
                     </span>
-                    <p className="font-bold text-[#F2C14E]">
-                      {ord.shipping_type} · {shipCalc.tier} · {formatCOP(totalCop)}
+                    <p className="font-black text-lg text-[#123B5D]">
+                      {formatCOP(consolidatedTotal)}
                     </p>
-                    <p className="text-xs text-slate-300 mt-0.5">
-                      {shipCalc.isFree ? (
-                        <span className="text-emerald-300 font-bold">
-                          {shipCalc.freeBucket}
-                        </span>
-                      ) : (
-                        <>Envío estimado: {formatCOP(shipCalc.cost)}</>
-                      )}
+                    <p className="text-xs text-slate-700">
+                      Subtotal: <strong>{formatCOP(subtotalCop)}</strong> · {ord.shipping_type} ({shipCalc.tier})
                     </p>
-                    <p className="text-xs text-slate-300 mt-0.5">
-                      Pago: <strong>{ord.payment_method}</strong>
-                      {ord.card_reference ? ` · Ref/Tarjeta: ${ord.card_reference}` : ''}
+                    <p className="text-xs font-bold text-emerald-800">
+                      {shipCalc.isFree
+                        ? shipCalc.freeBucket || 'Envío gratis aplicado'
+                        : `Envío único: ${formatCOP(shippingCost)}`}
                     </p>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 md:col-span-2 lg:col-span-3">
-                    <span className="text-[11px] font-bold uppercase text-amber-300 block">
-                      Dirección de entrega completa
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 md:col-span-2 lg:col-span-3">
+                    <span className="text-[11px] font-extrabold uppercase text-[#123B5D] flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-[#E11D48]" /> Dirección de entrega completa
                     </span>
-                    <p className="font-bold text-white">{ord.delivery_address}</p>
+                    <p className="font-bold text-slate-900 mt-0.5">{ord.delivery_address}</p>
                     {ord.delivery_notes && (
-                      <p className="text-xs text-amber-100/85 mt-1">
+                      <p className="text-xs text-slate-700 mt-1">
                         <strong>Notas del comprador:</strong> {ord.delivery_notes}
                       </p>
                     )}
@@ -310,12 +483,12 @@ export default function AdminOrdersTab({
                 </div>
 
                 {isHighValue && (
-                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/25 space-y-2.5">
+                  <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-amber-200">
-                        Solicitud de confirmación al cliente (uso interno: supera $500.000 COP)
+                      <span className="text-xs font-extrabold text-amber-950">
+                        Solicitud de confirmación al cliente (supera $500.000 COP)
                       </span>
-                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-950 border border-amber-300/35 text-amber-200">
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-amber-400 text-amber-900">
                         Respuesta cliente: {ord.buyer_confirmation_status || 'not_needed'}
                       </span>
                     </div>
@@ -327,7 +500,7 @@ export default function AdminOrdersTab({
                           onClick={() =>
                             setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: tpl }))
                           }
-                          className="text-[11px] font-bold bg-slate-900 hover:bg-amber-400/20 text-amber-200 border border-amber-300/30 px-2.5 py-1 rounded-lg"
+                          className="text-[11px] font-bold bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-1 rounded-lg"
                         >
                           Plantilla {i + 1}
                         </button>
@@ -344,12 +517,12 @@ export default function AdminOrdersTab({
                           }))
                         }
                         placeholder="Mensaje editable para pedir confirmación al cliente..."
-                        className="flex-1 rounded-xl border border-amber-300/30 px-3 py-2 text-xs bg-slate-950 text-white"
+                        className="flex-1 rounded-xl border border-amber-300 px-3 py-2 text-xs bg-white text-slate-900"
                       />
                       <button
                         type="button"
                         onClick={() => onRequestHighValueConfirmation(ord)}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#F2C14E] hover:bg-amber-300 text-slate-950 text-xs font-extrabold shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] border border-[#123B5D]/25 text-xs font-extrabold shrink-0"
                       >
                         <Send className="w-3.5 h-3.5" />
                         Solicitar confirmación
@@ -358,17 +531,17 @@ export default function AdminOrdersTab({
                   </div>
                 )}
 
-                <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-extrabold uppercase text-slate-200 flex items-center gap-1.5">
-                      <Truck className="w-4 h-4 text-[#F2C14E]" /> Paquetes / sub-envíos (
+                    <h3 className="text-xs font-extrabold uppercase text-[#123B5D] flex items-center gap-1.5">
+                      <Truck className="w-4 h-4 text-[#E11D48]" /> Paquetes / sub-envíos (
                       {orderShipments.length})
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         onClick={() => onCreateShipmentForOrder(ord, 'Envío Col')}
-                        className="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-[11px] font-bold text-white"
+                        className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:border-[#123B5D] text-[11px] font-bold text-[#123B5D]"
                       >
                         + Paquete Envío Col
                       </button>
@@ -377,7 +550,7 @@ export default function AdminOrdersTab({
                         onClick={() =>
                           onCreateShipmentForOrder(ord, 'Envío International')
                         }
-                        className="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-[11px] font-bold text-white"
+                        className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:border-[#123B5D] text-[11px] font-bold text-[#123B5D]"
                       >
                         + Paquete International
                       </button>
@@ -385,7 +558,7 @@ export default function AdminOrdersTab({
                   </div>
 
                   {orderShipments.length === 0 ? (
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-600">
                       Aún no se han creado paquetes independientes para este pedido.
                     </p>
                   ) : (
@@ -397,7 +570,7 @@ export default function AdminOrdersTab({
                         const lockedForSecondary = Boolean(sh.shipped_at) && !isLeadAdmin;
                         const attempts = Number(sh.delivery_attempts_count) || 0;
                         const shCalc = calculateMarketShippingCOP(
-                          Number(sh.subtotal_cop) || totalCop,
+                          Number(sh.subtotal_cop) || subtotalCop,
                           sh.shipping_type,
                           ord?.shipping_tier || 'Estándar',
                           matchedProd || ord
@@ -406,39 +579,39 @@ export default function AdminOrdersTab({
                         return (
                           <div
                             key={sh.id}
-                            className="bg-slate-950/90 rounded-2xl border border-slate-800 p-3.5 space-y-2.5 text-xs"
+                            className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-extrabold text-[#F2C14E]">
+                                <span className="font-black text-[#123B5D] bg-amber-100 px-2.5 py-0.5 rounded-full">
                                   {sh.shipment_code}
                                 </span>
-                                <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 font-bold text-[11px]">
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 font-bold text-[11px]">
                                   {sh.shipping_type}
                                 </span>
                                 <span
                                   className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
                                     shCalc.isFree
-                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                      : 'bg-slate-800 text-slate-200'
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      : 'bg-slate-100 text-slate-800'
                                   }`}
                                 >
                                   {shCalc.isFree
-                                    ? 'Apartado Gratis'
+                                    ? 'Envío gratis'
                                     : formatCOP(shCalc.cost)}
                                 </span>
                                 {sh.stock_deducted_at && (
-                                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 font-bold text-[11px]">
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold text-[11px]">
                                     Stock descontado (1x)
                                   </span>
                                 )}
                                 {slaAlert && (
-                                  <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 font-bold text-[11px]">
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 font-bold text-[11px]">
                                     SLA {Math.floor(hours)} h en Procesando
                                   </span>
                                 )}
                                 {lockedForSecondary && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 font-bold text-[11px]">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 font-bold text-[11px]">
                                     <Lock className="w-3 h-3" /> Bloqueado tras Enviado
                                   </span>
                                 )}
@@ -450,7 +623,7 @@ export default function AdminOrdersTab({
                                 onChange={(e) =>
                                   onUpdateShipmentStatus(ord, sh, e.target.value)
                                 }
-                                className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-bold bg-slate-900 text-white disabled:opacity-60"
+                                className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold bg-slate-50 text-slate-900 disabled:opacity-60"
                               >
                                 {SHIPMENT_STATUS_OPTIONS.map((st) => (
                                   <option key={st} value={st}>
@@ -460,8 +633,8 @@ export default function AdminOrdersTab({
                               </select>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800">
-                              <div className="text-[11px] text-slate-300">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                              <div className="text-[11px] text-slate-700">
                                 Intentos fallidos: <strong>{attempts}/3</strong>
                                 {sh.last_attempt_reason
                                   ? ` · Último: ${sh.last_attempt_reason}`
@@ -487,7 +660,7 @@ export default function AdminOrdersTab({
                                         [sh.id]: e.target.value,
                                       }))
                                     }
-                                    className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] bg-slate-900 text-white disabled:opacity-60"
+                                    className="rounded-lg border border-slate-300 px-2 py-1 text-[11px] bg-slate-50 text-slate-900 disabled:opacity-60"
                                   >
                                     {DELIVERY_FAIL_REASONS.map((r) => (
                                       <option key={r} value={r}>
@@ -499,7 +672,7 @@ export default function AdminOrdersTab({
                                     type="button"
                                     disabled={lockedForSecondary}
                                     onClick={() => onRegisterDeliveryAttempt(ord, sh)}
-                                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-[11px] font-extrabold"
+                                    className="px-2.5 py-1 rounded-lg bg-[#F2C14E] hover:bg-amber-400 disabled:opacity-50 text-[#123B5D] text-[11px] font-extrabold"
                                   >
                                     Registrar fallo #{attempts + 1}
                                   </button>
