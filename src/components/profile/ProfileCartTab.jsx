@@ -19,6 +19,12 @@ const EMPTY_CARD_DETAILS = {
   saveToProfile: true,
 };
 
+function formatExpirySlash(rawValue) {
+  const digits = String(rawValue || '').replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
 function resolveMatchedProduct(products, item) {
   const targetId = String(item?.product_id ?? item?.productId ?? '').trim();
   const targetSlug = String(item?.slug ?? '').trim();
@@ -88,6 +94,7 @@ export default function ProfileCartTab({
   const [localCard, setLocalCard] = useState(() => ({
     ...EMPTY_CARD_DETAILS,
     ...(cardDetails || {}),
+    expiry: formatExpirySlash(cardDetails?.expiry || ''),
   }));
   const [selectedKeys, setSelectedKeys] = useState(() =>
     new Set((cartItems || []).map((i) => String(i.key)))
@@ -117,6 +124,9 @@ export default function ProfileCartTab({
         ...EMPTY_CARD_DETAILS,
         ...prev,
         ...cardDetails,
+        expiry: formatExpirySlash(
+          cardDetails.expiry !== undefined ? cardDetails.expiry : prev.expiry
+        ),
       }));
     }
   }, [cardDetails]);
@@ -161,8 +171,13 @@ export default function ProfileCartTab({
   };
 
   const updateCardField = (patch) => {
+    const normalizedPatch =
+      patch && Object.prototype.hasOwnProperty.call(patch, 'expiry')
+        ? { ...patch, expiry: formatExpirySlash(patch.expiry) }
+        : patch;
+
     setLocalCard((prev) => {
-      const next = { ...EMPTY_CARD_DETAILS, ...prev, ...patch };
+      const next = { ...EMPTY_CARD_DETAILS, ...prev, ...normalizedPatch };
       if (typeof setCardDetails === 'function') {
         try {
           setCardDetails(next);
@@ -600,7 +615,11 @@ export default function ProfileCartTab({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
                       <CreditCard className="w-4 h-4" />
-                      Datos de tarjeta ({localCard.cardKind === 'Débito' ? 'Tarjeta de débito' : 'Tarjeta de crédito'})
+                      Datos de tarjeta (
+                      {localCard.cardKind === 'Débito'
+                        ? 'Tarjeta de débito'
+                        : 'Tarjeta de crédito'}
+                      )
                     </div>
                   </div>
 
@@ -650,9 +669,11 @@ export default function ProfileCartTab({
                       required
                       inputMode="numeric"
                       autoComplete="cc-exp"
+                      maxLength={5}
+                      pattern="\d{2}/\d{2}"
                       value={localCard.expiry}
                       onChange={(e) => updateCardField({ expiry: e.target.value })}
-                      placeholder="Fecha de expiración (MM/AA)"
+                      placeholder="MM/AA"
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                     />
                     <input
