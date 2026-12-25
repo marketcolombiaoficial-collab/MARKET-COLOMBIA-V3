@@ -218,24 +218,29 @@ export default function App() {
     async (payload) => {
       if (!user?.email) return false;
       try {
-        const { error } = await supabase.from('notifications').insert([
-          {
-            event_key: payload.event_key,
-            recipient_email: payload.recipient_email || null,
-            audience: payload.audience || 'user',
-            category: payload.category || 'orders',
-            title: payload.title,
-            body: payload.body || '',
-            image_url: payload.image_url || null,
-            sound_url: payload.sound_url || null,
-            target_url: payload.target_url || '/perfil?tab=notifications',
-            metadata: payload.metadata || {},
-            is_read: false,
-          },
-        ]);
+        const { error } = await supabase
+          .from('notifications')
+          .upsert(
+            [
+              {
+                event_key: payload.event_key,
+                recipient_email: payload.recipient_email || null,
+                audience: payload.audience || 'user',
+                category: payload.category || 'orders',
+                title: payload.title,
+                body: payload.body || '',
+                image_url: payload.image_url || null,
+                sound_url: payload.sound_url || null,
+                target_url: payload.target_url || '/perfil?tab=notifications',
+                metadata: payload.metadata || {},
+                is_read: false,
+              },
+            ],
+            { onConflict: 'event_key', ignoreDuplicates: true }
+          );
         if (error) {
           if (error.code !== '23505') {
-            console.warn('MC_NOTIF_INSERT_SKIPPED:', error.code, error.message);
+            console.warn('MC_NOTIF_UPSERT_SKIPPED:', error.code, error.message);
           }
           return false;
         }
