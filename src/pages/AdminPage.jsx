@@ -11,6 +11,9 @@ import {
   BarChart3,
   X,
   Bell,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw as ResetZoomIcon,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { DEFAULT_STORE_SETTINGS } from '../config/storeDefaults';
@@ -63,6 +66,8 @@ import MetricsAndCalculatorTab from '../components/admin/MetricsAndCalculatorTab
 import SellerProfilePanel from '../components/SellerProfilePanel';
 
 const STORAGE_BUCKET = 'products';
+const ZOOM_STORAGE_KEY = 'mc_admin_zoom_v1';
+const ZOOM_LEVELS = [0.9, 1, 1.1];
 
 const emptyProduct = {
   id: null,
@@ -117,6 +122,16 @@ function clearProductReviewsCache(productId) {
   } catch {}
 }
 
+function loadAdminZoom() {
+  if (typeof window === 'undefined') return 1;
+  try {
+    const raw = Number(window.localStorage.getItem(ZOOM_STORAGE_KEY));
+    return ZOOM_LEVELS.includes(raw) ? raw : 1;
+  } catch {
+    return 1;
+  }
+}
+
 export default function AdminPage({ onNotifyEvent }) {
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -134,6 +149,7 @@ export default function AdminPage({ onNotifyEvent }) {
   const [newAdminEmail, setNewAdminEmail] = useState('');
 
   const [activeTab, setActiveTab] = useState('orders');
+  const [adminZoom, setAdminZoom] = useState(loadAdminZoom);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [sellersList, setSellersList] = useState([]);
@@ -196,6 +212,22 @@ export default function AdminPage({ onNotifyEvent }) {
   const pushNotice = (msg, eventPayload = null) => {
     setNotice(msg);
     if (eventPayload && typeof onNotifyEvent === 'function') onNotifyEvent(eventPayload);
+  };
+
+  const applyZoomLevel = (nextZoom) => {
+    const clamped = ZOOM_LEVELS.includes(nextZoom) ? nextZoom : 1;
+    setAdminZoom(clamped);
+    try {
+      window.localStorage.setItem(ZOOM_STORAGE_KEY, String(clamped));
+    } catch {}
+    playSoftSound('tap');
+  };
+
+  const handleStepZoom = (delta) => {
+    const idx = ZOOM_LEVELS.indexOf(adminZoom);
+    const baseIdx = idx === -1 ? 1 : idx;
+    const targetIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, baseIdx + delta));
+    applyZoomLevel(ZOOM_LEVELS[targetIdx]);
   };
 
   const currentUserEmail = normalizeEmail(session?.user?.email);
@@ -804,37 +836,68 @@ export default function AdminPage({ onNotifyEvent }) {
     await loadAllAdminData();
   };
 
-  const handleUpdateOrderStatus = async (orderId, nextStatus) => {
+  const resolveOrderGroupIds = (orderId, groupIds) => {
+    if (Array.isArray(groupIds) && groupIds.length > 0) return groupIds;
     const targetOrder = uniqueOrders.find((o) => o.id === orderId);
+    if (!targetOrder?.order_code) return [orderId].filter(Boolean);
+    const matching = uniqueOrders
+      .filter((o) => o.order_code === targetOrder.order_code)
+      .map((o) => o.id)
+      .filter(Boolean);
+    return matching.length > 0 ? matching : [orderId].filter(Boolean);
+  };
+
+  const handleUpdateOrderStatus = async (orderId, nextStatus, groupIds = null) => {
+    const targetOrder = uniqueOrders.find((o) => o.id === orderId);
+    const idsToUpdate = resolveOrderGroupIds(orderId, groupIds);
     const patch = { status: nextStatus };
     if (nextStatus === 'Procesando' && !targetOrder?.processing_started_at) {
       patch.processing_started_at = new Date().toISOString();
     }
-    await supabase.from('orders').update(patch).eq('id', orderId);
+    if (idsToUpdate.length > 0) {
+      await supabase.from('orders').update(patch).in('id', idsToUpdate);
+    }
     playSoftSound('success');
-    pushNotice(`Pedido ${targetOrder?.order_code || orderId} actualizado a ${nextStatus}.`, {
-      type: 'order_status',
-      category: 'orders',
-      groupKey: `order_${orderId}`,
-      orderId,
-      recipient_email: targetOrder?.buyer_email ? normalizeEmail(targetOrder.buyer_email) : undefined,
-      audience: targetOrder?.buyer_email ? 'user' : 'admin',
-      title: `Pedido ${nextStatus}`,
-      body: `${targetOrder?.order_code || ''} · ${targetOrder?.buyer_email || ''}`,
-      target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`,
-    });
+    pushNotice(
+      `Pedido ${targetOrder?.order_code || orderId} (${idsToUpdate.length} fila(s)) actualizado a ${nextStatus}.`,
+      {
+        type: 'order_status',
+        category: 'orders',
+        groupKey: `order_${targetOrder?.order_code || orderId}`,
+        orderId,
+        recipient_email: targetOrder?.buyer_email ? normalizeEmail(targetOrder.buyer_email) : undefined,
+        audience: targetOrder?.buyer_email ? 'user' : 'admin',
+        title: `Pedido ${nextStatus}`,
+        body: `${targetOrder?.order_code || ''} · ${targetOrder?.buyer_email || ''}`,
+        target_url: `/perfil?tab=orders&order=${encodeURIComponent(String(orderId))}`,
+      }
+    );
     await loadOrdersAndShipments();
   };
 
-  const handleDeleteOrder = async (ord) => {
+  const handleDeleteOrder = async (ord, groupIds = null) => {
     if (!ord?.id) return;
+    const idsToDelete = resolveOrderGroupIds(ord.id, groupIds);
     setDeletingOrderId(ord.id);
     try {
-      await supabase.from('order_shipments').delete().eq('order_id', ord.id);
-      await supabase.from('orders').delete().eq('id', ord.id);
-      setOrders((prev) => prev.filter((item) => item.id !== ord.id));
+      if (idsToDelete.length > 0) {
+        await supabase.from('order_shipments').delete().in('order_id', idsToDelete);
+        await supabase.from('orders').delete().in('id', idsToDelete);
+      }
+      if (ord.order_code) {
+        await supabase.from('orders').delete().eq('order_code', ord.order_code);
+      }
+      setOrders((prev) =>
+        prev.filter(
+          (item) =>
+            !idsToDelete.includes(item.id) &&
+            (!ord.order_code || item.order_code !== ord.order_code)
+        )
+      );
       playSoftSound('tap');
-      pushNotice(`Pedido ${ord.order_code || ord.id} eliminado.`);
+      pushNotice(
+        `Pedido ${ord.order_code || ord.id} eliminado (${idsToDelete.length} fila(s)).`
+      );
     } finally {
       setDeletingOrderId(null);
     }
@@ -1370,19 +1433,58 @@ export default function AdminPage({ onNotifyEvent }) {
     { id: 'settings', label: 'Tienda y Acceso', icon: Settings },
   ];
 
+  const zoomPercent = Math.round(adminZoom * 100);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-7 space-y-5 text-slate-900">
-      <div className="bg-[#123B5D] text-white rounded-2xl px-6 py-5 shadow-sm border border-[#0C2942] flex flex-wrap items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-3 sm:px-4 py-6 space-y-5 text-slate-900 overflow-x-clip">
+      <div className="bg-gradient-to-r from-[#123B5D] via-[#1D4ED8] to-[#123B5D] text-white rounded-3xl px-5 sm:px-6 py-5 shadow-[0_5px_0_#0C2942] border-2 border-[#F2C14E] flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] uppercase tracking-wider text-[#F2C14E] font-bold">
-            Administración
+          <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider bg-[#F2C14E] text-[#123B5D] font-black px-2.5 py-0.5 rounded-full">
+            Administración Retro-Clásica
           </span>
-          <h1 className="text-xl font-extrabold text-white mt-0.5">Market Colombia</h1>
-          <p className="text-xs text-slate-200 mt-0.5">
+          <h1 className="text-xl sm:text-2xl font-black text-white mt-1.5">
+            Market Colombia
+          </h1>
+          <p className="text-xs text-sky-100 mt-0.5">
             {session.user.email} · {isLeadAdmin ? 'Cuenta Líder' : 'Admin'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 bg-[#0C2942]/90 border border-white/25 rounded-xl p-1">
+            <button
+              type="button"
+              onClick={() => handleStepZoom(-1)}
+              disabled={adminZoom <= ZOOM_LEVELS[0]}
+              title="Reducir zoom"
+              className="p-1.5 rounded-lg hover:bg-white/15 disabled:opacity-40"
+            >
+              <ZoomOut className="w-3.5 h-3.5 text-[#F2C14E]" />
+            </button>
+            <span className="px-2 text-xs font-extrabold text-white min-w-[44px] text-center">
+              {zoomPercent}%
+            </span>
+            <button
+              type="button"
+              onClick={() => handleStepZoom(1)}
+              disabled={adminZoom >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+              title="Ampliar zoom"
+              className="p-1.5 rounded-lg hover:bg-white/15 disabled:opacity-40"
+            >
+              <ZoomIn className="w-3.5 h-3.5 text-[#F2C14E]" />
+            </button>
+            {adminZoom !== 1 && (
+              <button
+                type="button"
+                onClick={() => applyZoomLevel(1)}
+                title="Restablecer zoom 100%"
+                className="p-1.5 rounded-lg hover:bg-white/15"
+              >
+                <ResetZoomIcon className="w-3.5 h-3.5 text-sky-200" />
+              </button>
+            )}
+          </div>
+
           {typeof onNotifyEvent === 'function' && (
             <button
               type="button"
@@ -1397,15 +1499,16 @@ export default function AdminPage({ onNotifyEvent }) {
                   target_url: '/admin',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0C2942] hover:bg-slate-900 border border-white/20 text-xs font-bold text-[#F2C14E]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0C2942] hover:bg-slate-900 border border-white/25 text-xs font-bold text-[#F2C14E]"
             >
               <Bell className="w-3.5 h-3.5" /> Probar aviso
             </button>
           )}
+
           <button
             type="button"
             onClick={handleLogout}
-            className="px-3.5 py-2 rounded-xl bg-white text-[#123B5D] hover:bg-slate-100 text-xs font-bold"
+            className="px-3.5 py-2 rounded-xl bg-white text-[#123B5D] hover:bg-amber-50 text-xs font-extrabold shadow-[0_2px_0_#0C2942]"
           >
             Cerrar sesión
           </button>
@@ -1413,7 +1516,7 @@ export default function AdminPage({ onNotifyEvent }) {
       </div>
 
       {notice && (
-        <div className="bg-amber-50 border border-amber-300 text-slate-900 px-4 py-3 rounded-xl text-sm font-medium flex items-center justify-between gap-3">
+        <div className="bg-amber-50 border-2 border-amber-400 text-slate-900 px-4 py-3 rounded-2xl text-sm font-semibold flex items-center justify-between gap-3 shadow-xs">
           <span>{notice}</span>
           <button
             type="button"
@@ -1425,255 +1528,264 @@ export default function AdminPage({ onNotifyEvent }) {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-300 pb-3">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
-                active
-                  ? 'bg-[#F2C14E] text-[#123B5D] border-[#123B5D]/30 shadow-xs'
-                  : 'bg-white text-slate-800 border-slate-300 hover:border-[#123B5D] hover:text-[#123B5D]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
+      <div className="overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 border-b-2 border-[#123B5D]/15 pb-3 min-w-max">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold transition border-2 whitespace-nowrap ${
+                  active
+                    ? 'bg-[#F2C14E] text-[#123B5D] border-[#123B5D] shadow-[0_3px_0_#123B5D]'
+                    : 'bg-white text-slate-800 border-slate-200 hover:border-[#123B5D] hover:text-[#123B5D]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {activeTab === 'orders' && (
-        <AdminOrdersTab
-          products={products}
-          uniqueOrders={uniqueOrders}
-          filteredOrders={filteredOrders}
-          orderMetrics={orderMetrics}
-          orderSearch={orderSearch}
-          setOrderSearch={setOrderSearch}
-          orderStatusFilter={orderStatusFilter}
-          setOrderStatusFilter={setOrderStatusFilter}
-          loadingOrders={loadingOrders}
-          deletingOrderId={deletingOrderId}
-          shipmentsByOrder={shipmentsByOrder}
-          extraReturnRequestsByOrder={extraReturnRequestsByOrder}
-          confirmationDrafts={confirmationDrafts}
-          setConfirmationDrafts={setConfirmationDrafts}
-          attemptReasonDrafts={attemptReasonDrafts}
-          setAttemptReasonDrafts={setAttemptReasonDrafts}
-          isLeadAdmin={isLeadAdmin}
-          onRefreshOrders={loadOrdersAndShipments}
-          onUpdateOrderStatus={handleUpdateOrderStatus}
-          onDeleteOrder={handleDeleteOrder}
-          onRequestHighValueConfirmation={handleRequestHighValueConfirmation}
-          onCreateShipmentForOrder={handleCreateShipmentForOrder}
-          onUpdateShipmentStatus={handleUpdateShipmentStatus}
-          onRegisterDeliveryAttempt={handleRegisterDeliveryAttempt}
-          onSwitchToReturnsTab={() => setActiveTab('returns')}
-          onPreviewImage={setLightboxUrl}
-        />
-      )}
+      <div
+        style={{
+          zoom: adminZoom,
+        }}
+        className="space-y-5"
+      >
+        {activeTab === 'orders' && (
+          <AdminOrdersTab
+            products={products}
+            uniqueOrders={uniqueOrders}
+            filteredOrders={filteredOrders}
+            orderMetrics={orderMetrics}
+            orderSearch={orderSearch}
+            setOrderSearch={setOrderSearch}
+            orderStatusFilter={orderStatusFilter}
+            setOrderStatusFilter={setOrderStatusFilter}
+            loadingOrders={loadingOrders}
+            deletingOrderId={deletingOrderId}
+            shipmentsByOrder={shipmentsByOrder}
+            extraReturnRequestsByOrder={extraReturnRequestsByOrder}
+            confirmationDrafts={confirmationDrafts}
+            setConfirmationDrafts={setConfirmationDrafts}
+            attemptReasonDrafts={attemptReasonDrafts}
+            setAttemptReasonDrafts={setAttemptReasonDrafts}
+            isLeadAdmin={isLeadAdmin}
+            onRefreshOrders={loadOrdersAndShipments}
+            onUpdateOrderStatus={handleUpdateOrderStatus}
+            onDeleteOrder={handleDeleteOrder}
+            onRequestHighValueConfirmation={handleRequestHighValueConfirmation}
+            onCreateShipmentForOrder={handleCreateShipmentForOrder}
+            onUpdateShipmentStatus={handleUpdateShipmentStatus}
+            onRegisterDeliveryAttempt={handleRegisterDeliveryAttempt}
+            onSwitchToReturnsTab={() => setActiveTab('returns')}
+            onPreviewImage={setLightboxUrl}
+          />
+        )}
 
-      {activeTab === 'metrics' && (
-        <MetricsAndCalculatorTab
-          orders={uniqueOrders}
-          products={products}
-          sellers={sellersList}
-          reviewsCountByProduct={reviewsCountByProduct}
-          onPreviewImage={setLightboxUrl}
-        />
-      )}
+        {activeTab === 'metrics' && (
+          <MetricsAndCalculatorTab
+            orders={uniqueOrders}
+            products={products}
+            sellers={sellersList}
+            reviewsCountByProduct={reviewsCountByProduct}
+            onPreviewImage={setLightboxUrl}
+          />
+        )}
 
-      {activeTab === 'returns' && (
-        <AdminReturnsTab
-          products={products}
-          returnOrders={returnOrders}
-          filteredReturnOrders={filteredReturnOrders}
-          returnFilter={returnFilter}
-          setReturnFilter={setReturnFilter}
-          returnDrafts={returnDrafts}
-          setReturnDrafts={setReturnDrafts}
-          extraReturnRequestsByOrder={extraReturnRequestsByOrder}
-          onRefreshOrders={loadOrdersAndShipments}
-          onSaveReturnDecision={handleSaveReturnDecision}
-          onPreviewImage={setLightboxUrl}
-          onNotifyEvent={onNotifyEvent}
-        />
-      )}
+        {activeTab === 'returns' && (
+          <AdminReturnsTab
+            products={products}
+            returnOrders={returnOrders}
+            filteredReturnOrders={filteredReturnOrders}
+            returnFilter={returnFilter}
+            setReturnFilter={setReturnFilter}
+            returnDrafts={returnDrafts}
+            setReturnDrafts={setReturnDrafts}
+            extraReturnRequestsByOrder={extraReturnRequestsByOrder}
+            onRefreshOrders={loadOrdersAndShipments}
+            onSaveReturnDecision={handleSaveReturnDecision}
+            onPreviewImage={setLightboxUrl}
+            onNotifyEvent={onNotifyEvent}
+          />
+        )}
 
-      {activeTab === 'buyers' && (
-        <AdminBuyersTab
-          uniqueEmails={uniqueEmails}
-          buyerProfiles={buyerProfiles}
-          blockedUsersFallback={blockedUsersFallback}
-          selectedBuyerEmail={selectedBuyerEmail}
-          setSelectedBuyerEmail={setSelectedBuyerEmail}
-          activeBuyerFilter={activeBuyerFilter}
-          activeBuyerProfile={activeBuyerProfile}
-          isActiveBuyerBlocked={isActiveBuyerBlocked}
-          activeBlockedReason={activeBlockedReason}
-          activeBlockedAt={activeBlockedAt}
-          blockReasonInput={blockReasonInput}
-          setBlockReasonInput={setBlockReasonInput}
-          savingUserBlock={savingUserBlock}
-          generatingSupportLink={generatingSupportLink}
-          lastSupportLink={lastSupportLink}
-          adminPin={adminPin}
-          buyerFilteredOrders={uniqueOrders.filter(
-            (o) => normalizeEmail(o.buyer_email) === activeBuyerFilter
-          )}
-          buyerFilteredAddresses={addresses.filter(
-            (a) => normalizeEmail(a.user_email) === activeBuyerFilter
-          )}
-          buyerFilteredPayments={paymentPrefs.filter(
-            (pm) => normalizeEmail(pm.user_email) === activeBuyerFilter
-          )}
-          buyerFilteredFavorites={favorites.filter(
-            (f) => normalizeEmail(f.user_email) === activeBuyerFilter
-          )}
-          products={products}
-          onGenerateSupportLink={handleGenerateSupportLink}
-          onToggleUserBlock={handleToggleUserBlock}
-          onPreviewImage={setLightboxUrl}
-        />
-      )}
+        {activeTab === 'buyers' && (
+          <AdminBuyersTab
+            uniqueEmails={uniqueEmails}
+            buyerProfiles={buyerProfiles}
+            blockedUsersFallback={blockedUsersFallback}
+            selectedBuyerEmail={selectedBuyerEmail}
+            setSelectedBuyerEmail={setSelectedBuyerEmail}
+            activeBuyerFilter={activeBuyerFilter}
+            activeBuyerProfile={activeBuyerProfile}
+            isActiveBuyerBlocked={isActiveBuyerBlocked}
+            activeBlockedReason={activeBlockedReason}
+            activeBlockedAt={activeBlockedAt}
+            blockReasonInput={blockReasonInput}
+            setBlockReasonInput={setBlockReasonInput}
+            savingUserBlock={savingUserBlock}
+            generatingSupportLink={generatingSupportLink}
+            lastSupportLink={lastSupportLink}
+            adminPin={adminPin}
+            buyerFilteredOrders={uniqueOrders.filter(
+              (o) => normalizeEmail(o.buyer_email) === activeBuyerFilter
+            )}
+            buyerFilteredAddresses={addresses.filter(
+              (a) => normalizeEmail(a.user_email) === activeBuyerFilter
+            )}
+            buyerFilteredPayments={paymentPrefs.filter(
+              (pm) => normalizeEmail(pm.user_email) === activeBuyerFilter
+            )}
+            buyerFilteredFavorites={favorites.filter(
+              (f) => normalizeEmail(f.user_email) === activeBuyerFilter
+            )}
+            products={products}
+            onGenerateSupportLink={handleGenerateSupportLink}
+            onToggleUserBlock={handleToggleUserBlock}
+            onPreviewImage={setLightboxUrl}
+          />
+        )}
 
-      {activeTab === 'products' && (
-        <AdminProductsTab
-          products={products}
-          categories={categories}
-          sellersList={sellersList}
-          guidesLibrary={guidesLibrary}
-          emptyProduct={emptyProduct}
-          productForm={productForm}
-          setProductForm={setProductForm}
-          isDraggingImages={isDraggingImages}
-          setIsDraggingImages={setIsDraggingImages}
-          uploadingImages={uploadingImages}
-          savingProduct={savingProduct}
-          guideDraftId={guideDraftId}
-          guideDraftTitle={guideDraftTitle}
-          setGuideDraftTitle={setGuideDraftTitle}
-          guideDraftContent={guideDraftContent}
-          setGuideDraftContent={setGuideDraftContent}
-          activeFormImages={activeFormImages}
-          activeVariantLabels={activeVariantLabels}
-          previewDraftProduct={previewDraftProduct}
-          selectedCategoryName={selectedCategoryName}
-          formShippingQuote={formShippingQuote}
-          onSaveProduct={handleSaveProduct}
-          onImageUpload={handleImageUpload}
-          onDropImages={handleDropImages}
-          onMoveProductImage={handleMoveProductImage}
-          onAddCustomSpecRow={handleAddCustomSpecRow}
-          onUpdateCustomSpecRow={handleUpdateCustomSpecRow}
-          onRemoveCustomSpecRow={handleRemoveCustomSpecRow}
-          onSetModelImage={handleSetModelImage}
-          onToggleGuideOnProduct={handleToggleGuideOnProduct}
-          onEditGuideInLibrary={handleEditGuideInLibrary}
-          onDeleteGuideFromLibrary={handleDeleteGuideFromLibrary}
-          onSaveGuideToLibrary={handleSaveGuideToLibrary}
-          onDuplicateAsOtherSeller={handleDuplicateAsOtherSeller}
-          onEditProduct={handleEditProduct}
-          onDeleteProduct={handleDeleteProduct}
-          onPreviewImage={setLightboxUrl}
-        />
-      )}
+        {activeTab === 'products' && (
+          <AdminProductsTab
+            products={products}
+            categories={categories}
+            sellersList={sellersList}
+            guidesLibrary={guidesLibrary}
+            emptyProduct={emptyProduct}
+            productForm={productForm}
+            setProductForm={setProductForm}
+            isDraggingImages={isDraggingImages}
+            setIsDraggingImages={setIsDraggingImages}
+            uploadingImages={uploadingImages}
+            savingProduct={savingProduct}
+            guideDraftId={guideDraftId}
+            guideDraftTitle={guideDraftTitle}
+            setGuideDraftTitle={setGuideDraftTitle}
+            guideDraftContent={guideDraftContent}
+            setGuideDraftContent={setGuideDraftContent}
+            activeFormImages={activeFormImages}
+            activeVariantLabels={activeVariantLabels}
+            previewDraftProduct={previewDraftProduct}
+            selectedCategoryName={selectedCategoryName}
+            formShippingQuote={formShippingQuote}
+            onSaveProduct={handleSaveProduct}
+            onImageUpload={handleImageUpload}
+            onDropImages={handleDropImages}
+            onMoveProductImage={handleMoveProductImage}
+            onAddCustomSpecRow={handleAddCustomSpecRow}
+            onUpdateCustomSpecRow={handleUpdateCustomSpecRow}
+            onRemoveCustomSpecRow={handleRemoveCustomSpecRow}
+            onSetModelImage={handleSetModelImage}
+            onToggleGuideOnProduct={handleToggleGuideOnProduct}
+            onEditGuideInLibrary={handleEditGuideInLibrary}
+            onDeleteGuideFromLibrary={handleDeleteGuideFromLibrary}
+            onSaveGuideToLibrary={handleSaveGuideToLibrary}
+            onDuplicateAsOtherSeller={handleDuplicateAsOtherSeller}
+            onEditProduct={handleEditProduct}
+            onDeleteProduct={handleDeleteProduct}
+            onPreviewImage={setLightboxUrl}
+          />
+        )}
 
-      {activeTab === 'sellers' && (
-        <div className="mc-classic-panel rounded-2xl p-4">
-          <SellerProfilePanel onSaved={loadAllAdminData} />
-        </div>
-      )}
+        {activeTab === 'sellers' && (
+          <div className="bg-white border-2 border-[#123B5D]/20 rounded-2xl p-4 shadow-sm">
+            <SellerProfilePanel onSaved={loadAllAdminData} />
+          </div>
+        )}
 
-      {activeTab === 'reviews' && (
-        <AdminReviewsTab
-          products={products}
-          reviewProductId={reviewProductId}
-          setReviewProductId={setReviewProductId}
-          reviewsCountByProduct={reviewsCountByProduct}
-          productReviewsList={reviewsByProduct[reviewProductId] || []}
-          editingReviewId={editingReviewId}
-          reviewAuthor={reviewAuthor}
-          setReviewAuthor={setReviewAuthor}
-          reviewRating={reviewRating}
-          setReviewRating={setReviewRating}
-          reviewBadge={reviewBadge}
-          setReviewBadge={setReviewBadge}
-          reviewDate={reviewDate}
-          setReviewDate={setReviewDate}
-          reviewComment={reviewComment}
-          setReviewComment={setReviewComment}
-          reviewExtraLink={reviewExtraLink}
-          setReviewExtraLink={setReviewExtraLink}
-          uploadingReviewFiles={uploadingReviewFiles}
-          savingReview={savingReview}
-          onResetReviewForm={resetReviewForm}
-          onSaveReview={handleSaveReview}
-          onAdminReviewUpload={handleAdminReviewUpload}
-          onAddAdminReviewLink={handleAddAdminReviewLink}
-          onStartEditReview={handleStartEditReview}
-          onDeleteReview={handleDeleteReview}
-          onPreviewImage={setLightboxUrl}
-          onNotifyEvent={onNotifyEvent}
-        />
-      )}
+        {activeTab === 'reviews' && (
+          <AdminReviewsTab
+            products={products}
+            reviewProductId={reviewProductId}
+            setReviewProductId={setReviewProductId}
+            reviewsCountByProduct={reviewsCountByProduct}
+            productReviewsList={reviewsByProduct[reviewProductId] || []}
+            editingReviewId={editingReviewId}
+            reviewAuthor={reviewAuthor}
+            setReviewAuthor={setReviewAuthor}
+            reviewRating={reviewRating}
+            setReviewRating={setReviewRating}
+            reviewBadge={reviewBadge}
+            setReviewBadge={setReviewBadge}
+            reviewDate={reviewDate}
+            setReviewDate={setReviewDate}
+            reviewComment={reviewComment}
+            setReviewComment={setReviewComment}
+            reviewExtraLink={reviewExtraLink}
+            setReviewExtraLink={setReviewExtraLink}
+            uploadingReviewFiles={uploadingReviewFiles}
+            savingReview={savingReview}
+            onResetReviewForm={resetReviewForm}
+            onSaveReview={handleSaveReview}
+            onAdminReviewUpload={handleAdminReviewUpload}
+            onAddAdminReviewLink={handleAddAdminReviewLink}
+            onStartEditReview={handleStartEditReview}
+            onDeleteReview={handleDeleteReview}
+            onPreviewImage={setLightboxUrl}
+            onNotifyEvent={onNotifyEvent}
+          />
+        )}
 
-      {activeTab === 'mailbox' && (
-        <AdminMailboxTab
-          mailboxItems={mailboxItems}
-          filteredMailboxItems={filteredMailboxItems}
-          mailboxSearch={mailboxSearch}
-          setMailboxSearch={setMailboxSearch}
-          mailboxReplyDrafts={mailboxReplyDrafts}
-          setMailboxReplyDrafts={setMailboxReplyDrafts}
-          onRefreshMailbox={loadMailbox}
-          onUpdateMailboxStatus={handleUpdateMailboxStatus}
-          onDeleteMailboxItem={handleDeleteMailboxItem}
-          onReplyMailbox={handleReplyMailbox}
-          onNotifyEvent={onNotifyEvent}
-          knownBuyers={uniqueEmails}
-        />
-      )}
+        {activeTab === 'mailbox' && (
+          <AdminMailboxTab
+            mailboxItems={mailboxItems}
+            filteredMailboxItems={filteredMailboxItems}
+            mailboxSearch={mailboxSearch}
+            setMailboxSearch={setMailboxSearch}
+            mailboxReplyDrafts={mailboxReplyDrafts}
+            setMailboxReplyDrafts={setMailboxReplyDrafts}
+            onRefreshMailbox={loadMailbox}
+            onUpdateMailboxStatus={handleUpdateMailboxStatus}
+            onDeleteMailboxItem={handleDeleteMailboxItem}
+            onReplyMailbox={handleReplyMailbox}
+            onNotifyEvent={onNotifyEvent}
+            knownBuyers={uniqueEmails}
+          />
+        )}
 
-      {activeTab === 'categories' && (
-        <AdminCategoriesTab
-          categories={categories}
-          newCategoryName={newCategoryName}
-          setNewCategoryName={setNewCategoryName}
-          onCreateCategory={handleCreateCategory}
-          onDeleteCategory={handleDeleteCategory}
-        />
-      )}
+        {activeTab === 'categories' && (
+          <AdminCategoriesTab
+            categories={categories}
+            newCategoryName={newCategoryName}
+            setNewCategoryName={setNewCategoryName}
+            onCreateCategory={handleCreateCategory}
+            onDeleteCategory={handleDeleteCategory}
+          />
+        )}
 
-      {activeTab === 'settings' && (
-        <AdminSettingsTab
-          isLeadAdmin={isLeadAdmin}
-          leaderEmail={LEAD_ADMIN_EMAIL}
-          currentUserEmail={currentUserEmail}
-          soundEffectsActive={soundEffectsActive}
-          onToggleSoundPreference={handleToggleSoundPreference}
-          customSoundsMap={customSoundsState}
-          twoFactorEnabled={twoFactorEnabled}
-          setTwoFactorEnabled={setTwoFactorEnabled}
-          newPinInput={newPinInput}
-          setNewPinInput={setNewPinInput}
-          onUpdatePinAnd2FA={handleUpdatePinAnd2FA}
-          newAdminEmail={newAdminEmail}
-          setNewAdminEmail={setNewAdminEmail}
-          extraAdmins={extraAdmins}
-          onAddExtraAdmin={handleAddExtraAdmin}
-          onRemoveExtraAdmin={handleRemoveExtraAdmin}
-          settingsForm={settingsForm}
-          setSettingsForm={setSettingsForm}
-          onSaveSettings={handleSaveSettings}
-          onRefreshData={loadAllAdminData}
-        />
-      )}
+        {activeTab === 'settings' && (
+          <AdminSettingsTab
+            isLeadAdmin={isLeadAdmin}
+            leaderEmail={LEAD_ADMIN_EMAIL}
+            currentUserEmail={currentUserEmail}
+            soundEffectsActive={soundEffectsActive}
+            onToggleSoundPreference={handleToggleSoundPreference}
+            customSoundsMap={customSoundsState}
+            twoFactorEnabled={twoFactorEnabled}
+            setTwoFactorEnabled={setTwoFactorEnabled}
+            newPinInput={newPinInput}
+            setNewPinInput={setNewPinInput}
+            onUpdatePinAnd2FA={handleUpdatePinAnd2FA}
+            newAdminEmail={newAdminEmail}
+            setNewAdminEmail={setNewAdminEmail}
+            extraAdmins={extraAdmins}
+            onAddExtraAdmin={handleAddExtraAdmin}
+            onRemoveExtraAdmin={handleRemoveExtraAdmin}
+            settingsForm={settingsForm}
+            setSettingsForm={setSettingsForm}
+            onSaveSettings={handleSaveSettings}
+            onRefreshData={loadAllAdminData}
+          />
+        )}
+      </div>
 
       {lightboxUrl && (
         <div
@@ -1682,12 +1794,12 @@ export default function AdminPage({ onNotifyEvent }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-4xl max-h-[90vh] bg-white rounded-2xl overflow-hidden border border-slate-300 p-2"
+            className="relative max-w-4xl max-h-[90vh] bg-white rounded-2xl overflow-hidden border-2 border-[#123B5D] p-2"
           >
             <button
               type="button"
               onClick={() => setLightboxUrl('')}
-              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-slate-900 text-white"
+              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-[#123B5D] text-white"
             >
               <X className="w-5 h-5" />
             </button>
