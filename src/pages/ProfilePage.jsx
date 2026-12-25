@@ -26,6 +26,7 @@ import {
   startBlockWatcher,
 } from '../utils/userAccessGuard';
 import { calculateCartShippingCOP } from '../utils/CRCShippingCalculator';
+import { buildPaymentSnapshot } from '../utils/paymentSummary';
 import { triggerAppNotification } from '../utils/appNotifications';
 import NotificationPermissionBox from '../components/NotificationPermissionBox';
 import ProfileAuthGate, { BlockedAccountScreen } from '../components/profile/ProfileAuthGate';
@@ -152,9 +153,11 @@ export default function ProfilePage({
   const orderRefs = useRef({});
 
   const [cartAddress, setCartAddress] = useState('');
+  const [cartContactName, setCartContactName] = useState('');
   const [cartPhone, setCartPhone] = useState('');
   const [cartNotes, setCartNotes] = useState('');
-  const [cartPaymentMethod, setCartPaymentMethod] = useState('Pago en casa');
+  const [cartPaymentMethod, setCartPaymentMethod] = useState('Contraentrega');
+  const [cartCardDetails, setCartCardDetails] = useState(null);
   const [cartShippingType, setCartShippingType] = useState('Envío Col');
   const [cartShippingTier, setCartShippingTier] = useState('Estándar');
   const [submittingCartOrder, setSubmittingCartOrder] = useState(false);
@@ -319,6 +322,7 @@ export default function ProfilePage({
           : def.address_line
       );
       if (def.phone) setCartPhone((prev) => prev || def.phone);
+      if (def.full_name) setCartContactName((prev) => prev || def.full_name);
     }
 
     try {
@@ -364,12 +368,13 @@ export default function ProfilePage({
   useEffect(() => {
     if (buyerEmail) {
       setBlockedAccount(null);
-      setAddrFullName(
+      const fallbackName =
         user?.user_metadata?.full_name ||
-          user?.user_metadata?.name ||
-          buyerEmail.split('@')[0] ||
-          ''
-      );
+        user?.user_metadata?.name ||
+        buyerEmail.split('@')[0] ||
+        '';
+      setAddrFullName(fallbackName);
+      setCartContactName((prev) => prev || fallbackName);
       loadBuyerData();
     } else {
       cartAutofilledRef.current = false;
@@ -1057,42 +1062,112 @@ export default function ProfilePage({
     [normalizedCartItems, cartShippingType, cartShippingTier]
   );
 
-  const handleConfirmCartCheckout = async (e) => {
+  const handleConfirmCartCheckout = async (e, checkoutMeta = {}) => {
     e.preventDefault();
-    if (!normalizedCartItems.length) return;
-    if (!cartAddress.trim()) {
+    setErrorMsg('');
+    setStatusMsg('');
+
+    const selectedKeysSet = Array.isArray(checkoutMeta.selectedKeys) && checkoutMeta.selectedKeys.length > 0
+      ? new Set(checkoutMeta.selectedKeys.map(String))
+      : null;
+
+    const itemsToOrder = selectedKeysSet
+      ? normalizedCartItems.filter((i) => selectedKeysSet.has(String(i.key)))
+      : normalizedCartItems;
+
+    if (!itemsToOrder.length) {
+      setErrorMsg('Selecciona al menos un producto para confirmar el pedido.');
+      return;
+    }
+
+    const cleanAddress = String(cartAddress || '').trim();
+    const cleanContactName = String(
+      checkoutMeta.contactName ||
+        cartContactName ||
+        user?.user_metadata?.full_name ||
+        user?.email?.split('@')[0] ||
+        ''
+    ).trim();
+    const cleanContactPhone = String(checkoutMeta.contactPhone || cartPhone || '').trim();
+
+    if (!cleanAddress) {
       setErrorMsg('Completa la dirección de entrega.');
       return;
     }
-    setSubmittingCartOrder(true);
-    const sharedOrderCode = generateOrderCode();
-    const total = cartQuote.total;
+    if (!cleanContactName || !cleanContactPhone) {
+      setErrorMsg('Completa el nombre y el celular de contacto.');
+      return;
+    }
+
+    const effectiveShipType = checkoutMeta.shippingType || cartShippingType;
+    const effectiveShipTier = checkoutMeta.shippingTier || cartShippingTier;
+    const itemsSubtotal = itemsToOrder.reduce(
+      (acc, r) => acc + (Number(r.product_price) || 0) * Math.max(1, Number(r.quantity) || 1),
+      0
+    );
+    const quoteForSelection = calculateCartShippingCOP(
+      itemsToOrder.map((r) => ({ price: r.product_price, quantity: r.quantity })),
+      effectiveShipType,
+      effectiveShipTier
+    );
+    const shippingCost =
+      checkoutMeta.shippingCost !== undefined
+        ? Number(checkoutMeta.shippingCost) || 0
+        : Number(quoteForSelection.cost) || 0;
+    const total = itemsSubtotal + shippingCost;
     const requiresConfirm = total >= HIGH_VALUE_THRESHOLD_COP;
 
-    const payloads = normalizedCartItems.map((row, idx) => ({
-      order_code: sharedOrderCode,
-      product_id: row.product_id,
-      product_name: row.product_name,
-      product_image: row.product_image || null,
-      product_price: row.product_price * row.quantity,
-      selected_variant: row.selected_variant,
-      quantity: row.quantity,
-      seller_name: 'Market Colombia Oficial',
-      shipping_type: cartShippingType,
-      shipping_tier: cartQuote.tier,
-      shipping_cost_cop: idx === 0 ? cartQuote.cost : 0,
-      buyer_name: user.user_metadata?.full_name || user.email.split('@')[0],
-      buyer_email: user.email,
-      delivery_address: cartPhone.trim()
-        ? `${cartAddress.trim()} · Tel: ${cartPhone.trim()}`
-        : cartAddress.trim(),
-      delivery_notes: cartNotes.trim() || null,
-      payment_method: cartPaymentMethod,
-      status: 'Nuevo',
-      requires_buyer_confirmation: requiresConfirm,
-      confirmation_status: requiresConfirm ? 'Pendiente' : null,
-      last_status_seen_by_buyer: false,
-    }));
+    const cardMeta = checkoutMeta.cardDetails || cartCardDetails;
+    const paymentSnapshot =
+      checkoutMeta.paymentDetails && typeof checkoutMeta.paymentDetails === 'object'
+        ? checkoutMeta.paymentDetails
+        : buildPaymentSnapshot({
+            paymentMethod: checkoutMeta.paymentMethod || cartPaymentMethod,
+            cardSubtype: cardMeta?.cardKind === 'Crédito' ? 'credit' : 'debit',
+            cardHolder: cardMeta?.holder || cleanContactName,
+            cardNumber: cardMeta?.number || '',
+            cardExpiry: cardMeta?.expiry || '',
+            cardCvv: cardMeta?.cvv || '',
+            installments: cardMeta?.installments || '1',
+            billingPostalCode: cardMeta?.billingPostalCode || '',
+            saveCardToProfile: Boolean(cardMeta?.saveToProfile),
+            cashNotes: cartNotes,
+          });
+
+    setSubmittingCartOrder(true);
+    const sharedOrderCode = generateOrderCode();
+
+    const payloads = itemsToOrder.map((row, idx) => {
+      const lineSub = (Number(row.product_price) || 0) * Math.max(1, Number(row.quantity) || 1);
+      return {
+        order_code: sharedOrderCode,
+        product_id: row.product_id,
+        product_name: row.product_name,
+        product_image: row.product_image || null,
+        product_price: lineSub,
+        total_cop: total,
+        order_total_cop: total,
+        selected_variant: row.selected_variant,
+        quantity: row.quantity,
+        seller_name: 'Market Colombia Oficial',
+        shipping_type: effectiveShipType,
+        shipping_tier: quoteForSelection.tier,
+        shipping_cost_cop: idx === 0 ? shippingCost : 0,
+        buyer_name: cleanContactName,
+        contact_name: cleanContactName,
+        contact_phone: cleanContactPhone,
+        buyer_email: user.email,
+        delivery_address: `${cleanAddress} · Tel: ${cleanContactPhone}`,
+        delivery_notes: cartNotes.trim() || null,
+        payment_method: paymentSnapshot.method_label,
+        card_reference: paymentSnapshot.card_number || null,
+        payment_details: paymentSnapshot,
+        status: 'Nuevo',
+        requires_buyer_confirmation: requiresConfirm,
+        confirmation_status: requiresConfirm ? 'Pendiente' : null,
+        last_status_seen_by_buyer: false,
+      };
+    });
 
     const { error } = await supabase.from('orders').insert(payloads);
     setSubmittingCartOrder(false);
@@ -1100,7 +1175,29 @@ export default function ProfilePage({
       setErrorMsg('No se pudo confirmar el pedido: ' + error.message);
       return;
     }
-    if (typeof onClearCart === 'function') onClearCart();
+
+    if (paymentSnapshot.kind === 'card' && cardMeta?.saveToProfile && buyerEmail) {
+      try {
+        await supabase.from('buyer_payment_methods').insert([
+          {
+            buyer_email: buyerEmail,
+            method_type: paymentSnapshot.method_label,
+            alias: paymentSnapshot.holder_name || cleanContactName,
+            reference_hint: paymentSnapshot.card_number || null,
+            is_default: true,
+          },
+        ]);
+      } catch {
+        // No bloquear el pedido si guardar preferencia falla
+      }
+    }
+
+    if (selectedKeysSet && typeof onPruneCartItems === 'function') {
+      onPruneCartItems(Array.from(selectedKeysSet));
+    } else if (typeof onClearCart === 'function') {
+      onClearCart();
+    }
+
     setStatusMsg(`¡Pedido ${sharedOrderCode} confirmado!`);
     setActiveSection('orders');
     loadBuyerData();
@@ -1435,6 +1532,11 @@ export default function ProfilePage({
             <ProfileCartTab
               cartItems={normalizedCartItems}
               products={products}
+              savedAddresses={addresses}
+              shippingType={cartShippingType}
+              onChangeShippingType={setCartShippingType}
+              shippingTier={cartShippingTier}
+              onChangeShippingTier={setCartShippingTier}
               cartSubtotal={cartQuote.subtotal}
               shippingCost={cartQuote.cost}
               cartTotal={cartQuote.total}
@@ -1442,10 +1544,16 @@ export default function ProfilePage({
               placingCartOrder={submittingCartOrder}
               checkoutAddress={cartAddress}
               setCheckoutAddress={setCartAddress}
+              checkoutContactName={cartContactName}
+              setCheckoutContactName={setCartContactName}
+              checkoutContactPhone={cartPhone}
+              setCheckoutContactPhone={setCartPhone}
               checkoutPayment={cartPaymentMethod}
               setCheckoutPayment={setCartPaymentMethod}
               checkoutNotes={cartNotes}
               setCheckoutNotes={setCartNotes}
+              cardDetails={cartCardDetails}
+              setCardDetails={setCartCardDetails}
               onClearCart={onClearCart}
               onRemoveUnavailableCartItems={() => {
                 const keys = normalizedCartItems
