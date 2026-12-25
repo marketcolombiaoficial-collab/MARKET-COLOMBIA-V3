@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag, Trash2, MapPin, CreditCard, CheckSquare, Square } from 'lucide-react';
+import { ShoppingBag, Trash2, MapPin, CreditCard, CheckSquare, Square, Phone, User } from 'lucide-react';
 import { formatCOP } from '../../utils/formatCOP';
 import {
   SHIPPING_TIERS,
   ProfileCartSummary,
   calculateMarketShippingCost,
 } from '../../utils/CRCShippingCalculator';
+import { buildPaymentSnapshot } from '../../utils/paymentSummary';
 
 const EMPTY_CARD_DETAILS = {
   cardKind: 'Crédito',
@@ -83,6 +84,10 @@ export default function ProfileCartTab({
   placingCartOrder = false,
   checkoutAddress = '',
   setCheckoutAddress,
+  checkoutContactName = '',
+  setCheckoutContactName,
+  checkoutContactPhone = '',
+  setCheckoutContactPhone,
   checkoutPayment = 'Contraentrega',
   setCheckoutPayment,
   checkoutNotes = '',
@@ -100,9 +105,13 @@ export default function ProfileCartTab({
   const [localShippingType, setLocalShippingType] = useState(shippingType || 'Envío Col');
   const [localShippingTier, setLocalShippingTier] = useState(shippingTier || 'Estándar');
   const [localAddress, setLocalAddress] = useState(checkoutAddress || '');
+  const [localContactName, setLocalContactName] = useState(checkoutContactName || '');
+  const [localContactPhone, setLocalContactPhone] = useState(checkoutContactPhone || '');
   const [localPayment, setLocalPayment] = useState(
     checkoutPayment === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega'
   );
+  const [cashAmount, setCashAmount] = useState('');
+  const [cashChangeFor, setCashChangeFor] = useState('');
   const [localCard, setLocalCard] = useState(() => ({
     ...EMPTY_CARD_DETAILS,
     ...(cardDetails || {}),
@@ -123,6 +132,14 @@ export default function ProfileCartTab({
   useEffect(() => {
     if (typeof checkoutAddress === 'string') setLocalAddress(checkoutAddress);
   }, [checkoutAddress]);
+
+  useEffect(() => {
+    if (typeof checkoutContactName === 'string') setLocalContactName(checkoutContactName);
+  }, [checkoutContactName]);
+
+  useEffect(() => {
+    if (typeof checkoutContactPhone === 'string') setLocalContactPhone(checkoutContactPhone);
+  }, [checkoutContactPhone]);
 
   useEffect(() => {
     if (checkoutPayment) {
@@ -168,6 +185,16 @@ export default function ProfileCartTab({
   const updateAddressField = (val) => {
     setLocalAddress(val);
     if (typeof setCheckoutAddress === 'function') setCheckoutAddress(val);
+  };
+
+  const updateContactNameField = (val) => {
+    setLocalContactName(val);
+    if (typeof setCheckoutContactName === 'function') setCheckoutContactName(val);
+  };
+
+  const updateContactPhoneField = (val) => {
+    setLocalContactPhone(val);
+    if (typeof setCheckoutContactPhone === 'function') setCheckoutContactPhone(val);
   };
 
   const updatePaymentField = (val) => {
@@ -269,6 +296,12 @@ export default function ProfileCartTab({
       ? `${found.address_line} (${found.city_department})`
       : found.address_line;
     updateAddressField(formatted);
+    if (found.phone && !localContactPhone.trim()) {
+      updateContactPhoneField(String(found.phone));
+    }
+    if (found.contact_name && !localContactName.trim()) {
+      updateContactNameField(String(found.contact_name));
+    }
   };
 
   const handleFormSubmit = (e) => {
@@ -276,15 +309,45 @@ export default function ProfileCartTab({
       e.preventDefault();
       return;
     }
+    const cleanContactName = String(localContactName || '').trim();
+    const cleanContactPhone = String(localContactPhone || '').trim();
+    if (!cleanContactName || !cleanContactPhone) {
+      e.preventDefault();
+      return;
+    }
+
+    const paymentSnapshot = buildPaymentSnapshot({
+      paymentMethod:
+        localPayment === 'Tarjeta'
+          ? localCard.cardKind === 'Crédito'
+            ? 'Tarjeta de crédito'
+            : 'Tarjeta de débito'
+          : 'Pago en casa',
+      cardSubtype: localCard.cardKind === 'Crédito' ? 'credit' : 'debit',
+      cardHolder: localCard.holder || cleanContactName,
+      cardNumber: localCard.number,
+      cardExpiry: localCard.expiry,
+      cardCvv: localCard.cvv,
+      installments: localCard.installments,
+      billingPostalCode: localCard.billingPostalCode,
+      saveCardToProfile: Boolean(localCard.saveToProfile ?? true),
+      cashAmount,
+      cashChangeFor,
+      cashNotes: checkoutNotes,
+    });
+
     if (typeof onCheckoutCart === 'function') {
       onCheckoutCart(e, {
         selectedKeys: Array.from(selectedKeys),
+        contactName: cleanContactName,
+        contactPhone: cleanContactPhone,
         shippingType: localShippingType,
         shippingTier: localShippingTier,
         shippingCost: shippingCostFixed,
         subtotal: selectedSubtotal,
         total: effectiveTotal,
-        paymentMethod: localPayment,
+        paymentMethod: paymentSnapshot.method_label,
+        paymentDetails: paymentSnapshot,
         cardDetails: localPayment === 'Tarjeta' ? localCard : null,
       });
     }
@@ -484,6 +547,42 @@ export default function ProfileCartTab({
               </span>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Nombre de contacto *
+                </label>
+                <div className="relative">
+                  <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={localContactName}
+                    onChange={(e) => updateContactNameField(e.target.value)}
+                    placeholder="Nombre quien recibe"
+                    className="w-full rounded-xl border border-slate-300 pl-8 pr-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Celular de contacto *
+                </label>
+                <div className="relative">
+                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    required
+                    inputMode="tel"
+                    value={localContactPhone}
+                    onChange={(e) => updateContactPhoneField(e.target.value)}
+                    placeholder="Ej: 3001234567"
+                    className="w-full rounded-xl border border-slate-300 pl-8 pr-3 py-2 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Cobertura de envío
@@ -601,14 +700,33 @@ export default function ProfileCartTab({
                 onChange={(e) => updatePaymentField(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
               >
-                <option value="Contraentrega">Contraentrega</option>
+                <option value="Contraentrega">Contraentrega (Pago en casa)</option>
                 <option value="Tarjeta">Tarjeta</option>
               </select>
               {localPayment === 'Contraentrega' ? (
-                <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-semibold">
-                  Contraentrega: debes colocar tu dirección detallada (o elegir una por defecto)
-                  para que el mensajero ubique el punto de cobro.
-                </p>
+                <div className="mt-2 p-3.5 rounded-2xl border border-amber-200 bg-amber-50 space-y-2">
+                  <p className="text-[11px] text-amber-950 font-semibold">
+                    Pago en casa: indica tu dirección detallada y, si lo deseas, con qué billete pagarás.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={cashAmount}
+                      onChange={(e) => setCashAmount(e.target.value)}
+                      placeholder="Monto en efectivo (opcional)"
+                      className="w-full rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={cashChangeFor}
+                      onChange={(e) => setCashChangeFor(e.target.value)}
+                      placeholder="Cambio para (ej: 100000)"
+                      className="w-full rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
               ) : (
                 <div className="mt-2 p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
@@ -674,7 +792,7 @@ export default function ProfileCartTab({
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                     />
                     <input
-                      type="password"
+                      type="text"
                       required
                       inputMode="numeric"
                       autoComplete="cc-csc"
