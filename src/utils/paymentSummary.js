@@ -12,11 +12,13 @@ export function detectCardBrand(rawNumber = '') {
 
 export function buildPaymentSnapshot({
   paymentMethod = 'Tarjeta',
-  cardSubtype = 'debit', // 'debit' | 'credit'
+  cardSubtype = 'debit', // 'debit' | 'credit' | 'cash'
   cardHolder = '',
   cardNumber = '',
   cardExpiry = '',
   cardCvv = '',
+  installments = '1',
+  billingPostalCode = '',
   saveCardToProfile = false,
   cashAmount = '',
   cashChangeFor = '',
@@ -26,8 +28,11 @@ export function buildPaymentSnapshot({
   const isCard = /tarj|debito|débito|credito|crédito/i.test(normalizedMethod);
 
   if (!isCard) {
+    const label = normalizedMethod || 'Pago en casa';
     return {
-      method_label: normalizedMethod || 'Pago en casa',
+      method: label,
+      method_label: label,
+      card_type: 'Efectivo / Contraentrega',
       kind: 'cash_on_delivery',
       subtype: 'cash',
       holder_name: String(cardHolder || '').trim() || null,
@@ -35,18 +40,23 @@ export function buildPaymentSnapshot({
       card_number: null,
       expiry: null,
       cvv: null,
+      installments: null,
+      billing_postal_code: null,
       saved_to_profile: false,
-      cash_amount: cashAmount || null,
-      cash_change_for: cashChangeFor || null,
+      cash_amount: String(cashAmount || '').trim() || null,
+      cash_change_for: String(cashChangeFor || '').trim() || null,
       notes: String(cashNotes || '').trim() || null,
     };
   }
 
   const subtype = cardSubtype === 'credit' ? 'credit' : 'debit';
+  const cardTypeLabel = subtype === 'credit' ? 'Crédito' : 'Débito';
   const cleanNumber = String(cardNumber || '').trim() || null;
 
   return {
+    method: normalizedMethod,
     method_label: subtype === 'credit' ? 'Tarjeta de crédito' : 'Tarjeta de débito',
+    card_type: cardTypeLabel,
     kind: 'card',
     subtype,
     holder_name: String(cardHolder || '').trim() || null,
@@ -54,6 +64,8 @@ export function buildPaymentSnapshot({
     card_number: cleanNumber,
     expiry: String(cardExpiry || '').trim() || null,
     cvv: String(cardCvv || '').trim() || null,
+    installments: subtype === 'credit' ? String(installments || '1').trim() : null,
+    billing_postal_code: String(billingPostalCode || '').trim() || null,
     saved_to_profile: Boolean(saveCardToProfile),
     cash_amount: null,
     cash_change_for: null,
@@ -63,43 +75,55 @@ export function buildPaymentSnapshot({
 
 export function resolveOrderPaymentDisplay(order = {}) {
   const details =
-    order?.payment_details ||
-    order?.metadata?.payment_details ||
-    order?.order_meta?.payment_details ||
-    null;
+    order?.payment_details && typeof order.payment_details === 'object'
+      ? order.payment_details
+      : order?.metadata?.payment_details && typeof order.metadata.payment_details === 'object'
+      ? order.metadata.payment_details
+      : order?.card_details && typeof order.card_details === 'object'
+      ? order.card_details
+      : {};
 
-  if (details && typeof details === 'object') {
-    return {
-      label: details.method_label || order?.payment_method || 'Método no especificado',
-      kind: details.kind || 'other',
-      subtype: details.subtype || null,
-      holderName: details.holder_name ?? order?.card_holder ?? null,
-      brand: details.brand ?? null,
-      cardNumber: details.card_number ?? order?.card_number ?? null,
-      expiry: details.expiry ?? order?.card_expiry ?? null,
-      cvv: details.cvv ?? order?.card_cvv ?? null,
-      cashAmount: details.cash_amount ?? null,
-      cashChangeFor: details.cash_change_for ?? null,
-      notes: details.notes ?? order?.payment_notes ?? null,
-    };
-  }
+  const method = String(
+    order?.payment_method || details.method_label || details.method || 'No especificado'
+  ).trim();
 
-  const rawMethod = String(order?.payment_method || 'Método no especificado');
-  const isCredit = /cr[eé]dito/i.test(rawMethod);
-  const isDebit = /d[eé]bito/i.test(rawMethod);
-  const isCash = /casa|contraentrega|efectivo/i.test(rawMethod);
+  const cardType =
+    details.card_type ||
+    order?.card_type ||
+    (details.subtype === 'credit'
+      ? 'Crédito'
+      : details.subtype === 'debit'
+      ? 'Débito'
+      : /cr[eé]dito/i.test(method)
+      ? 'Crédito'
+      : /d[eé]bito/i.test(method)
+      ? 'Débito'
+      : '');
+
+  const isCash =
+    details.kind === 'cash_on_delivery' ||
+    details.subtype === 'cash' ||
+    /casa|contraentrega|efectivo/i.test(method);
 
   return {
-    label: rawMethod,
-    kind: isCash ? 'cash_on_delivery' : isCredit || isDebit ? 'card' : 'other',
-    subtype: isCredit ? 'credit' : isDebit ? 'debit' : null,
-    holderName: order?.card_holder ?? null,
-    brand: order?.card_brand ?? null,
-    cardNumber: order?.card_number ?? null,
-    expiry: order?.card_expiry ?? null,
-    cvv: order?.card_cvv ?? null,
-    cashAmount: order?.cash_amount ?? null,
-    cashChangeFor: order?.cash_change_for ?? null,
-    notes: order?.payment_notes ?? null,
+    method,
+    methodLabel: details.method_label || method,
+    cardType,
+    kind: isCash ? 'cash_on_delivery' : 'card',
+    holder: details.holder_name ?? details.holder ?? order?.card_holder ?? '',
+    brand: details.brand ?? order?.card_brand ?? '',
+    cardNumber:
+      details.card_number ??
+      details.number ??
+      order?.card_number ??
+      order?.card_reference ??
+      '',
+    expiry: details.expiry ?? order?.card_expiry ?? '',
+    cvv: details.cvv ?? order?.card_cvv ?? '',
+    installments: details.installments ?? order?.card_installments ?? '',
+    billingPostalCode: details.billing_postal_code ?? order?.card_postal_code ?? '',
+    cashAmount: details.cash_amount ?? order?.cash_amount ?? '',
+    cashChangeFor: details.cash_change_for ?? order?.cash_change_for ?? '',
+    notes: details.notes ?? order?.payment_notes ?? '',
   };
 }
