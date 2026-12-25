@@ -8,7 +8,9 @@ export const SHIPPING_TIERS = [
   {
     id: 'Estándar',
     label: 'Envío estándar',
-    eta: '2 - 6 días hábiles',
+    eta: '8 - 14 días hábiles',
+    colEta: '8 - 14 días hábiles',
+    intEta: '20 - 45 días hábiles',
     colBase: 15000,
     intBase: 38000,
     colFreeMin: 60000,
@@ -17,7 +19,9 @@ export const SHIPPING_TIERS = [
   {
     id: 'Ágil',
     label: 'Envío ágil',
-    eta: '2 - 4 días hábiles',
+    eta: '5 - 10 días hábiles',
+    colEta: '5 - 10 días hábiles',
+    intEta: '20 - 30 días hábiles',
     colBase: 24000,
     intBase: 55000,
     colFreeMin: 80000,
@@ -26,13 +30,30 @@ export const SHIPPING_TIERS = [
   {
     id: 'Prioritario',
     label: 'Envío prioritario',
-    eta: '1 - 3 días hábiles',
+    eta: '3 - 6 días hábiles',
+    colEta: '3 - 6 días hábiles',
+    intEta: '10 - 20 días hábiles',
     colBase: 36000,
     intBase: 78000,
     colFreeMin: 100000,
     intFreeMin: 180000,
   },
 ];
+
+export function getShippingTierEta(tierOrId, shippingType = 'Envío Col') {
+  const isInternational = String(shippingType || '')
+    .toLowerCase()
+    .includes('intern');
+  const tier =
+    typeof tierOrId === 'object' && tierOrId !== null
+      ? tierOrId
+      : SHIPPING_TIERS.find((t) => t.id === tierOrId) || SHIPPING_TIERS[0];
+
+  if (isInternational) {
+    return tier.intEta || '20 - 45 días hábiles';
+  }
+  return tier.colEta || tier.eta || '8 - 14 días hábiles';
+}
 
 export function calculateMarketShippingCost(
   subtotal = 0,
@@ -45,12 +66,13 @@ export function calculateMarketShippingCost(
     .includes('intern');
   const tier =
     SHIPPING_TIERS.find((t) => t.id === shippingTier) || SHIPPING_TIERS[0];
+  const eta = getShippingTierEta(tier, shippingType);
 
   if (cleanSub <= 0) {
     return {
       scope: isInternational ? 'Internacional' : 'Colombia',
       tier: tier.id,
-      eta: tier.eta,
+      eta,
       baseCost: 0,
       cost: 0,
       isFree: false,
@@ -66,7 +88,7 @@ export function calculateMarketShippingCost(
   return {
     scope: isInternational ? 'Internacional' : 'Colombia',
     tier: tier.id,
-    eta: tier.eta,
+    eta,
     baseCost,
     cost: isFree ? 0 : baseCost,
     isFree,
