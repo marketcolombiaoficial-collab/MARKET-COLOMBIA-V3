@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag, Trash2, MapPin, CreditCard } from 'lucide-react';
+import { ShoppingBag, Trash2, MapPin, CreditCard, CheckSquare, Square } from 'lucide-react';
 import { formatCOP } from '../../utils/formatCOP';
 import {
   SHIPPING_TIERS,
@@ -29,6 +29,21 @@ function isItemUnavailable(prod) {
   return false;
 }
 
+function resolveUnitPrice(item, prod) {
+  const qty = Math.max(1, Number(item?.quantity) || 1);
+  const rawPrice = Number(item?.product_price ?? item?.unitPrice ?? prod?.price ?? 0) || 0;
+  // Si el ítem trae unitPrice explícito úsalo; si product_price parece ya multiplicado por qty
+  // y coincide con prod.price * qty, normaliza a unitario para evitar doble o nula multiplicación.
+  const prodUnit = Number(prod?.price) || 0;
+  if (item?.unitPrice !== undefined && Number(item.unitPrice) > 0) {
+    return Number(item.unitPrice);
+  }
+  if (qty > 1 && prodUnit > 0 && Math.abs(rawPrice - prodUnit * qty) < 1) {
+    return prodUnit;
+  }
+  return rawPrice;
+}
+
 export default function ProfileCartTab({
   cartItems = [],
   products = [],
@@ -52,28 +67,124 @@ export default function ProfileCartTab({
   onUpdateCartQty,
   onRemoveCartItem,
   onCheckoutCart,
+  onSelectionChange,
 }) {
   const [selectedAddrId, setSelectedAddrId] = useState('');
-
-  const hasUnavailableItems = cartItems.some((item) =>
-    isItemUnavailable(resolveMatchedProduct(products, item))
+  const [localShippingType, setLocalShippingType] = useState(shippingType || 'Envío Col');
+  const [localShippingTier, setLocalShippingTier] = useState(shippingTier || 'Estándar');
+  const [selectedKeys, setSelectedKeys] = useState(() =>
+    new Set((cartItems || []).map((i) => String(i.key)))
   );
 
-  const effectiveSubtotal = cartItems.reduce((acc, item) => {
-    const prod = resolveMatchedProduct(products, item);
-    if (isItemUnavailable(prod)) return acc;
-    const unit = Number(item.product_price ?? prod?.price ?? 0) || 0;
-    const qty = Math.max(1, Number(item.quantity) || 1);
-    return acc + unit * qty;
-  }, 0);
+  useEffect(() => {
+    if (shippingType) setLocalShippingType(shippingType);
+  }, [shippingType]);
+
+  useEffect(() => {
+    if (shippingTier) setLocalShippingTier(shippingTier);
+  }, [shippingTier]);
+
+  useEffect(() => {
+    setSelectedKeys((prev) => {
+      const validSet = new Set((cartItems || []).map((i) => String(i.key)));
+      if (prev.size === 0 && validSet.size > 0) {
+        return validSet;
+      }
+      const next = new Set();
+      for (const k of prev) {
+        if (validSet.has(k)) next.add(k);
+      }
+      for (const i of cartItems || []) {
+        const keyStr = String(i.key);
+        if (!prev.has(keyStr) && i._newlyAdded) next.add(keyStr);
+      }
+      return next.size > 0 ? next : validSet;
+    });
+  }, [cartItems]);
+
+  useEffect(() => {
+    if (typeof onSelectionChange === 'function') {
+      onSelectionChange(Array.from(selectedKeys));
+    }
+  }, [selectedKeys, onSelectionChange]);
+
+  const activeShippingType = localShippingType;
+  const activeShippingTier = localShippingTier;
+
+  const handleSelectShippingType = (scopeOption) => {
+    setLocalShippingType(scopeOption);
+    if (typeof onChangeShippingType === 'function') {
+      onChangeShippingType(scopeOption);
+    }
+  };
+
+  const handleSelectShippingTier = (tierId) => {
+    setLocalShippingTier(tierId);
+    if (typeof onChangeShippingTier === 'function') {
+      onChangeShippingTier(tierId);
+    }
+  };
+
+  const toggleItemSelection = (key) => {
+    const k = String(key);
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  };
+
+  const allSelected =
+    cartItems.length > 0 &&
+    cartItems.every((item) => selectedKeys.has(String(item.key)));
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedKeys(new Set());
+    } else {
+      setSelectedKeys(new Set(cartItems.map((i) => String(i.key))));
+    }
+  };
+
+  const hasUnavailableSelected = useMemo(
+    () =>
+      cartItems.some((item) => {
+        if (!selectedKeys.has(String(item.key))) return false;
+        return isItemUnavailable(resolveMatchedProduct(products, item));
+      }),
+    [cartItems, selectedKeys, products]
+  );
+
+  const selectedSubtotal = useMemo(
+    () =>
+      cartItems.reduce((acc, item) => {
+        if (!selectedKeys.has(String(item.key))) return acc;
+        const prod = resolveMatchedProduct(products, item);
+        if (isItemUnavailable(prod)) return acc;
+        const unit = resolveUnitPrice(item, prod);
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        return acc + unit * qty;
+      }, 0),
+    [cartItems, selectedKeys, products]
+  );
+
+  const selectedUnitsCount = useMemo(
+    () =>
+      cartItems.reduce((acc, item) => {
+        if (!selectedKeys.has(String(item.key))) return acc;
+        return acc + Math.max(1, Number(item.quantity) || 1);
+      }, 0),
+    [cartItems, selectedKeys]
+  );
 
   const normalizedPayment = checkoutPayment === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega';
   const shipQuote = calculateMarketShippingCost(
-    effectiveSubtotal,
-    shippingType,
-    shippingTier
+    selectedSubtotal,
+    activeShippingType,
+    activeShippingTier
   );
-  const effectiveTotal = effectiveSubtotal + shipQuote.cost;
+  const effectiveTotal = selectedSubtotal + shipQuote.cost;
 
   const handleSelectSavedAddress = (addrId) => {
     setSelectedAddrId(addrId);
@@ -85,23 +196,57 @@ export default function ProfileCartTab({
     setCheckoutAddress(formatted);
   };
 
+  const handleFormSubmit = (e) => {
+    if (selectedKeys.size === 0) {
+      e.preventDefault();
+      return;
+    }
+    if (typeof onCheckoutCart === 'function') {
+      onCheckoutCart(e, {
+        selectedKeys: Array.from(selectedKeys),
+        shippingType: activeShippingType,
+        shippingTier: activeShippingTier,
+        shippingCost: shipQuote.cost,
+        subtotal: selectedSubtotal,
+        total: effectiveTotal,
+      });
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-extrabold text-slate-900">
-          Mi carrito ({cartItems.length})
-        </h2>
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-extrabold text-slate-900">
+            Mi carrito ({cartItems.length})
+          </h2>
+          {cartItems.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleSelectAll}
+              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D] bg-white border border-slate-300 px-3 py-1.5 rounded-xl hover:bg-slate-50"
+            >
+              {allSelected ? (
+                <CheckSquare className="w-4 h-4 text-[#123B5D]" />
+              ) : (
+                <Square className="w-4 h-4 text-slate-400" />
+              )}
+              {allSelected ? 'Desmarcar todos' : 'Seleccionar todos'}
+            </button>
+          )}
+        </div>
         {cartItems.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {hasUnavailableItems && typeof onRemoveUnavailableCartItems === 'function' && (
-              <button
-                type="button"
-                onClick={onRemoveUnavailableCartItems}
-                className="text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 rounded-xl"
-              >
-                Quitar agotados
-              </button>
-            )}
+            {cartItems.some((item) => isItemUnavailable(resolveMatchedProduct(products, item))) &&
+              typeof onRemoveUnavailableCartItems === 'function' && (
+                <button
+                  type="button"
+                  onClick={onRemoveUnavailableCartItems}
+                  className="text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 rounded-xl"
+                >
+                  Quitar agotados
+                </button>
+              )}
             <button
               type="button"
               onClick={onClearCart}
@@ -134,12 +279,14 @@ export default function ProfileCartTab({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 space-y-3">
             {cartItems.map((item) => {
+              const keyStr = String(item.key);
+              const isChecked = selectedKeys.has(keyStr);
               const prod = resolveMatchedProduct(products, item);
               const hasStockNumber =
                 prod && prod.stock !== undefined && prod.stock !== null && prod.stock !== '';
               const stock = hasStockNumber ? Number(prod.stock) : 99;
               const unavailable = isItemUnavailable(prod);
-              const unitPrice = Number(item.product_price ?? prod?.price ?? 0) || 0;
+              const unitPrice = resolveUnitPrice(item, prod);
               const qty = Math.max(1, Number(item.quantity) || 1);
               const thumb =
                 item.product_image ||
@@ -154,10 +301,27 @@ export default function ProfileCartTab({
               return (
                 <div
                   key={item.key}
-                  className={`bg-white rounded-2xl border p-4 flex items-center gap-4 shadow-sm ${
-                    unavailable ? 'border-red-300 bg-red-50/40' : 'border-slate-200'
+                  className={`bg-white rounded-2xl border p-4 flex items-center gap-3.5 shadow-sm transition ${
+                    unavailable
+                      ? 'border-red-300 bg-red-50/40'
+                      : isChecked
+                      ? 'border-[#123B5D]/50 ring-1 ring-[#123B5D]/15'
+                      : 'border-slate-200 opacity-75'
                   }`}
                 >
+                  <button
+                    type="button"
+                    onClick={() => toggleItemSelection(keyStr)}
+                    aria-label={isChecked ? 'Deseleccionar producto' : 'Seleccionar producto'}
+                    className="p-1 rounded-lg text-[#123B5D] hover:bg-slate-100 shrink-0"
+                  >
+                    {isChecked ? (
+                      <CheckSquare className="w-5 h-5 text-[#123B5D]" />
+                    ) : (
+                      <Square className="w-5 h-5 text-slate-400" />
+                    )}
+                  </button>
+
                   {productHref ? (
                     <Link to={productHref} className="shrink-0">
                       <img
@@ -187,7 +351,7 @@ export default function ProfileCartTab({
                       </p>
                     )}
                     <p className="text-xs text-slate-500">
-                      Variante: {item.selected_variant || 'Único'}
+                      Variante: {item.selected_variant || 'Único'} · Unit: {formatCOP(unitPrice)}
                     </p>
                     {unavailable && (
                       <p className="text-[11px] font-extrabold text-red-700 mt-0.5">
@@ -230,12 +394,17 @@ export default function ProfileCartTab({
           </div>
 
           <form
-            onSubmit={onCheckoutCart}
+            onSubmit={handleFormSubmit}
             className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4 h-fit"
           >
-            <h3 className="text-base font-extrabold text-[#123B5D]">
-              Confirmar pedido del carrito
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-[#123B5D]">
+                Confirmar pedido del carrito
+              </h3>
+              <span className="text-[11px] font-extrabold bg-slate-100 text-[#123B5D] px-2.5 py-1 rounded-full">
+                {selectedUnitsCount} und. marcadas
+              </span>
+            </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -243,18 +412,15 @@ export default function ProfileCartTab({
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {['Envío Col', 'Envío Internacional'].map((scopeOption) => {
-                  const active = shippingType === scopeOption;
+                  const active = activeShippingType === scopeOption;
                   return (
                     <button
                       key={scopeOption}
                       type="button"
-                      onClick={() =>
-                        typeof onChangeShippingType === 'function' &&
-                        onChangeShippingType(scopeOption)
-                      }
+                      onClick={() => handleSelectShippingType(scopeOption)}
                       className={`py-2 px-3 rounded-xl border text-xs font-extrabold transition ${
                         active
-                          ? 'bg-[#123B5D] text-[#F2C14E] border-[#123B5D]'
+                          ? 'bg-[#123B5D] text-[#F2C14E] border-[#123B5D] shadow-xs'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
@@ -271,23 +437,20 @@ export default function ProfileCartTab({
               </label>
               <div className="grid grid-cols-1 gap-2">
                 {SHIPPING_TIERS.map((tier) => {
-                  const isInt = shippingType === 'Envío Internacional';
+                  const isInt = activeShippingType === 'Envío Internacional';
                   const threshold = isInt ? tier.intFreeMin : tier.colFreeMin;
                   const baseVal = isInt ? tier.intBase : tier.colBase;
-                  const freeNow = effectiveSubtotal > threshold;
-                  const selected = shippingTier === tier.id;
+                  const freeNow = selectedSubtotal > threshold;
+                  const selected = activeShippingTier === tier.id;
 
                   return (
                     <button
                       key={tier.id}
                       type="button"
-                      onClick={() =>
-                        typeof onChangeShippingTier === 'function' &&
-                        onChangeShippingTier(tier.id)
-                      }
+                      onClick={() => handleSelectShippingTier(tier.id)}
                       className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition flex items-center justify-between gap-2 ${
                         selected
-                          ? 'bg-[#123B5D] text-white border-[#123B5D] font-extrabold'
+                          ? 'bg-[#123B5D] text-white border-[#123B5D] font-extrabold shadow-xs'
                           : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-[#123B5D]/40 font-semibold'
                       }`}
                     >
@@ -300,7 +463,11 @@ export default function ProfileCartTab({
                         </div>
                       </div>
                       <span className={freeNow ? 'text-emerald-300 font-black' : ''}>
-                        {freeNow ? 'GRATIS' : formatCOP(baseVal)}
+                        {selectedSubtotal === 0
+                          ? formatCOP(baseVal)
+                          : freeNow
+                          ? 'GRATIS'
+                          : formatCOP(baseVal)}
                       </span>
                     </button>
                   );
@@ -439,23 +606,25 @@ export default function ProfileCartTab({
             </div>
 
             <ProfileCartSummary
-              subtotal={effectiveSubtotal}
+              subtotal={selectedSubtotal}
               shippingCost={shipQuote.cost}
-              shippingType={shippingType}
-              shippingTier={shippingTier}
+              shippingType={activeShippingType}
+              shippingTier={activeShippingTier}
               total={effectiveTotal}
             />
 
             <button
               type="submit"
-              disabled={placingCartOrder || hasUnavailableItems}
+              disabled={placingCartOrder || hasUnavailableSelected || selectedKeys.size === 0}
               className="w-full py-3 rounded-xl bg-[#F2C14E] hover:bg-amber-400 text-[#123B5D] font-extrabold text-sm shadow disabled:opacity-50"
             >
-              {hasUnavailableItems
+              {selectedKeys.size === 0
+                ? 'Marca al menos un producto'
+                : hasUnavailableSelected
                 ? 'Quita los productos agotados'
                 : placingCartOrder
                 ? 'Procesando pedido...'
-                : 'Confirmar pedido ahora'}
+                : `Confirmar pedido (${selectedUnitsCount} und.)`}
             </button>
           </form>
         </div>
