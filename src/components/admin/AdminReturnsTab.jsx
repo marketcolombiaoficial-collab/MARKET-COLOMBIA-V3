@@ -13,6 +13,7 @@ export default function AdminReturnsTab({
   returnDrafts = {},
   setReturnDrafts,
   extraReturnRequestsByOrder = {},
+  loadingOrders = false,
   onRefreshOrders,
   onSaveReturnDecision,
   onPreviewImage,
@@ -26,7 +27,10 @@ export default function AdminReturnsTab({
     await onSaveReturnDecision?.(ord.id);
 
     if (typeof onNotifyEvent === 'function' && ord?.buyer_email) {
-      const thumb = ord?.product_image || products.find((p) => p.id === ord.product_id)?.images?.[0] || '';
+      const thumb =
+        ord?.product_image ||
+        products.find((p) => p.id === ord.product_id)?.images?.[0] ||
+        '';
       onNotifyEvent({
         dedupId: `return_res_${ord.id}_${draft.return_status}_${Date.now()}`,
         category: 'returns',
@@ -44,10 +48,10 @@ export default function AdminReturnsTab({
 
   return (
     <div className="space-y-4">
-      <div className="mc-holo-panel rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white border-2 border-[#123B5D]/20 rounded-3xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl font-extrabold text-white mr-2 flex items-center gap-2">
-            <RotateCcw className="w-5 h-5 text-[#F2C14E]" />
+          <h2 className="text-xl font-black text-[#123B5D] mr-2 flex items-center gap-2">
+            <RotateCcw className="w-5 h-5 text-[#E11D48]" />
             Solicitudes de Devoluciones y Reembolsos
           </h2>
           {[
@@ -60,10 +64,10 @@ export default function AdminReturnsTab({
               key={f.id}
               type="button"
               onClick={() => setReturnFilter(f.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border-2 transition ${
                 returnFilter === f.id
-                  ? 'bg-[#F2C14E] text-slate-950 border-[#F2C14E]'
-                  : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-slate-500'
+                  ? 'bg-[#F2C14E] text-[#123B5D] border-[#123B5D] shadow-[0_2px_0_#123B5D]'
+                  : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-[#123B5D]'
               }`}
             >
               {f.label}
@@ -73,14 +77,18 @@ export default function AdminReturnsTab({
         <button
           type="button"
           onClick={onRefreshOrders}
-          className="text-xs font-bold bg-slate-800 border border-slate-700 text-white px-3 py-1.5 rounded-xl hover:bg-slate-700"
+          className="text-xs font-extrabold bg-[#123B5D] text-white px-3.5 py-1.5 rounded-xl hover:bg-[#0C2942] shadow-[0_2px_0_#F2C14E]"
         >
           Actualizar solicitudes
         </button>
       </div>
 
-      {filteredReturnOrders.length === 0 ? (
-        <div className="mc-holo-panel rounded-3xl p-10 text-center text-sm text-slate-300">
+      {loadingOrders ? (
+        <div className="bg-white border-2 border-slate-200 rounded-3xl p-10 text-center text-sm font-semibold text-slate-700">
+          Cargando solicitudes de devolución y reembolso...
+        </div>
+      ) : filteredReturnOrders.length === 0 ? (
+        <div className="bg-white border-2 border-slate-200 rounded-3xl p-10 text-center text-sm text-slate-600 font-medium">
           No hay solicitudes de devolución o reembolso en este filtro.
         </div>
       ) : (
@@ -94,9 +102,9 @@ export default function AdminReturnsTab({
             return (
               <div
                 key={ord.id}
-                className="mc-holo-panel mc-holo-3d-card rounded-3xl p-6 space-y-4"
+                className="bg-white border-2 border-[#123B5D]/20 rounded-3xl p-6 space-y-4 shadow-[0_4px_0_#123B5D]/15"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-100 pb-3">
                   <div className="flex items-center gap-3">
                     <OrderProductThumb
                       ord={ord}
@@ -104,20 +112,20 @@ export default function AdminReturnsTab({
                       onPreview={onPreviewImage}
                     />
                     <div>
-                      <span className="bg-[#F2C14E] text-slate-950 text-xs font-black px-3 py-1 rounded-full">
+                      <span className="bg-[#F2C14E] text-[#123B5D] border border-[#123B5D]/25 text-xs font-black px-3 py-1 rounded-full">
                         {ord.order_code}
                       </span>
-                      <span className="ml-2 font-bold text-sm text-white">
+                      <span className="ml-2 font-extrabold text-sm text-slate-900">
                         {ord.product_name} ({formatCOP(ord.product_price)})
                       </span>
                     </div>
                   </div>
-                  <span className="text-xs text-slate-300">
+                  <span className="text-xs text-slate-700">
                     Comprador: <strong>{ord.buyer_email}</strong>
                   </span>
                 </div>
 
-                <div className="text-xs sm:text-sm space-y-1 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+                <div className="text-xs sm:text-sm space-y-1 bg-slate-50 border border-slate-200 text-slate-900 p-4 rounded-2xl">
                   <p>
                     <strong>Motivo del comprador:</strong>{' '}
                     {ord.return_reason || 'No indicado'}
@@ -130,12 +138,12 @@ export default function AdminReturnsTab({
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
-                    <ImageIcon className="w-4 h-4 text-[#F2C14E]" /> Imágenes adjuntas (
+                  <p className="text-xs font-extrabold text-[#123B5D] flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-[#E11D48]" /> Imágenes adjuntas (
                     {evidences.length})
                   </p>
                   {evidences.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic">
+                    <p className="text-xs text-slate-500 italic">
                       Sin imágenes adjuntas en esta solicitud.
                     </p>
                   ) : (
@@ -145,7 +153,7 @@ export default function AdminReturnsTab({
                           key={`${ord.id}_ev_${i}`}
                           type="button"
                           onClick={() => onPreviewImage?.(url)}
-                          className="w-24 h-24 rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 hover:scale-105 transition"
+                          className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-100 hover:border-[#123B5D] hover:scale-105 transition"
                         >
                           <img
                             src={url}
@@ -160,7 +168,7 @@ export default function AdminReturnsTab({
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
                   <div>
-                    <label className="block text-xs font-bold text-slate-200 mb-1">
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
                       Estado de la solicitud
                     </label>
                     <select
@@ -171,7 +179,7 @@ export default function AdminReturnsTab({
                           [ord.id]: { ...draft, return_status: e.target.value },
                         }))
                       }
-                      className="w-full rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold bg-slate-900 text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold bg-slate-50 text-slate-900"
                     >
                       {RETURN_STATUS_OPTIONS.map((st) => (
                         <option key={st} value={st}>
@@ -182,7 +190,7 @@ export default function AdminReturnsTab({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-200 mb-1">
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
                       Nota / respuesta para el comprador
                     </label>
                     <input
@@ -195,14 +203,14 @@ export default function AdminReturnsTab({
                         }))
                       }
                       placeholder="Ej: Aprobada, revisaremos entrega..."
-                      className="w-full rounded-xl border border-slate-700 px-3 py-2 text-xs bg-slate-900 text-white"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-slate-50 text-slate-900"
                     />
                   </div>
 
                   <button
                     type="button"
                     onClick={() => handleSaveAndNotify(ord)}
-                    className="py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition"
+                    className="py-2.5 px-4 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white font-extrabold text-xs shadow-[0_2px_0_#14532D] transition"
                   >
                     Guardar resolución y notificar
                   </button>
