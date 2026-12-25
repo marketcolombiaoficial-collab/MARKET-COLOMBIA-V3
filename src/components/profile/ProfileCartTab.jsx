@@ -8,6 +8,17 @@ import {
   calculateMarketShippingCost,
 } from '../../utils/CRCShippingCalculator';
 
+const EMPTY_CARD_DETAILS = {
+  cardKind: 'Crédito',
+  holder: '',
+  number: '',
+  expiry: '',
+  cvv: '',
+  installments: '1',
+  billingPostalCode: '',
+  saveToProfile: true,
+};
+
 function resolveMatchedProduct(products, item) {
   const targetId = String(item?.product_id ?? item?.productId ?? '').trim();
   const targetSlug = String(item?.slug ?? '').trim();
@@ -58,7 +69,7 @@ export default function ProfileCartTab({
   setCheckoutPayment,
   checkoutNotes = '',
   setCheckoutNotes,
-  cardDetails = { number: '', expiry: '', cvv: '', holder: '', saveToProfile: true },
+  cardDetails,
   setCardDetails,
   onClearCart,
   onRemoveUnavailableCartItems,
@@ -70,6 +81,14 @@ export default function ProfileCartTab({
   const [selectedAddrId, setSelectedAddrId] = useState('');
   const [localShippingType, setLocalShippingType] = useState(shippingType || 'Envío Col');
   const [localShippingTier, setLocalShippingTier] = useState(shippingTier || 'Estándar');
+  const [localAddress, setLocalAddress] = useState(checkoutAddress || '');
+  const [localPayment, setLocalPayment] = useState(
+    checkoutPayment === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega'
+  );
+  const [localCard, setLocalCard] = useState(() => ({
+    ...EMPTY_CARD_DETAILS,
+    ...(cardDetails || {}),
+  }));
   const [selectedKeys, setSelectedKeys] = useState(() =>
     new Set((cartItems || []).map((i) => String(i.key)))
   );
@@ -81,6 +100,26 @@ export default function ProfileCartTab({
   useEffect(() => {
     if (shippingTier) setLocalShippingTier(shippingTier);
   }, [shippingTier]);
+
+  useEffect(() => {
+    if (typeof checkoutAddress === 'string') setLocalAddress(checkoutAddress);
+  }, [checkoutAddress]);
+
+  useEffect(() => {
+    if (checkoutPayment) {
+      setLocalPayment(checkoutPayment === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega');
+    }
+  }, [checkoutPayment]);
+
+  useEffect(() => {
+    if (cardDetails && typeof cardDetails === 'object') {
+      setLocalCard((prev) => ({
+        ...EMPTY_CARD_DETAILS,
+        ...prev,
+        ...cardDetails,
+      }));
+    }
+  }, [cardDetails]);
 
   useEffect(() => {
     setSelectedKeys((prev) => {
@@ -106,8 +145,32 @@ export default function ProfileCartTab({
     }
   }, [selectedKeys, onSelectionChange]);
 
-  const activeShippingType = localShippingType;
-  const activeShippingTier = localShippingTier;
+  const updateAddressField = (val) => {
+    setLocalAddress(val);
+    if (typeof setCheckoutAddress === 'function') {
+      setCheckoutAddress(val);
+    }
+  };
+
+  const updatePaymentField = (val) => {
+    const normalized = val === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega';
+    setLocalPayment(normalized);
+    if (typeof setCheckoutPayment === 'function') {
+      setCheckoutPayment(normalized);
+    }
+  };
+
+  const updateCardField = (patch) => {
+    setLocalCard((prev) => {
+      const next = { ...EMPTY_CARD_DETAILS, ...prev, ...patch };
+      if (typeof setCardDetails === 'function') {
+        try {
+          setCardDetails(next);
+        } catch {}
+      }
+      return next;
+    });
+  };
 
   const handleSelectShippingType = (scopeOption) => {
     setLocalShippingType(scopeOption);
@@ -176,15 +239,14 @@ export default function ProfileCartTab({
     [cartItems, selectedKeys]
   );
 
-  const normalizedPayment = checkoutPayment === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega';
   const shipQuote = calculateMarketShippingCost(
     selectedSubtotal,
-    activeShippingType,
-    activeShippingTier
+    localShippingType,
+    localShippingTier
   );
-  // Solo se multiplican las unidades de los productos; el envío nunca se multiplica por cantidad.
   const shippingCostFixed = Number(shipQuote.cost) || 0;
   const effectiveTotal = selectedSubtotal + shippingCostFixed;
+  const isCreditCard = localCard.cardKind === 'Crédito';
 
   const handleSelectSavedAddress = (addrId) => {
     setSelectedAddrId(addrId);
@@ -193,7 +255,7 @@ export default function ProfileCartTab({
     const formatted = found.city_department
       ? `${found.address_line} (${found.city_department})`
       : found.address_line;
-    setCheckoutAddress(formatted);
+    updateAddressField(formatted);
   };
 
   const handleFormSubmit = (e) => {
@@ -204,11 +266,13 @@ export default function ProfileCartTab({
     if (typeof onCheckoutCart === 'function') {
       onCheckoutCart(e, {
         selectedKeys: Array.from(selectedKeys),
-        shippingType: activeShippingType,
-        shippingTier: activeShippingTier,
+        shippingType: localShippingType,
+        shippingTier: localShippingTier,
         shippingCost: shippingCostFixed,
         subtotal: selectedSubtotal,
         total: effectiveTotal,
+        paymentMethod: localPayment,
+        cardDetails: localPayment === 'Tarjeta' ? localCard : null,
       });
     }
   };
@@ -413,7 +477,7 @@ export default function ProfileCartTab({
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {['Envío Col', 'Envío Internacional'].map((scopeOption) => {
-                  const active = activeShippingType === scopeOption;
+                  const active = localShippingType === scopeOption;
                   return (
                     <button
                       key={scopeOption}
@@ -438,11 +502,11 @@ export default function ProfileCartTab({
               </label>
               <div className="grid grid-cols-1 gap-2">
                 {SHIPPING_TIERS.map((tier) => {
-                  const isInt = activeShippingType === 'Envío Internacional';
+                  const isInt = localShippingType === 'Envío Internacional';
                   const threshold = isInt ? tier.intFreeMin : tier.colFreeMin;
                   const baseVal = isInt ? tier.intBase : tier.colBase;
                   const freeNow = selectedSubtotal > threshold;
-                  const selected = activeShippingTier === tier.id;
+                  const selected = localShippingTier === tier.id;
 
                   return (
                     <button
@@ -507,8 +571,8 @@ export default function ProfileCartTab({
               <input
                 type="text"
                 required
-                value={checkoutAddress}
-                onChange={(e) => setCheckoutAddress(e.target.value)}
+                value={localAddress}
+                onChange={(e) => updateAddressField(e.target.value)}
                 placeholder="Calle, carrera, número, barrio, ciudad y referencia"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
@@ -519,72 +583,124 @@ export default function ProfileCartTab({
                 Método de pago
               </label>
               <select
-                value={normalizedPayment}
-                onChange={(e) => setCheckoutPayment(e.target.value)}
+                value={localPayment}
+                onChange={(e) => updatePaymentField(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
               >
                 <option value="Contraentrega">Contraentrega</option>
                 <option value="Tarjeta">Tarjeta</option>
               </select>
-              {normalizedPayment === 'Contraentrega' ? (
+              {localPayment === 'Contraentrega' ? (
                 <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-semibold">
                   Contraentrega: debes colocar tu dirección detallada (o elegir una por defecto)
                   para que el mensajero ubique el punto de cobro.
                 </p>
               ) : (
                 <div className="mt-2 p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
-                    <CreditCard className="w-4 h-4" /> Datos de tarjeta
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
+                      <CreditCard className="w-4 h-4" />
+                      Datos de tarjeta ({localCard.cardKind === 'Débito' ? 'Tarjeta de débito' : 'Tarjeta de crédito'})
+                    </div>
                   </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {['Débito', 'Crédito'].map((kind) => {
+                      const active = localCard.cardKind === kind;
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          onClick={() => updateCardField({ cardKind: kind })}
+                          className={`py-1.5 px-2.5 rounded-xl border text-xs font-extrabold transition ${
+                            active
+                              ? 'bg-[#123B5D] text-[#F2C14E] border-[#123B5D]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Tarjeta de {kind.toLowerCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    value={localCard.holder}
+                    onChange={(e) => updateCardField({ holder: e.target.value })}
+                    placeholder="Nombre del titular (como figura en la tarjeta)"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  />
+
                   <input
                     type="text"
                     required
                     inputMode="numeric"
-                    value={cardDetails?.number || ''}
-                    onChange={(e) =>
-                      setCardDetails &&
-                      setCardDetails((prev) => ({ ...prev, number: e.target.value }))
-                    }
-                    placeholder="Número de tarjeta"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                    autoComplete="cc-number"
+                    value={localCard.number}
+                    onChange={(e) => updateCardField({ number: e.target.value })}
+                    placeholder="Número de tarjeta (13 a 19 dígitos)"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                   />
+
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
                       required
                       inputMode="numeric"
-                      value={cardDetails?.expiry || ''}
-                      onChange={(e) =>
-                        setCardDetails &&
-                        setCardDetails((prev) => ({ ...prev, expiry: e.target.value }))
-                      }
+                      autoComplete="cc-exp"
+                      value={localCard.expiry}
+                      onChange={(e) => updateCardField({ expiry: e.target.value })}
                       placeholder="Fecha de expiración (MM/AA)"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                     />
                     <input
                       type="password"
                       required
                       inputMode="numeric"
+                      autoComplete="cc-csc"
                       maxLength={4}
-                      value={cardDetails?.cvv || ''}
-                      onChange={(e) =>
-                        setCardDetails &&
-                        setCardDetails((prev) => ({ ...prev, cvv: e.target.value }))
-                      }
-                      placeholder="CVV"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                      value={localCard.cvv}
+                      onChange={(e) => updateCardField({ cvv: e.target.value })}
+                      placeholder="CVV / CVC"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                     />
                   </div>
+
+                  {isCreditCard && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={localCard.installments}
+                        onChange={(e) => updateCardField({ installments: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                      >
+                        <option value="1">1 cuota (sin diferir)</option>
+                        <option value="3">3 cuotas</option>
+                        <option value="6">6 cuotas</option>
+                        <option value="12">12 cuotas</option>
+                        <option value="24">24 cuotas</option>
+                      </select>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="postal-code"
+                        value={localCard.billingPostalCode}
+                        onChange={(e) =>
+                          updateCardField({ billingPostalCode: e.target.value })
+                        }
+                        placeholder="Código postal facturación"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+                  )}
+
                   <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={Boolean(cardDetails?.saveToProfile ?? true)}
+                      checked={Boolean(localCard.saveToProfile ?? true)}
                       onChange={(e) =>
-                        setCardDetails &&
-                        setCardDetails((prev) => ({
-                          ...prev,
-                          saveToProfile: e.target.checked,
-                        }))
+                        updateCardField({ saveToProfile: e.target.checked })
                       }
                     />
                     Guardar tarjeta en mi perfil (buyer_payment_methods)
@@ -609,8 +725,8 @@ export default function ProfileCartTab({
             <ProfileCartSummary
               subtotal={selectedSubtotal}
               shippingCost={shippingCostFixed}
-              shippingType={activeShippingType}
-              shippingTier={activeShippingTier}
+              shippingType={localShippingType}
+              shippingTier={localShippingTier}
               total={effectiveTotal}
             />
 
