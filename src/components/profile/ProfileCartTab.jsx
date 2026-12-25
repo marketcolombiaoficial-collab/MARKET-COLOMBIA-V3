@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag, Trash2 } from 'lucide-react';
+import { ShoppingBag, Trash2, MapPin, CreditCard } from 'lucide-react';
 import { formatCOP } from '../../utils/formatCOP';
-import { ProfileCartSummary } from '../../utils/CRCShippingCalculator';
+import {
+  SHIPPING_TIERS,
+  ProfileCartSummary,
+  calculateMarketShippingCost,
+} from '../../utils/CRCShippingCalculator';
 
 function resolveMatchedProduct(products, item) {
   const targetId = String(item?.product_id ?? item?.productId ?? '').trim();
@@ -28,9 +32,11 @@ function isItemUnavailable(prod) {
 export default function ProfileCartTab({
   cartItems = [],
   products = [],
-  cartSubtotal = 0,
-  shippingCost = 0,
-  cartTotal = 0,
+  savedAddresses = [],
+  shippingType = 'Envío Col',
+  onChangeShippingType,
+  shippingTier = 'Estándar',
+  onChangeShippingTier,
   cartError = '',
   placingCartOrder = false,
   checkoutAddress = '',
@@ -39,29 +45,45 @@ export default function ProfileCartTab({
   setCheckoutPayment,
   checkoutNotes = '',
   setCheckoutNotes,
+  cardDetails = { number: '', expiry: '', cvv: '', holder: '', saveToProfile: true },
+  setCardDetails,
   onClearCart,
   onRemoveUnavailableCartItems,
   onUpdateCartQty,
   onRemoveCartItem,
   onCheckoutCart,
 }) {
-  const hasUnavailableItems = cartItems.some((item) => {
-    const prod = resolveMatchedProduct(products, item);
-    return isItemUnavailable(prod);
-  });
+  const [selectedAddrId, setSelectedAddrId] = useState('');
 
-  const computedSubtotal = cartItems.reduce((acc, item) => {
+  const hasUnavailableItems = cartItems.some((item) =>
+    isItemUnavailable(resolveMatchedProduct(products, item))
+  );
+
+  const effectiveSubtotal = cartItems.reduce((acc, item) => {
     const prod = resolveMatchedProduct(products, item);
     if (isItemUnavailable(prod)) return acc;
     const unit = Number(item.product_price ?? prod?.price ?? 0) || 0;
-    const qty = Number(item.quantity || 1) || 1;
+    const qty = Math.max(1, Number(item.quantity) || 1);
     return acc + unit * qty;
   }, 0);
 
-  const effectiveSubtotal = Number(cartSubtotal) > 0 ? Number(cartSubtotal) : computedSubtotal;
-  const effectiveShipping = Number(shippingCost) || 0;
-  const effectiveTotal =
-    Number(cartTotal) > 0 ? Number(cartTotal) : effectiveSubtotal + effectiveShipping;
+  const normalizedPayment = checkoutPayment === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega';
+  const shipQuote = calculateMarketShippingCost(
+    effectiveSubtotal,
+    shippingType,
+    shippingTier
+  );
+  const effectiveTotal = effectiveSubtotal + shipQuote.cost;
+
+  const handleSelectSavedAddress = (addrId) => {
+    setSelectedAddrId(addrId);
+    const found = (savedAddresses || []).find((a) => String(a.id) === String(addrId));
+    if (!found) return;
+    const formatted = found.city_department
+      ? `${found.address_line} (${found.city_department})`
+      : found.address_line;
+    setCheckoutAddress(formatted);
+  };
 
   return (
     <div className="space-y-4">
@@ -118,11 +140,16 @@ export default function ProfileCartTab({
               const stock = hasStockNumber ? Number(prod.stock) : 99;
               const unavailable = isItemUnavailable(prod);
               const unitPrice = Number(item.product_price ?? prod?.price ?? 0) || 0;
-              const qty = Number(item.quantity || 1) || 1;
+              const qty = Math.max(1, Number(item.quantity) || 1);
               const thumb =
                 item.product_image ||
                 prod?.images?.[0] ||
                 'https://placehold.co/120x120/e2e8f0/123B5D?text=MC';
+              const productHref = prod?.slug
+                ? `/producto/${prod.slug}`
+                : item?.slug
+                ? `/producto/${item.slug}`
+                : null;
 
               return (
                 <div
@@ -131,15 +158,34 @@ export default function ProfileCartTab({
                     unavailable ? 'border-red-300 bg-red-50/40' : 'border-slate-200'
                   }`}
                 >
-                  <img
-                    src={thumb}
-                    alt={item.product_name}
-                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
-                  />
+                  {productHref ? (
+                    <Link to={productHref} className="shrink-0">
+                      <img
+                        src={thumb}
+                        alt={item.product_name}
+                        className="w-16 h-16 rounded-xl object-cover border border-slate-200 hover:opacity-90 transition"
+                      />
+                    </Link>
+                  ) : (
+                    <img
+                      src={thumb}
+                      alt={item.product_name}
+                      className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
+                    />
+                  )}
                   <div className="flex-1 min-w-0">
-                    <p className="font-extrabold text-sm text-slate-900 truncate">
-                      {item.product_name}
-                    </p>
+                    {productHref ? (
+                      <Link
+                        to={productHref}
+                        className="font-extrabold text-sm text-slate-900 hover:text-[#123B5D] truncate block"
+                      >
+                        {item.product_name}
+                      </Link>
+                    ) : (
+                      <p className="font-extrabold text-sm text-slate-900 truncate">
+                        {item.product_name}
+                      </p>
+                    )}
                     <p className="text-xs text-slate-500">
                       Variante: {item.selected_variant || 'Único'}
                     </p>
@@ -190,35 +236,195 @@ export default function ProfileCartTab({
             <h3 className="text-base font-extrabold text-[#123B5D]">
               Confirmar pedido del carrito
             </h3>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Dirección de entrega *
+                Cobertura de envío
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {['Envío Col', 'Envío Internacional'].map((scopeOption) => {
+                  const active = shippingType === scopeOption;
+                  return (
+                    <button
+                      key={scopeOption}
+                      type="button"
+                      onClick={() =>
+                        typeof onChangeShippingType === 'function' &&
+                        onChangeShippingType(scopeOption)
+                      }
+                      className={`py-2 px-3 rounded-xl border text-xs font-extrabold transition ${
+                        active
+                          ? 'bg-[#123B5D] text-[#F2C14E] border-[#123B5D]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {scopeOption}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Velocidad de envío
+              </label>
+              <div className="grid grid-cols-1 gap-2">
+                {SHIPPING_TIERS.map((tier) => {
+                  const isInt = shippingType === 'Envío Internacional';
+                  const threshold = isInt ? tier.intFreeMin : tier.colFreeMin;
+                  const baseVal = isInt ? tier.intBase : tier.colBase;
+                  const freeNow = effectiveSubtotal > threshold;
+                  const selected = shippingTier === tier.id;
+
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() =>
+                        typeof onChangeShippingTier === 'function' &&
+                        onChangeShippingTier(tier.id)
+                      }
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition flex items-center justify-between gap-2 ${
+                        selected
+                          ? 'bg-[#123B5D] text-white border-[#123B5D] font-extrabold'
+                          : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-[#123B5D]/40 font-semibold'
+                      }`}
+                    >
+                      <div>
+                        <div>
+                          {tier.label} · {tier.eta}
+                        </div>
+                        <div className="text-[10px] opacity-80">
+                          Gratis desde {formatCOP(threshold)}
+                        </div>
+                      </div>
+                      <span className={freeNow ? 'text-emerald-300 font-black' : ''}>
+                        {freeNow ? 'GRATIS' : formatCOP(baseVal)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {savedAddresses.length > 0 && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Seleccionar dirección guardada
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <select
+                    value={selectedAddrId}
+                    onChange={(e) => handleSelectSavedAddress(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs bg-white"
+                  >
+                    <option value="">Usar predeterminada / escribir manual</option>
+                    {savedAddresses.map((addr) => (
+                      <option key={addr.id} value={addr.id}>
+                        {addr.label}: {addr.address_line}
+                        {addr.is_default ? ' (Por defecto)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Dirección de entrega detallada *
               </label>
               <input
                 type="text"
                 required
                 value={checkoutAddress}
                 onChange={(e) => setCheckoutAddress(e.target.value)}
-                placeholder="Calle, barrio, ciudad y referencia"
+                placeholder="Calle, carrera, número, barrio, ciudad y referencia"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Método de pago
               </label>
               <select
-                value={checkoutPayment}
+                value={normalizedPayment}
                 onChange={(e) => setCheckoutPayment(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
               >
                 <option value="Contraentrega">Contraentrega</option>
-                <option value="Transferencia Bancolombia / Nequi">
-                  Transferencia Bancolombia / Nequi
-                </option>
-                <option value="Tarjeta / Pasarela">Tarjeta / Pasarela</option>
+                <option value="Tarjeta">Tarjeta</option>
               </select>
+              {normalizedPayment === 'Contraentrega' ? (
+                <p className="mt-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-semibold">
+                  Contraentrega: debes colocar tu dirección detallada (o elegir una por defecto)
+                  para que el mensajero ubique el punto de cobro.
+                </p>
+              ) : (
+                <div className="mt-2 p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
+                    <CreditCard className="w-4 h-4" /> Datos de tarjeta
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    value={cardDetails?.number || ''}
+                    onChange={(e) =>
+                      setCardDetails &&
+                      setCardDetails((prev) => ({ ...prev, number: e.target.value }))
+                    }
+                    placeholder="Número de tarjeta"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      inputMode="numeric"
+                      value={cardDetails?.expiry || ''}
+                      onChange={(e) =>
+                        setCardDetails &&
+                        setCardDetails((prev) => ({ ...prev, expiry: e.target.value }))
+                      }
+                      placeholder="Fecha de expiración (MM/AA)"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="password"
+                      required
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={cardDetails?.cvv || ''}
+                      onChange={(e) =>
+                        setCardDetails &&
+                        setCardDetails((prev) => ({ ...prev, cvv: e.target.value }))
+                      }
+                      placeholder="CVV"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cardDetails?.saveToProfile ?? true)}
+                      onChange={(e) =>
+                        setCardDetails &&
+                        setCardDetails((prev) => ({
+                          ...prev,
+                          saveToProfile: e.target.checked,
+                        }))
+                      }
+                    />
+                    Guardar tarjeta en mi perfil (buyer_payment_methods)
+                  </label>
+                </div>
+              )}
             </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Notas (opcional)
@@ -234,9 +440,10 @@ export default function ProfileCartTab({
 
             <ProfileCartSummary
               subtotal={effectiveSubtotal}
-              shippingCost={effectiveShipping}
+              shippingCost={shipQuote.cost}
+              shippingType={shippingType}
+              shippingTier={shippingTier}
               total={effectiveTotal}
-              formatCOP={formatCOP}
             />
 
             <button
