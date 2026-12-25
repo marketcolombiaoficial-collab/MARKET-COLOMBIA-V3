@@ -19,6 +19,7 @@ import {
 import { formatCOP } from '../../utils/formatCOP';
 import { ORDER_STATUSES } from '../../config/storeDefaults';
 import { calculateMarketShippingCOP } from '../../utils/shippingCalculator';
+import { resolveOrderPaymentDisplay } from '../../utils/paymentSummary';
 import {
   HIGH_VALUE_THRESHOLD_COP,
   SLA_PROCESSING_HOURS,
@@ -31,69 +32,10 @@ import {
 } from '../../utils/adminHelpers';
 import { OrderProductThumb } from './AdminSharedWidgets';
 
-function extractPaymentDetails(ord = {}) {
-  const rawDetails =
-    ord.payment_details && typeof ord.payment_details === 'object'
-      ? ord.payment_details
-      : ord.card_details && typeof ord.card_details === 'object'
-      ? ord.card_details
-      : {};
-
-  const method = String(
-    ord.payment_method || rawDetails.method || 'No especificado'
-  ).trim();
-  const cardType =
-    ord.card_type ||
-    rawDetails.card_type ||
-    rawDetails.cardKind ||
-    rawDetails.kind ||
-    (method.toLowerCase().includes('débito') || method.toLowerCase().includes('debito')
-      ? 'Débito'
-      : method.toLowerCase().includes('crédito') || method.toLowerCase().includes('credito')
-      ? 'Crédito'
-      : '');
-
-  const holder =
-    ord.card_holder ||
-    rawDetails.holder ||
-    rawDetails.card_holder ||
-    rawDetails.name ||
-    '';
-  const cardNumber =
-    ord.card_number ||
-    rawDetails.card_number ||
-    rawDetails.number ||
-    ord.card_reference ||
-    rawDetails.reference ||
-    '';
-  const expiry =
-    ord.card_expiry ||
-    rawDetails.expiry ||
-    rawDetails.exp ||
-    rawDetails.mm_yy ||
-    '';
-  const cvv = ord.card_cvv || rawDetails.cvv || rawDetails.cvc || '';
-  const installments =
-    ord.card_installments || rawDetails.installments || rawDetails.cuotas || '';
-  const postalCode =
-    ord.card_postal_code || rawDetails.postal_code || rawDetails.postal || '';
-
-  return {
-    method,
-    cardType,
-    holder,
-    cardNumber,
-    expiry,
-    cvv,
-    installments,
-    postalCode,
-  };
-}
-
 function extractContactInfo(ord = {}) {
   const phone =
-    ord.buyer_phone ||
     ord.contact_phone ||
+    ord.buyer_phone ||
     ord.phone ||
     ord.delivery_phone ||
     '';
@@ -295,10 +237,16 @@ export default function AdminOrdersTab({
               ord.shipping_tier || 'Estándar',
               matchedProd || ord
             );
-            const shippingCost = shipCalc.isFree ? 0 : Number(shipCalc.cost || 0);
+            const persistedShipping = Number(ord.shipping_cost_cop);
+            const shippingCost =
+              Number.isFinite(persistedShipping) && persistedShipping > 0
+                ? persistedShipping
+                : shipCalc.isFree
+                ? 0
+                : Number(shipCalc.cost || 0);
             const consolidatedTotal = subtotalCop + shippingCost;
 
-            const payment = extractPaymentDetails(ord);
+            const payment = resolveOrderPaymentDisplay(ord);
             const contact = extractContactInfo(ord);
             const isDeletingGroup = groupIds.includes(deletingOrderId);
 
@@ -429,8 +377,9 @@ export default function AdminOrdersTab({
                       <CreditCard className="w-3.5 h-3.5" /> Pago y Detalles
                     </span>
                     <p className="font-black text-[#123B5D]">
-                      {payment.method}
+                      {payment.methodLabel}
                       {payment.cardType ? ` · ${payment.cardType}` : ''}
+                      {payment.brand ? ` (${payment.brand})` : ''}
                     </p>
                     {payment.holder && (
                       <p className="text-xs text-slate-800">
@@ -438,16 +387,30 @@ export default function AdminOrdersTab({
                       </p>
                     )}
                     {payment.cardNumber && (
-                      <p className="text-xs font-mono text-slate-900">
-                        Tarjeta/Ref: <strong>{payment.cardNumber}</strong>
+                      <p className="text-xs font-mono text-slate-900 break-all">
+                        Número/Ref: <strong>{payment.cardNumber}</strong>
                       </p>
                     )}
-                    {(payment.expiry || payment.cvv || payment.installments || payment.postalCode) && (
+                    {(payment.expiry ||
+                      payment.cvv ||
+                      payment.installments ||
+                      payment.billingPostalCode) && (
                       <p className="text-xs text-slate-800">
                         {payment.expiry ? `Vence: ${payment.expiry}` : ''}
                         {payment.cvv ? ` · CVV: ${payment.cvv}` : ''}
                         {payment.installments ? ` · Cuotas: ${payment.installments}` : ''}
-                        {payment.postalCode ? ` · CP: ${payment.postalCode}` : ''}
+                        {payment.billingPostalCode ? ` · CP: ${payment.billingPostalCode}` : ''}
+                      </p>
+                    )}
+                    {(payment.cashAmount || payment.cashChangeFor) && (
+                      <p className="text-xs text-slate-800">
+                        {payment.cashAmount ? `Efectivo: ${payment.cashAmount}` : ''}
+                        {payment.cashChangeFor ? ` · Cambio para: ${payment.cashChangeFor}` : ''}
+                      </p>
+                    )}
+                    {payment.notes && (
+                      <p className="text-xs text-slate-700 break-words">
+                        Nota pago: {payment.notes}
                       </p>
                     )}
                   </div>
@@ -463,7 +426,7 @@ export default function AdminOrdersTab({
                       Subtotal: <strong>{formatCOP(subtotalCop)}</strong> · {ord.shipping_type} ({shipCalc.tier})
                     </p>
                     <p className="text-xs font-bold text-emerald-800">
-                      {shipCalc.isFree
+                      {shipCalc.isFree && shippingCost === 0
                         ? shipCalc.freeBucket || 'Envío gratis aplicado'
                         : `Envío único: ${formatCOP(shippingCost)}`}
                     </p>
