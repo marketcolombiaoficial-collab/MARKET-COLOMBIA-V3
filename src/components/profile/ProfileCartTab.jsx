@@ -19,6 +19,18 @@ const EMPTY_CARD_DETAILS = {
   saveToProfile: true,
 };
 
+function resolveTierEta(tier, shippingType) {
+  const isInt = String(shippingType || '').toLowerCase().includes('intern');
+  if (isInt) {
+    if (tier.id === 'Prioritario') return '10 - 20 días hábiles';
+    if (tier.id === 'Ágil') return '20 - 30 días hábiles';
+    return '20 - 45 días hábiles';
+  }
+  if (tier.id === 'Prioritario') return '1 - 3 días hábiles';
+  if (tier.id === 'Ágil') return '2 - 4 días hábiles';
+  return '2 - 6 días hábiles';
+}
+
 function formatExpirySlash(rawValue) {
   const digits = String(rawValue || '').replace(/\D/g, '').slice(0, 4);
   if (digits.length <= 2) return digits;
@@ -134,9 +146,7 @@ export default function ProfileCartTab({
   useEffect(() => {
     setSelectedKeys((prev) => {
       const validSet = new Set((cartItems || []).map((i) => String(i.key)));
-      if (prev.size === 0 && validSet.size > 0) {
-        return validSet;
-      }
+      if (prev.size === 0 && validSet.size > 0) return validSet;
       const next = new Set();
       for (const k of prev) {
         if (validSet.has(k)) next.add(k);
@@ -157,17 +167,13 @@ export default function ProfileCartTab({
 
   const updateAddressField = (val) => {
     setLocalAddress(val);
-    if (typeof setCheckoutAddress === 'function') {
-      setCheckoutAddress(val);
-    }
+    if (typeof setCheckoutAddress === 'function') setCheckoutAddress(val);
   };
 
   const updatePaymentField = (val) => {
     const normalized = val === 'Tarjeta' ? 'Tarjeta' : 'Contraentrega';
     setLocalPayment(normalized);
-    if (typeof setCheckoutPayment === 'function') {
-      setCheckoutPayment(normalized);
-    }
+    if (typeof setCheckoutPayment === 'function') setCheckoutPayment(normalized);
   };
 
   const updateCardField = (patch) => {
@@ -189,16 +195,12 @@ export default function ProfileCartTab({
 
   const handleSelectShippingType = (scopeOption) => {
     setLocalShippingType(scopeOption);
-    if (typeof onChangeShippingType === 'function') {
-      onChangeShippingType(scopeOption);
-    }
+    if (typeof onChangeShippingType === 'function') onChangeShippingType(scopeOption);
   };
 
   const handleSelectShippingTier = (tierId) => {
     setLocalShippingTier(tierId);
-    if (typeof onChangeShippingTier === 'function') {
-      onChangeShippingTier(tierId);
-    }
+    if (typeof onChangeShippingTier === 'function') onChangeShippingTier(tierId);
   };
 
   const toggleItemSelection = (key) => {
@@ -212,15 +214,11 @@ export default function ProfileCartTab({
   };
 
   const allSelected =
-    cartItems.length > 0 &&
-    cartItems.every((item) => selectedKeys.has(String(item.key)));
+    cartItems.length > 0 && cartItems.every((item) => selectedKeys.has(String(item.key)));
 
   const toggleSelectAll = () => {
-    if (allSelected) {
-      setSelectedKeys(new Set());
-    } else {
-      setSelectedKeys(new Set(cartItems.map((i) => String(i.key))));
-    }
+    if (allSelected) setSelectedKeys(new Set());
+    else setSelectedKeys(new Set(cartItems.map((i) => String(i.key))));
   };
 
   const hasUnavailableSelected = useMemo(
@@ -522,6 +520,7 @@ export default function ProfileCartTab({
                   const baseVal = isInt ? tier.intBase : tier.colBase;
                   const freeNow = selectedSubtotal > threshold;
                   const selected = localShippingTier === tier.id;
+                  const etaText = resolveTierEta(tier, localShippingType);
 
                   return (
                     <button
@@ -536,7 +535,7 @@ export default function ProfileCartTab({
                     >
                       <div>
                         <div>
-                          {tier.label} · {tier.eta}
+                          {tier.label} · {etaText}
                         </div>
                         <div className="text-[10px] opacity-80">
                           Gratis desde {formatCOP(threshold)}
@@ -612,15 +611,13 @@ export default function ProfileCartTab({
                 </p>
               ) : (
                 <div className="mt-2 p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
-                      <CreditCard className="w-4 h-4" />
-                      Datos de tarjeta (
-                      {localCard.cardKind === 'Débito'
-                        ? 'Tarjeta de débito'
-                        : 'Tarjeta de crédito'}
-                      )
-                    </div>
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#123B5D]">
+                    <CreditCard className="w-4 h-4" />
+                    Datos de tarjeta (
+                    {localCard.cardKind === 'Débito'
+                      ? 'Tarjeta de débito'
+                      : 'Tarjeta de crédito'}
+                    )
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
