@@ -8,8 +8,8 @@ export const SHIPPING_TIERS = [
   {
     id: 'Estándar',
     label: 'Envío estándar',
-    eta: '8 - 14 días hábiles',
-    colEta: '8 - 14 días hábiles',
+    eta: '2 - 6 días hábiles',
+    colEta: '2 - 6 días hábiles',
     intEta: '20 - 45 días hábiles',
     colBase: 15000,
     intBase: 38000,
@@ -19,8 +19,8 @@ export const SHIPPING_TIERS = [
   {
     id: 'Ágil',
     label: 'Envío ágil',
-    eta: '5 - 10 días hábiles',
-    colEta: '5 - 10 días hábiles',
+    eta: '2 - 4 días hábiles',
+    colEta: '2 - 4 días hábiles',
     intEta: '20 - 30 días hábiles',
     colBase: 24000,
     intBase: 55000,
@@ -30,8 +30,8 @@ export const SHIPPING_TIERS = [
   {
     id: 'Prioritario',
     label: 'Envío prioritario',
-    eta: '3 - 6 días hábiles',
-    colEta: '3 - 6 días hábiles',
+    eta: '1 - 3 días hábiles',
+    colEta: '1 - 3 días hábiles',
     intEta: '10 - 20 días hábiles',
     colBase: 36000,
     intBase: 78000,
@@ -52,7 +52,7 @@ export function getShippingTierEta(tierOrId, shippingType = 'Envío Col') {
   if (isInternational) {
     return tier.intEta || '20 - 45 días hábiles';
   }
-  return tier.colEta || tier.eta || '8 - 14 días hábiles';
+  return tier.colEta || tier.eta || '2 - 6 días hábiles';
 }
 
 export function calculateMarketShippingCost(
