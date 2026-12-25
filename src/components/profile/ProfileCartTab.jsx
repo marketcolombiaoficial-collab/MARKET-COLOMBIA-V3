@@ -31,13 +31,11 @@ function isItemUnavailable(prod) {
 
 function resolveUnitPrice(item, prod) {
   const qty = Math.max(1, Number(item?.quantity) || 1);
-  const rawPrice = Number(item?.product_price ?? item?.unitPrice ?? prod?.price ?? 0) || 0;
-  // Si el ítem trae unitPrice explícito úsalo; si product_price parece ya multiplicado por qty
-  // y coincide con prod.price * qty, normaliza a unitario para evitar doble o nula multiplicación.
   const prodUnit = Number(prod?.price) || 0;
   if (item?.unitPrice !== undefined && Number(item.unitPrice) > 0) {
     return Number(item.unitPrice);
   }
+  const rawPrice = Number(item?.product_price ?? prod?.price ?? 0) || 0;
   if (qty > 1 && prodUnit > 0 && Math.abs(rawPrice - prodUnit * qty) < 1) {
     return prodUnit;
   }
@@ -184,7 +182,9 @@ export default function ProfileCartTab({
     activeShippingType,
     activeShippingTier
   );
-  const effectiveTotal = selectedSubtotal + shipQuote.cost;
+  // Solo se multiplican las unidades de los productos; el envío nunca se multiplica por cantidad.
+  const shippingCostFixed = Number(shipQuote.cost) || 0;
+  const effectiveTotal = selectedSubtotal + shippingCostFixed;
 
   const handleSelectSavedAddress = (addrId) => {
     setSelectedAddrId(addrId);
@@ -206,7 +206,7 @@ export default function ProfileCartTab({
         selectedKeys: Array.from(selectedKeys),
         shippingType: activeShippingType,
         shippingTier: activeShippingTier,
-        shippingCost: shipQuote.cost,
+        shippingCost: shippingCostFixed,
         subtotal: selectedSubtotal,
         total: effectiveTotal,
       });
@@ -288,6 +288,7 @@ export default function ProfileCartTab({
               const unavailable = isItemUnavailable(prod);
               const unitPrice = resolveUnitPrice(item, prod);
               const qty = Math.max(1, Number(item.quantity) || 1);
+              const lineTotal = unitPrice * qty;
               const thumb =
                 item.product_image ||
                 prod?.images?.[0] ||
@@ -359,7 +360,7 @@ export default function ProfileCartTab({
                       </p>
                     )}
                     <p className="text-sm font-black text-[#123B5D] mt-1">
-                      {formatCOP(unitPrice * qty)}
+                      {formatCOP(lineTotal)}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -607,7 +608,7 @@ export default function ProfileCartTab({
 
             <ProfileCartSummary
               subtotal={selectedSubtotal}
-              shippingCost={shipQuote.cost}
+              shippingCost={shippingCostFixed}
               shippingType={activeShippingType}
               shippingTier={activeShippingTier}
               total={effectiveTotal}
