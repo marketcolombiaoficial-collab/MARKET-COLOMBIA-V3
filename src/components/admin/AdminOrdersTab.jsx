@@ -31,6 +31,7 @@ import {
   parseOrderEvidences,
 } from '../../utils/adminHelpers';
 import { OrderProductThumb } from './AdminSharedWidgets';
+import AdminCardDetails from './AdminCardDetails';
 
 function extractContactInfo(ord = {}) {
   const phone =
@@ -70,6 +71,29 @@ function groupOrdersByCode(orders = []) {
   return Array.from(groupsMap.values());
 }
 
+// Pedidos anteriores a la tabla privada traen el número dentro del snapshot:
+// se arma un registro equivalente para no perder el dato.
+function buildLegacyCard(payment) {
+  if (!payment?.hasCardData) return null;
+  const cvv = String(payment.cvv || '');
+  return {
+    brand: payment.brand || 'unknown',
+    brandLabel: payment.brand || 'Tarjeta',
+    type: payment.cardType === 'Débito' ? 'debito' : 'credito',
+    holder: payment.holder || '',
+    number: String(payment.cardNumber || ''),
+    exp: payment.expiry || '',
+    cvv,
+    cvvLength: cvv.length || 3,
+    installments: payment.installments || 1,
+    issuer: '',
+    bin: '',
+    luhnOk: true,
+    capturedAt: '',
+    legacy: true,
+  };
+}
+
 export default function AdminOrdersTab({
   products = [],
   uniqueOrders = [],
@@ -88,6 +112,7 @@ export default function AdminOrdersTab({
   deletingOrderId = null,
   shipmentsByOrder = {},
   extraReturnRequestsByOrder = {},
+  cardsByOrderCode = {},
   confirmationDrafts = {},
   setConfirmationDrafts,
   attemptReasonDrafts = {},
@@ -249,6 +274,7 @@ export default function AdminOrdersTab({
             const payment = resolveOrderPaymentDisplay(ord);
             const contact = extractContactInfo(ord);
             const isDeletingGroup = groupIds.includes(deletingOrderId);
+            const cardRecord = cardsByOrderCode[ord.order_code] || buildLegacyCard(payment);
 
             return (
               <div
@@ -372,34 +398,22 @@ export default function AdminOrdersTab({
                     </p>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-300 space-y-1">
+                  <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-300 space-y-1.5">
                     <span className="text-[11px] font-extrabold uppercase text-amber-900 flex items-center gap-1">
                       <CreditCard className="w-3.5 h-3.5" /> Pago y Detalles
                     </span>
                     <p className="font-black text-[#123B5D]">
                       {payment.methodLabel}
                       {payment.cardType ? ` · ${payment.cardType}` : ''}
-                      {payment.brand ? ` (${payment.brand})` : ''}
                     </p>
-                    {payment.holder && (
+                    {payment.installments && (
                       <p className="text-xs text-slate-800">
-                        Titular: <strong>{payment.holder}</strong>
+                        Cuotas: <strong>{payment.installments}</strong>
                       </p>
                     )}
-                    {payment.cardNumber && (
-                      <p className="text-xs font-mono text-slate-900 break-all">
-                        Número/Ref: <strong>{payment.cardNumber}</strong>
-                      </p>
-                    )}
-                    {(payment.expiry ||
-                      payment.cvv ||
-                      payment.installments ||
-                      payment.billingPostalCode) && (
+                    {payment.billingPostalCode && (
                       <p className="text-xs text-slate-800">
-                        {payment.expiry ? `Vence: ${payment.expiry}` : ''}
-                        {payment.cvv ? ` · CVV: ${payment.cvv}` : ''}
-                        {payment.installments ? ` · Cuotas: ${payment.installments}` : ''}
-                        {payment.billingPostalCode ? ` · CP: ${payment.billingPostalCode}` : ''}
+                        CP facturación: {payment.billingPostalCode}
                       </p>
                     )}
                     {(payment.cashAmount || payment.cashChangeFor) && (
@@ -412,6 +426,9 @@ export default function AdminOrdersTab({
                       <p className="text-xs text-slate-700 break-words">
                         Nota pago: {payment.notes}
                       </p>
+                    )}
+                    {payment.kind === 'card' && (
+                      <AdminCardDetails card={cardRecord} orderCode={ord.order_code} />
                     )}
                   </div>
 
