@@ -1,5 +1,5 @@
 // src/components/profile/CardFields.jsx
-// Formulario completo de tarjeta. Respeta la forma ya usada por App/ProfilePage:
+// Formulario completo de tarjeta. Respeta la forma usada por App/ProfilePage:
 // { cardKind, holder, number, expiry, cvv, installments, billingPostalCode, issuer, saveToProfile }
 import { useMemo } from 'react';
 import CardBrandBadge from '../shared/CardBrandBadge';
