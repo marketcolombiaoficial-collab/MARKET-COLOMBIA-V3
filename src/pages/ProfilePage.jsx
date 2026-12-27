@@ -1171,7 +1171,8 @@ export default function ProfilePage({
         buyer_email: user.email,
         delivery_address: `${cleanAddress} · Tel: ${cleanContactPhone}`,
         delivery_notes: cartNotes.trim() || null,
-        payment_method: paymentSnapshot.method_label,
+        // Valor canónico corto: la etiqueta bonita viaja en payment_details.method_label
+        payment_method: paymentSnapshot.kind === 'card' ? 'Tarjeta' : 'Contraentrega',
         // Sin número: la tarjeta vive en order_cards
         card_reference: null,
         payment_details: paymentSnapshot,
@@ -1200,14 +1201,16 @@ export default function ProfilePage({
       cardSaveFailed = !saved.ok;
     }
 
-    if (cardRecord?.saveToProfile && buyerEmail) {
+    if (cardMeta?.saveToProfile && buyerEmail) {
       try {
         await supabase.from('buyer_payment_methods').insert([
           {
             buyer_email: buyerEmail,
             method_type: paymentSnapshot.method_label,
-            alias: cardRecord.holder || cleanContactName,
-            reference_hint: `${cardRecord.brandLabel} •••• ${cardRecord.last4}`,
+            alias: cardRecord?.holder || cleanContactName,
+            reference_hint: cardRecord
+              ? `${cardRecord.brandLabel} •••• ${cardRecord.last4}`
+              : null,
             is_default: true,
           },
         ]);
