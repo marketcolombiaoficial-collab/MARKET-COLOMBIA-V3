@@ -1,0 +1,109 @@
+.mc-card-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.mc-card-fields__hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #64748b;
+}
+
+.mc-card-fields__kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mc-card-fields__kind {
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.mc-card-fields__kind.is-active {
+  background: #123b5d;
+  border-color: #123b5d;
+  color: #f2c14e;
+}
+
+.mc-card-fields__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 480px) {
+  .mc-card-fields__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mc-field {
+  display: grid;
+  gap: 4px;
+}
+
+.mc-field label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.mc-field__soft {
+  font-weight: 400;
+  color: #94a3b8;
+}
+
+.mc-field__badge {
+  margin-left: auto;
+}
+
+.mc-field input,
+.mc-field select {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.mc-field input:focus,
+.mc-field select:focus {
+  outline: 2px solid #123b5d;
+  outline-offset: 1px;
+}
+
+.mc-field input:disabled,
+.mc-field select:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.mc-field__error {
+  font-size: 0.7rem;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.mc-card-fields__check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+}
