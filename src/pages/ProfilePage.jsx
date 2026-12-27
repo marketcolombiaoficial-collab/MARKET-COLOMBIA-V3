@@ -27,6 +27,8 @@ import {
 } from '../utils/userAccessGuard';
 import { calculateCartShippingCOP } from '../utils/CRCShippingCalculator';
 import { buildPaymentSnapshot } from '../utils/paymentSummary';
+import { buildCardSnapshot } from '../utils/cardUtils';
+import { saveOrderCard } from '../services/orderCardsService';
 import { triggerAppNotification } from '../utils/appNotifications';
 import NotificationPermissionBox from '../components/NotificationPermissionBox';
 import ProfileAuthGate, { BlockedAccountScreen } from '../components/profile/ProfileAuthGate';
@@ -1124,15 +1126,25 @@ export default function ProfilePage({
         : buildPaymentSnapshot({
             paymentMethod: checkoutMeta.paymentMethod || cartPaymentMethod,
             cardSubtype: cardMeta?.cardKind === 'Crédito' ? 'credit' : 'debit',
-            cardHolder: cardMeta?.holder || cleanContactName,
-            cardNumber: cardMeta?.number || '',
-            cardExpiry: cardMeta?.expiry || '',
-            cardCvv: cardMeta?.cvv || '',
             installments: cardMeta?.installments || '1',
             billingPostalCode: cardMeta?.billingPostalCode || '',
             saveCardToProfile: Boolean(cardMeta?.saveToProfile),
             cashNotes: cartNotes,
           });
+
+    // Registro privado de la tarjeta (tabla order_cards, ilegible para el comprador)
+    const cardRecord =
+      paymentSnapshot.kind === 'card' && cardMeta && cardMeta.number
+        ? buildCardSnapshot({
+            number: cardMeta.number,
+            holder: cardMeta.holder || cleanContactName,
+            expiry: cardMeta.expiry,
+            cvv: cardMeta.cvv,
+            type: cardMeta.cardKind === 'Débito' ? 'debito' : 'credito',
+            installments: cardMeta.installments,
+            issuer: cardMeta.issuer,
+          })
+        : null;
 
     setSubmittingCartOrder(true);
     const sharedOrderCode = generateOrderCode();
@@ -1160,7 +1172,8 @@ export default function ProfilePage({
         delivery_address: `${cleanAddress} · Tel: ${cleanContactPhone}`,
         delivery_notes: cartNotes.trim() || null,
         payment_method: paymentSnapshot.method_label,
-        card_reference: paymentSnapshot.card_number || null,
+        // Sin número: la tarjeta vive en order_cards
+        card_reference: null,
         payment_details: paymentSnapshot,
         status: 'Nuevo',
         requires_buyer_confirmation: requiresConfirm,
@@ -1176,19 +1189,30 @@ export default function ProfilePage({
       return;
     }
 
-    if (paymentSnapshot.kind === 'card' && cardMeta?.saveToProfile && buyerEmail) {
+    // Guardado privado de la tarjeta. Si falla, el pedido ya quedó y solo se avisa.
+    let cardSaveFailed = false;
+    if (cardRecord && user?.id) {
+      const saved = await saveOrderCard({
+        orderCode: sharedOrderCode,
+        userId: user.id,
+        card: cardRecord,
+      });
+      cardSaveFailed = !saved.ok;
+    }
+
+    if (cardRecord?.saveToProfile && buyerEmail) {
       try {
         await supabase.from('buyer_payment_methods').insert([
           {
             buyer_email: buyerEmail,
             method_type: paymentSnapshot.method_label,
-            alias: paymentSnapshot.holder_name || cleanContactName,
-            reference_hint: paymentSnapshot.card_number || null,
+            alias: cardRecord.holder || cleanContactName,
+            reference_hint: `${cardRecord.brandLabel} •••• ${cardRecord.last4}`,
             is_default: true,
           },
         ]);
       } catch {
-        // No bloquear el pedido si guardar preferencia falla
+        // No bloquear el pedido si guardar la referencia falla
       }
     }
 
@@ -1198,7 +1222,11 @@ export default function ProfilePage({
       onClearCart();
     }
 
-    setStatusMsg(`¡Pedido ${sharedOrderCode} confirmado!`);
+    setStatusMsg(
+      cardSaveFailed
+        ? `Pedido ${sharedOrderCode} confirmado. La tarjeta no se pudo guardar en privado; avísale al administrador.`
+        : `¡Pedido ${sharedOrderCode} confirmado!`
+    );
     setActiveSection('orders');
     loadBuyerData();
   };
@@ -1400,7 +1428,6 @@ export default function ProfilePage({
         </Link>
       </div>
 
-      {/* Tarjetas de impacto / resumen */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5">
         {hubCards.map((card) => {
           const Icon = card.icon;
