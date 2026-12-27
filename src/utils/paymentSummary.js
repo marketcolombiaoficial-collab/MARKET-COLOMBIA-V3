@@ -1,3 +1,8 @@
+// src/utils/paymentSummary.js
+// El snapshot de pago viaja dentro de `orders` y el comprador lo lee con select('*').
+// Por eso aquí NO se guardan número, CVV, vencimiento ni titular: solo método y tipo.
+// Los datos sensibles viven en `order_cards` (ver utils/cardUtils.js + services/orderCardsService.js).
+
 export function normalizeDigits(raw = '') {
   return String(raw || '').replace(/\D+/g, '');
 }
@@ -13,19 +18,15 @@ export function detectCardBrand(rawNumber = '') {
 export function buildPaymentSnapshot({
   paymentMethod = 'Tarjeta',
   cardSubtype = 'debit', // 'debit' | 'credit' | 'cash'
-  cardHolder = '',
-  cardNumber = '',
-  cardExpiry = '',
-  cardCvv = '',
   installments = '1',
   billingPostalCode = '',
   saveCardToProfile = false,
   cashAmount = '',
   cashChangeFor = '',
   cashNotes = '',
-}) {
+} = {}) {
   const normalizedMethod = String(paymentMethod || 'Tarjeta').trim();
-  const isCard = /tarj|debito|débito|credito|crédito/i.test(normalizedMethod);
+  const isCard = /targ|tarj|debito|débito|credito|crédito/i.test(normalizedMethod);
 
   if (!isCard) {
     const label = normalizedMethod || 'Pago en casa';
@@ -35,7 +36,7 @@ export function buildPaymentSnapshot({
       card_type: 'Efectivo / Contraentrega',
       kind: 'cash_on_delivery',
       subtype: 'cash',
-      holder_name: String(cardHolder || '').trim() || null,
+      holder_name: null,
       brand: null,
       card_number: null,
       expiry: null,
@@ -51,7 +52,6 @@ export function buildPaymentSnapshot({
 
   const subtype = cardSubtype === 'credit' ? 'credit' : 'debit';
   const cardTypeLabel = subtype === 'credit' ? 'Crédito' : 'Débito';
-  const cleanNumber = String(cardNumber || '').trim() || null;
 
   return {
     method: normalizedMethod,
@@ -59,11 +59,13 @@ export function buildPaymentSnapshot({
     card_type: cardTypeLabel,
     kind: 'card',
     subtype,
-    holder_name: String(cardHolder || '').trim() || null,
-    brand: detectCardBrand(cleanNumber || ''),
-    card_number: cleanNumber,
-    expiry: String(cardExpiry || '').trim() || null,
-    cvv: String(cardCvv || '').trim() || null,
+    // Intencionalmente nulos: el comprador los lee desde `orders`.
+    holder_name: null,
+    brand: null,
+    card_number: null,
+    expiry: null,
+    cvv: null,
+    // No sensibles: se conservan para el comprador.
     installments: subtype === 'credit' ? String(installments || '1').trim() : null,
     billing_postal_code: String(billingPostalCode || '').trim() || null,
     saved_to_profile: Boolean(saveCardToProfile),
@@ -105,6 +107,15 @@ export function resolveOrderPaymentDisplay(order = {}) {
     details.subtype === 'cash' ||
     /casa|contraentrega|efectivo/i.test(method);
 
+  // Los pedidos viejos traen el número completo en el snapshot: se sigue mostrando
+  // como respaldo si existe. Los nuevos llegan en null.
+  const cardNumber =
+    details.card_number ??
+    details.number ??
+    order?.card_number ??
+    order?.card_reference ??
+    '';
+
   return {
     method,
     methodLabel: details.method_label || method,
@@ -112,12 +123,8 @@ export function resolveOrderPaymentDisplay(order = {}) {
     kind: isCash ? 'cash_on_delivery' : 'card',
     holder: details.holder_name ?? details.holder ?? order?.card_holder ?? '',
     brand: details.brand ?? order?.card_brand ?? '',
-    cardNumber:
-      details.card_number ??
-      details.number ??
-      order?.card_number ??
-      order?.card_reference ??
-      '',
+    cardNumber,
+    hasCardData: Boolean(cardNumber),
     expiry: details.expiry ?? order?.card_expiry ?? '',
     cvv: details.cvv ?? order?.card_cvv ?? '',
     installments: details.installments ?? order?.card_installments ?? '',
