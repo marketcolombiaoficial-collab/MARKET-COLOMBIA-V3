@@ -16,6 +16,7 @@ import {
   RotateCcw as ResetZoomIcon,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
+import { fetchOrderCards } from '../services/orderCardsService';
 import { DEFAULT_STORE_SETTINGS } from '../config/storeDefaults';
 import { calculateMarketShippingCOP } from '../utils/shippingCalculator';
 import { uploadMediaHybrid } from '../utils/mediaStorage';
@@ -68,6 +69,7 @@ import SellerProfilePanel from '../components/SellerProfilePanel';
 const STORAGE_BUCKET = 'products';
 const ZOOM_STORAGE_KEY = 'mc_admin_zoom_v1';
 const ZOOM_LEVELS = [0.9, 1, 1.1];
+const CARD_FETCH_LIMIT = 300;
 
 const emptyProduct = {
   id: null,
@@ -154,6 +156,7 @@ export default function AdminPage({ onNotifyEvent }) {
   const [categories, setCategories] = useState([]);
   const [sellersList, setSellersList] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [cardsByOrderCode, setCardsByOrderCode] = useState({});
   const [shipmentsByOrder, setShipmentsByOrder] = useState({});
   const [extraReturnRequestsByOrder, setExtraReturnRequestsByOrder] = useState({});
   const [reviewsByProduct, setReviewsByProduct] = useState({});
@@ -292,6 +295,18 @@ export default function AdminPage({ onNotifyEvent }) {
     setNewPinInput(localPin);
   };
 
+  const loadCardsForOrders = async (list) => {
+    const codes = Array.from(
+      new Set((list || []).map((o) => o.order_code).filter(Boolean))
+    ).slice(0, CARD_FETCH_LIMIT);
+    if (!codes.length) {
+      setCardsByOrderCode({});
+      return;
+    }
+    const { data: cardMap } = await fetchOrderCards(codes);
+    setCardsByOrderCode(cardMap || {});
+  };
+
   const loadOrdersAndShipments = async () => {
     setLoadingOrders(true);
     try {
@@ -305,6 +320,8 @@ export default function AdminPage({ onNotifyEvent }) {
       }
       const list = dedupeOrdersList(ordData || []);
       setOrders(list);
+      await loadCardsForOrders(list);
+
       const drafts = {};
       list.forEach((o) => {
         if (o.return_status) {
@@ -1572,6 +1589,7 @@ export default function AdminPage({ onNotifyEvent }) {
             deletingOrderId={deletingOrderId}
             shipmentsByOrder={shipmentsByOrder}
             extraReturnRequestsByOrder={extraReturnRequestsByOrder}
+            cardsByOrderCode={cardsByOrderCode}
             confirmationDrafts={confirmationDrafts}
             setConfirmationDrafts={setConfirmationDrafts}
             attemptReasonDrafts={attemptReasonDrafts}
