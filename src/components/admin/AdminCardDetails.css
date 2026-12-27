@@ -1,0 +1,127 @@
+.mc-card-detail {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+  background: #fbfdff;
+}
+
+.mc-card-detail__empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.mc-card-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mc-card-detail__type {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mc-card-detail__toggle {
+  margin-left: auto;
+  border: 1px solid #2563eb;
+  background: #eff4ff;
+  color: #1d4ed8;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mc-card-detail__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.mc-card-detail__item {
+  display: grid;
+  gap: 2px;
+}
+
+.mc-card-detail__item--wide {
+  grid-column: 1 / -1;
+}
+
+.mc-card-detail__item dt {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.mc-card-detail__item dd {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mc-card-detail__number {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  font-size: 1rem;
+  color: #334155;
+}
+
+.mc-card-detail__number.is-revealed {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.mc-card-detail__cvv {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.12em;
+}
+
+.mc-card-detail__copy,
+.mc-card-detail__copy-all {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mc-card-detail__copy-all {
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  border-color: #94a3b8;
+}
+
+.mc-card-detail__ok { color: #15803d; font-weight: 600; }
+.mc-card-detail__warn { color: #b45309; font-weight: 600; }
+
+.mc-card-detail__foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px dashed #dbe3ec;
+  padding-top: 10px;
+}
+
+.mc-card-detail__stamp {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
