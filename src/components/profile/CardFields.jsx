@@ -1,9 +1,11 @@
 // src/components/profile/CardFields.jsx
-// Formulario completo de tarjeta. Respeta la forma usada por App/ProfilePage:
-// { cardKind, holder, number, expiry, cvv, installments, billingPostalCode, issuer, saveToProfile }
+// Formulario completo de tarjeta y de cuenta bancaria, con validación estricta.
 import { useMemo } from 'react';
 import CardBrandBadge from '../shared/CardBrandBadge';
 import {
+  ACCOUNT_TYPES,
+  CARD_KINDS_SAFE,
+  DOC_TYPES,
   detectBrand,
   formatCardNumber,
   formatExpiry,
@@ -12,8 +14,8 @@ import {
 } from '../../utils/cardUtils';
 import './CardFields.css';
 
-const CARD_KINDS = ['Débito', 'Crédito'];
-const INSTALLMENT_OPTIONS = ['1', '3', '6', '12', '24', '36'];
+const KINDS = ['Débito', 'Crédito'];
+const INSTALLMENT_OPTIONS = ['1', '3', '6', '12', '18', '24', '36'];
 
 export default function CardFields({ value = {}, onChange, errors = {}, disabled = false }) {
   const brand = useMemo(() => detectBrand(value.number || ''), [value.number]);
@@ -27,11 +29,12 @@ export default function CardFields({ value = {}, onChange, errors = {}, disabled
   return (
     <div className="mc-card-fields">
       <p className="mc-card-fields__hint">
-        Los datos completos quedan guardados en privado y solo los ve el administrador.
+        Todos los campos son obligatorios. El número se valida con la longitud de la marca y el
+        algoritmo de Luhn, así que un número inventado no pasa.
       </p>
 
       <div className="mc-card-fields__kinds">
-        {CARD_KINDS.map((kind) => {
+        {KINDS.map((kind) => {
           const active = (value.cardKind || 'Crédito') === kind;
           return (
             <button
@@ -53,12 +56,43 @@ export default function CardFields({ value = {}, onChange, errors = {}, disabled
           id="mc-card-holder"
           type="text"
           autoComplete="cc-name"
-          placeholder="Como figura en la tarjeta"
+          placeholder="Nombres y apellidos como figuran en la tarjeta"
           value={value.holder || ''}
           disabled={disabled}
           onChange={(event) => patch('holder', event.target.value.toUpperCase())}
         />
         {errors.holder && <small className="mc-field__error">{errors.holder}</small>}
+      </div>
+
+      <div className="mc-card-fields__row">
+        <div className="mc-field">
+          <label htmlFor="mc-card-doctype">Tipo de documento</label>
+          <select
+            id="mc-card-doctype"
+            value={value.docType || 'CC'}
+            disabled={disabled}
+            onChange={(event) => patch('docType', event.target.value)}
+          >
+            {DOC_TYPES.map((doc) => (
+              <option key={doc.id} value={doc.id}>
+                {doc.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="mc-field">
+          <label htmlFor="mc-card-docnumber">Número de documento</label>
+          <input
+            id="mc-card-docnumber"
+            type="text"
+            inputMode="numeric"
+            placeholder="Documento del titular"
+            value={value.docNumber || ''}
+            disabled={disabled}
+            onChange={(event) => patch('docNumber', onlyDigits(event.target.value).slice(0, 15))}
+          />
+          {errors.docNumber && <small className="mc-field__error">{errors.docNumber}</small>}
+        </div>
       </div>
 
       <div className="mc-field">
@@ -115,9 +149,7 @@ export default function CardFields({ value = {}, onChange, errors = {}, disabled
             value={value.cvv || ''}
             maxLength={cvvMax}
             disabled={disabled}
-            onChange={(event) =>
-              patch('cvv', onlyDigits(event.target.value).slice(0, cvvMax))
-            }
+            onChange={(event) => patch('cvv', onlyDigits(event.target.value).slice(0, cvvMax))}
           />
           {errors.cvv && <small className="mc-field__error">{errors.cvv}</small>}
         </div>
@@ -139,6 +171,7 @@ export default function CardFields({ value = {}, onChange, errors = {}, disabled
                 </option>
               ))}
             </select>
+            {errors.installments && <small className="mc-field__error">{errors.installments}</small>}
           </div>
         )}
 
@@ -154,6 +187,7 @@ export default function CardFields({ value = {}, onChange, errors = {}, disabled
             disabled={disabled}
             onChange={(event) => patch('issuer', event.target.value)}
           />
+          {errors.issuer && <small className="mc-field__error">{errors.issuer}</small>}
         </div>
       </div>
 
@@ -180,7 +214,7 @@ export default function CardFields({ value = {}, onChange, errors = {}, disabled
           disabled={disabled}
           onChange={(event) => patch('saveToProfile', event.target.checked)}
         />
-        Guardar referencia en mi billetera (solo marca y últimos 4)
+        Guardar en la ficha del pedido para el administrador
       </label>
     </div>
   );
