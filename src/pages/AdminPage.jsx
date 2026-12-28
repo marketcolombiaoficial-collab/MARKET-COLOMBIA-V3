@@ -14,6 +14,7 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw as ResetZoomIcon,
+  NotebookPen,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { fetchOrderCards } from '../services/orderCardsService';
@@ -63,6 +64,7 @@ import AdminBuyersTab from '../components/admin/AdminBuyersTab';
 import AdminMailboxTab from '../components/admin/AdminMailboxTab';
 import AdminCategoriesTab from '../components/admin/AdminCategoriesTab';
 import AdminSettingsTab from '../components/admin/AdminSettingsTab';
+import AdminNotepad from '../components/admin/AdminNotepad';
 import MetricsAndCalculatorTab from '../components/admin/MetricsAndCalculatorTab';
 import SellerProfilePanel from '../components/SellerProfilePanel';
 
@@ -1446,6 +1448,7 @@ export default function AdminPage({ onNotifyEvent }) {
     { id: 'sellers', label: 'Vendedores', icon: Users },
     { id: 'reviews', label: 'Reseñas', icon: Star },
     { id: 'mailbox', label: 'Buzón / Avisos', icon: Mail },
+    { id: 'notepad', label: 'Bloc de notas', icon: NotebookPen },
     { id: 'categories', label: 'Categorías', icon: FolderTree },
     { id: 'settings', label: 'Tienda y Acceso', icon: Settings },
   ];
@@ -1768,6 +1771,8 @@ export default function AdminPage({ onNotifyEvent }) {
             knownBuyers={uniqueEmails}
           />
         )}
+
+        {activeTab === 'notepad' && <AdminNotepad userEmail={currentUserEmail} />}
 
         {activeTab === 'categories' && (
           <AdminCategoriesTab
