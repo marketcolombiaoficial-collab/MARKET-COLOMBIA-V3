@@ -22,6 +22,8 @@ import { formatCOP } from '../../utils/formatCOP';
 import NotificationPermissionBox from '../NotificationPermissionBox';
 import SoundSettingsPanel from '../SoundSettingsPanel';
 import HiddenProfileSoundBox from '../HiddenProfileSoundBox';
+// FIX: lista completa de formas de pago con bloqueo de borrado a las 72 h
+import MyPaymentMethods from './MyPaymentMethods';
 
 export default function ProfileAccountTabs({
   activeSection,
@@ -66,7 +68,6 @@ export default function ProfileAccountTabs({
   payDefault,
   setPayDefault,
   onAddPaymentPref,
-  onDeletePaymentPref,
   newPassword,
   setNewPassword,
   newPasswordRepeat,
@@ -83,6 +84,8 @@ export default function ProfileAccountTabs({
   onSignOutFromSettings,
   customSoundsMap = null,
   onSoundsSaved = null,
+  // FIX: canal de error hacia ProfilePage
+  onPaymentError = null,
 }) {
   if (activeSection === 'addresses') {
     return (
@@ -557,10 +560,14 @@ export default function ProfileAccountTabs({
   }
 
   if (activeSection === 'payments_help') {
-    // Flujo de Pagos, Seguridad y Ayuda conservado tal cual (buyer_payment_methods y placeholder de tarjeta)
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-6 space-y-5">
+          {/* FIX: lista completa con todos los campos y bloqueo de borrado a las 72 h */}
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md">
+            <MyPaymentMethods userEmail={user?.email} onError={onPaymentError} />
+          </div>
+
           <form
             onSubmit={onAddPaymentPref}
             className="bg-gradient-to-br from-white via-slate-50 to-amber-50/40 rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-md space-y-4"
@@ -570,14 +577,15 @@ export default function ProfileAccountTabs({
                 <div className="w-10 h-10 rounded-2xl bg-[#123B5D] text-[#F2C14E] flex items-center justify-center">
                   <CreditCard className="w-5 h-5" />
                 </div>
-                <h2 className="text-lg font-black text-[#123B5D]">Formas de pago</h2>
+                <h2 className="text-lg font-black text-[#123B5D]">Agregar una referencia</h2>
               </div>
               <span className="text-[11px] font-extrabold bg-white border border-slate-200 text-slate-700 px-3 py-1 rounded-full">
-                {paymentMethods.length} guardada(s)
+                {paymentMethods.length} referencia(s)
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Registra tu forma de pago preferida para agilizar tus compras en Market Colombia.
+              Para Nequi, transferencia o pago en casa. Las tarjetas con todos sus datos se crean
+              solas al confirmar un pedido con tarjeta y aparecen arriba.
             </p>
 
             <div>
@@ -611,13 +619,13 @@ export default function ProfileAccountTabs({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Número completo de la tarjeta o datos de pago
+                Dato o referencia de pago
               </label>
               <input
                 type="text"
                 value={payHint}
                 onChange={(e) => setPayHint(e.target.value)}
-                placeholder="Ingresa el número completo de la tarjeta"
+                placeholder="Número de cuenta, celular de Nequi o número de tarjeta"
                 className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
               />
             </div>
@@ -635,37 +643,9 @@ export default function ProfileAccountTabs({
               type="submit"
               className="w-full py-3.5 rounded-xl bg-[#123B5D] hover:bg-[#0C2942] text-white font-black text-sm shadow-md transition-all duration-200 hover:-translate-y-0.5"
             >
-              Guardar forma de pago
+              Guardar referencia
             </button>
           </form>
-
-          <div className="space-y-3">
-            {paymentMethods.map((pm) => (
-              <div
-                key={pm.id}
-                className="rounded-2xl bg-gradient-to-r from-[#0C2942] to-[#1A4E7A] text-white p-4 flex items-center justify-between gap-3 shadow-md transition-all duration-200 hover:-translate-y-0.5"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <CreditCard className="w-4 h-4 text-[#F2C14E]" />
-                    <p className="font-extrabold text-sm">
-                      {pm.method_type} · <span className="text-[#F2C14E]">{pm.alias}</span>
-                    </p>
-                  </div>
-                  {pm.reference_hint && (
-                    <p className="text-xs text-slate-200 pl-6">{pm.reference_hint}</p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onDeletePaymentPref(pm.id)}
-                  className="p-2 rounded-xl bg-white/15 hover:bg-red-500 text-white transition"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
         </div>
 
         <div className="lg:col-span-6 space-y-6 h-fit">
