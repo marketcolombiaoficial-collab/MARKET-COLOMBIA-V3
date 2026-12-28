@@ -1,11 +1,23 @@
 // src/utils/cardUtils.js
 // Utilidades puras de tarjeta: franquicia, formateo, Luhn, vencimiento,
-// enmascarado y snapshot privado para la tabla order_cards.
+// validación estricta y payload para la función save_order_card.
 // Sin dependencias de React ni del DOM.
 
 export const CARD_TYPES = [
   { id: 'credito', label: 'Crédito' },
   { id: 'debito', label: 'Débito' },
+];
+
+export const DOC_TYPES = [
+  { id: 'CC', label: 'Cédula de ciudadanía' },
+  { id: 'CE', label: 'Cédula de extranjería' },
+  { id: 'NIT', label: 'NIT' },
+  { id: 'PAS', label: 'Pasaporte' },
+];
+
+export const ACCOUNT_TYPES = [
+  { id: 'ahorros', label: 'Ahorros' },
+  { id: 'corriente', label: 'Corriente' },
 ];
 
 export const INSTALLMENT_OPTIONS = [1, 3, 6, 12, 18, 24, 36];
@@ -31,6 +43,17 @@ export const CARD_BRANDS = [
   { id: 'discover', label: 'Discover', test: /^(?:6011|65\d|64[4-9]\d)/, gaps: [4, 8, 12], lengths: [16, 19], cvvLengths: [3], color: '#f76b1c' },
   { id: 'visa', label: 'Visa', test: /^4/, gaps: [4, 8, 12], lengths: [13, 16, 19], cvvLengths: [3], color: '#1a1f71' },
 ];
+
+const HOLDER_RE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' .-]+$/;
+const LETTER_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/;
+const REPEATED_RE = /^(\d)\1+$/;
+
+const DOC_RULES = {
+  CC: { min: 6, max: 10, label: 'La cédula debe tener entre 6 y 10 dígitos.' },
+  CE: { min: 6, max: 12, label: 'La cédula de extranjería debe tener entre 6 y 12 dígitos.' },
+  NIT: { min: 9, max: 11, label: 'El NIT debe tener entre 9 y 11 dígitos.' },
+  PAS: { min: 5, max: 15, label: 'El pasaporte debe tener entre 5 y 15 caracteres.' },
+};
 
 export function onlyDigits(value = '') {
   return String(value).replace(/\D+/g, '');
@@ -121,26 +144,51 @@ export function parseExpiry(value) {
   };
 }
 
-export function validateCard(form = {}, { requireCvv = true } = {}) {
+export function validateDocument(docType = 'CC', rawDoc = '') {
+  const doc = onlyDigits(rawDoc);
+  const rule = DOC_RULES[docType] || DOC_RULES.CC;
+
+  if (!doc) return 'Ingresa el número de documento del titular.';
+  if (docType !== 'PAS' && REPEATED_RE.test(doc)) return 'El documento tiene todos los dígitos iguales.';
+  if (doc.length < rule.min || doc.length > rule.max) return rule.label;
+  if (docType === 'NIT' && /^0/.test(doc)) return 'El NIT no empieza por cero.';
+  return '';
+}
+
+export function validateHolder(rawHolder = '') {
+  const holder = String(rawHolder || '').trim().replace(/\s+/g, ' ');
+  if (!holder) return 'Ingresa el nombre del titular.';
+  if (holder.length < 6) return 'Escribe nombre y apellido del titular.';
+  if (/\d/.test(holder)) return 'El nombre del titular no lleva números.';
+  if (!HOLDER_RE.test(holder)) return 'Solo letras, espacios, punto y guion.';
+  if (!LETTER_RE.test(holder)) return 'El titular debe tener letras.';
+  if (holder.split(' ').filter(Boolean).length < 2) return 'Falta el apellido del titular.';
+  return '';
+}
+
+export function validateCard(form = {}, { requireCvv = true, docType = 'CC' } = {}) {
   const errors = {};
   const number = onlyDigits(form.number);
   const brand = detectBrand(number);
   const exp = parseExpiry(form.expiry);
   const cvv = onlyDigits(form.cvv);
-  const holder = String(form.holder || '').trim();
 
   if (!number) errors.number = 'Ingresa el número de la tarjeta.';
+  else if (number.length < 12) errors.number = 'El número es demasiado corto.';
+  else if (REPEATED_RE.test(number)) errors.number = 'Todos los dígitos son iguales (número de relleno).';
+  else if (/^0/.test(number)) errors.number = 'Un número de tarjeta no empieza por cero.';
   else if (!brand.lengths.includes(number.length)) {
     errors.number = `La longitud no corresponde a ${brand.label} (${brand.lengths.join('/')} dígitos).`;
   } else if (!luhnCheck(number)) {
-    errors.number = 'El número no pasa la validación Luhn.';
+    errors.number = 'El número no pasa la validación Luhn. Revisa los dígitos.';
   }
 
-  if (holder.length < 3) errors.holder = 'Ingresa el nombre del titular.';
-  else if (!/[a-zA-ZáéíóúÁÉÍÓÚñÑ]/.test(holder)) errors.holder = 'El titular debe incluir letras.';
+  const holderError = validateHolder(form.holder);
+  if (holderError) errors.holder = holderError;
 
   if (!exp.complete) errors.expiry = 'Vencimiento inválido (MM/AA).';
   else if (exp.expired) errors.expiry = 'La tarjeta está vencida.';
+  else if (exp.year - new Date().getFullYear() > 15) errors.expiry = 'El año de vencimiento está demasiado lejos.';
 
   if (requireCvv) {
     if (!cvv) errors.cvv = 'Ingresa el CVV.';
@@ -149,7 +197,41 @@ export function validateCard(form = {}, { requireCvv = true } = {}) {
     }
   }
 
+  const docError = validateDocument(docType, form.docNumber);
+  if (docError) errors.docNumber = docError;
+
+  if (form.installments && !INSTALLMENT_OPTIONS.includes(Number(form.installments))) {
+    errors.installments = 'Cuotas no válidas.';
+  }
+
+  if (form.issuer && String(form.issuer).trim().length < 3) {
+    errors.issuer = 'El banco emisor es demasiado corto.';
+  }
+
   return { ok: Object.keys(errors).length === 0, errors, brand };
+}
+
+export function validateBank(form = {}) {
+  const errors = {};
+  const bank = String(form.bankName || '').trim();
+  const account = onlyDigits(form.accountNumber);
+
+  if (bank.length < 3) errors.bankName = 'Escribe el nombre del banco.';
+  else if (!HOLDER_RE.test(bank)) errors.bankName = 'El banco solo lleva letras.';
+
+  if (!form.accountType) errors.accountType = 'Indica si la cuenta es de ahorros o corriente.';
+
+  if (!account) errors.accountNumber = 'Ingresa el número de cuenta.';
+  else if (account.length < 8 || account.length > 20) errors.accountNumber = 'La cuenta tiene entre 8 y 20 dígitos.';
+  else if (REPEATED_RE.test(account)) errors.accountNumber = 'La cuenta tiene todos los dígitos iguales.';
+
+  const holderError = validateHolder(form.holder);
+  if (holderError) errors.holder = holderError;
+
+  const docError = validateDocument(form.docType || 'CC', form.docNumber);
+  if (docError) errors.docNumber = docError;
+
+  return { ok: Object.keys(errors).length === 0, errors };
 }
 
 export function buildCardSnapshot(form = {}) {
@@ -174,9 +256,54 @@ export function buildCardSnapshot(form = {}) {
     cvvLength: cvv.length,
     installments: Number(form.installments) || 1,
     issuer: String(form.issuer || '').trim(),
+    docType: form.docType || 'CC',
+    docNumber: onlyDigits(form.docNumber),
     saveToProfile: Boolean(form.saveToProfile),
     luhnOk: luhnCheck(number),
     capturedAt: new Date().toISOString(),
+  };
+}
+
+/** Payload listo para la función save_order_card. */
+export function buildCardPayload(form = {}) {
+  const kind = form.kind === 'bank' ? 'bank' : 'card';
+  const pan = onlyDigits(kind === 'bank' ? form.accountNumber : form.number);
+  const doc = onlyDigits(form.docNumber);
+  const holder = String(form.holder || '').trim().toUpperCase().replace(/\s+/g, ' ');
+
+  const base = {
+    kind,
+    holder,
+    doc_type: form.docType || 'CC',
+    doc_number: doc,
+    card_number: pan,
+    is_default: form.isDefault ? 'true' : 'false',
+    extra: { source: 'perfil_cart' },
+  };
+
+  if (kind === 'bank') {
+    return {
+      ...base,
+      bank_name: String(form.bankName || '').trim(),
+      account_type: form.accountType || '',
+    };
+  }
+
+  const brand = detectBrand(pan);
+  const exp = parseExpiry(form.expiry);
+  const cvv = onlyDigits(form.cvv);
+
+  return {
+    ...base,
+    card_type: form.type === 'debito' ? 'debito' : 'credito',
+    brand: brand.id,
+    brand_label: brand.label,
+    exp_month: exp.month,
+    exp_year: String(exp.year || ''),
+    cvv,
+    installments: String(Number(form.installments) || 1),
+    issuer: String(form.issuer || '').trim(),
+    luhn_ok: luhnCheck(pan) ? 'true' : 'false',
   };
 }
 
