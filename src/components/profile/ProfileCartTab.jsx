@@ -14,6 +14,8 @@ import CardFields from './CardFields';
 const EMPTY_CARD_DETAILS = {
   cardKind: 'Crédito',
   holder: '',
+  docType: 'CC',
+  docNumber: '',
   number: '',
   expiry: '',
   cvv: '',
@@ -321,12 +323,19 @@ export default function ProfileCartTab({
     }
 
     if (localPayment === 'Tarjeta') {
-      const check = validateCard({
-        number: localCard.number,
-        holder: localCard.holder || cleanContactName,
-        expiry: localCard.expiry,
-        cvv: localCard.cvv,
-      });
+      const check = validateCard(
+        {
+          number: localCard.number,
+          holder: localCard.holder || cleanContactName,
+          expiry: localCard.expiry,
+          cvv: localCard.cvv,
+          docType: localCard.docType || 'CC',
+          docNumber: localCard.docNumber,
+          installments: localCard.installments,
+          issuer: localCard.issuer,
+        },
+        { requireCvv: true, docType: localCard.docType || 'CC' }
+      );
       if (!check.ok) {
         e.preventDefault();
         setCardErrors(check.errors);
