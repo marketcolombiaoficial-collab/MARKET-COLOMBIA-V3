@@ -27,7 +27,8 @@ import {
 } from '../utils/userAccessGuard';
 import { calculateCartShippingCOP } from '../utils/CRCShippingCalculator';
 import { buildPaymentSnapshot } from '../utils/paymentSummary';
-import { buildCardSnapshot } from '../utils/cardUtils';
+// FIX: se usa buildCardPayload (con documento) en vez de buildCardSnapshot
+import { buildCardPayload, validateCard } from '../utils/cardUtils';
 import { saveOrderCard } from '../services/orderCardsService';
 import { triggerAppNotification } from '../utils/appNotifications';
 import NotificationPermissionBox from '../components/NotificationPermissionBox';
@@ -1132,19 +1133,45 @@ export default function ProfilePage({
             cashNotes: cartNotes,
           });
 
-    // Registro privado de la tarjeta (tabla order_cards, ilegible para el comprador)
-    const cardRecord =
+    // FIX: payload del RPC con documento incluido
+    const cardPayload =
       paymentSnapshot.kind === 'card' && cardMeta && cardMeta.number
-        ? buildCardSnapshot({
+        ? buildCardPayload({
+            kind: 'card',
             number: cardMeta.number,
             holder: cardMeta.holder || cleanContactName,
+            docType: cardMeta.docType || 'CC',
+            docNumber: cardMeta.docNumber,
             expiry: cardMeta.expiry,
             cvv: cardMeta.cvv,
             type: cardMeta.cardKind === 'Débito' ? 'debito' : 'credito',
             installments: cardMeta.installments,
             issuer: cardMeta.issuer,
+            saveToProfile: cardMeta.saveToProfile,
           })
         : null;
+
+    // FIX: segunda barrera de validación antes de crear la orden
+    if (paymentSnapshot.kind === 'card') {
+      const check = validateCard(
+        {
+          number: cardMeta?.number,
+          holder: cardMeta?.holder || cleanContactName,
+          expiry: cardMeta?.expiry,
+          cvv: cardMeta?.cvv,
+          docType: cardMeta?.docType || 'CC',
+          docNumber: cardMeta?.docNumber,
+          installments: cardMeta?.installments,
+          issuer: cardMeta?.issuer,
+        },
+        { requireCvv: true, docType: cardMeta?.docType || 'CC' }
+      );
+      if (!check.ok) {
+        const detalle = Object.values(check.errors).join(' ');
+        setErrorMsg(`Revisa los datos de la tarjeta: ${detalle}`);
+        return;
+      }
+    }
 
     setSubmittingCartOrder(true);
     const sharedOrderCode = generateOrderCode();
@@ -1171,9 +1198,7 @@ export default function ProfilePage({
         buyer_email: user.email,
         delivery_address: `${cleanAddress} · Tel: ${cleanContactPhone}`,
         delivery_notes: cartNotes.trim() || null,
-        // Valor canónico corto: la etiqueta bonita viaja en payment_details.method_label
         payment_method: paymentSnapshot.kind === 'card' ? 'Tarjeta' : 'Contraentrega',
-        // Sin número: la tarjeta vive en order_cards
         card_reference: null,
         payment_details: paymentSnapshot,
         status: 'Nuevo',
@@ -1190,32 +1215,16 @@ export default function ProfilePage({
       return;
     }
 
-    // Guardado privado de la tarjeta. Si falla, el pedido ya quedó y solo se avisa.
-    let cardSaveFailed = false;
-    if (cardRecord && user?.id) {
+    // FIX: guardado por RPC (security definer) y error expuesto, ya sin insert manual duplicado
+    let cardSaveError = '';
+    if (cardPayload && user?.id) {
       const saved = await saveOrderCard({
         orderCode: sharedOrderCode,
         userId: user.id,
-        card: cardRecord,
+        card: cardPayload,
       });
-      cardSaveFailed = !saved.ok;
-    }
-
-    if (cardMeta?.saveToProfile && buyerEmail) {
-      try {
-        await supabase.from('buyer_payment_methods').insert([
-          {
-            buyer_email: buyerEmail,
-            method_type: paymentSnapshot.method_label,
-            alias: cardRecord?.holder || cleanContactName,
-            reference_hint: cardRecord
-              ? `${cardRecord.brandLabel} •••• ${cardRecord.last4}`
-              : null,
-            is_default: true,
-          },
-        ]);
-      } catch {
-        // No bloquear el pedido si guardar la referencia falla
+      if (!saved.ok) {
+        cardSaveError = saved.error?.message || 'error desconocido';
       }
     }
 
@@ -1225,11 +1234,18 @@ export default function ProfilePage({
       onClearCart();
     }
 
-    setStatusMsg(
-      cardSaveFailed
-        ? `Pedido ${sharedOrderCode} confirmado. La tarjeta no se pudo guardar en privado; avísale al administrador.`
-        : `¡Pedido ${sharedOrderCode} confirmado!`
-    );
+    if (cardSaveError) {
+      setErrorMsg(
+        `Pedido ${sharedOrderCode} creado, pero la tarjeta NO se guardó: ${cardSaveError}. Vuelve a capturarla desde el pedido.`
+      );
+      setStatusMsg(`Pedido ${sharedOrderCode} confirmado con incidencia en el pago.`);
+    } else {
+      setStatusMsg(
+        paymentSnapshot.kind === 'card'
+          ? `¡Pedido ${sharedOrderCode} confirmado con tarjeta guardada!`
+          : `¡Pedido ${sharedOrderCode} confirmado!`
+      );
+    }
     setActiveSection('orders');
     loadBuyerData();
   };
