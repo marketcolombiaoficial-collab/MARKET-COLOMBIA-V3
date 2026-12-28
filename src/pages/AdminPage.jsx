@@ -14,7 +14,7 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw as ResetZoomIcon,
-  NotebookPen,
+  FileText,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { fetchOrderCards } from '../services/orderCardsService';
@@ -1448,7 +1448,7 @@ export default function AdminPage({ onNotifyEvent }) {
     { id: 'sellers', label: 'Vendedores', icon: Users },
     { id: 'reviews', label: 'Reseñas', icon: Star },
     { id: 'mailbox', label: 'Buzón / Avisos', icon: Mail },
-    { id: 'notepad', label: 'Bloc de notas', icon: NotebookPen },
+    { id: 'notepad', label: 'Bloc de notas', icon: FileText },
     { id: 'categories', label: 'Categorías', icon: FolderTree },
     { id: 'settings', label: 'Tienda y Acceso', icon: Settings },
   ];
