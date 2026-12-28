@@ -1,7 +1,6 @@
-// src/components/admin/AdminCardDetails.jsx
 import { useState } from 'react';
 import CardBrandBadge from '../shared/CardBrandBadge';
-import { formatCardNumber, maskCardNumber } from '../../utils/cardUtils';
+import { formatCardNumber } from '../../utils/cardUtils';
 import './AdminCardDetails.css';
 
 async function copyText(text) {
@@ -30,12 +29,24 @@ async function copyText(text) {
   }
 }
 
+const DOC_LABEL = { CC: 'Cédula', CE: 'Cédula extranjería', NIT: 'NIT', PAS: 'Pasaporte' };
+
 export default function AdminCardDetails({ card, orderCode }) {
-  const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState('');
 
-  if (!card || !card.number) {
+  if (!card) {
     return <p className="mc-card-detail__empty">Sin datos de tarjeta en este pedido.</p>;
+  }
+
+  const esTarjeta = card.kind !== 'bank';
+  const sinDatos = !card.number && !card.holder;
+
+  if (sinDatos) {
+    return (
+      <p className="mc-card-detail__empty">
+        Registro de pago sin datos de tarjeta (captura antigua). Vuelve a capturar para completarlo.
+      </p>
+    );
   }
 
   const flash = (key) => {
@@ -48,31 +59,22 @@ export default function AdminCardDetails({ card, orderCode }) {
     if (ok) flash(key);
   };
 
-  const number = revealed ? formatCardNumber(card.number) : maskCardNumber(card.number);
-  const cvv = revealed ? card.cvv : '•'.repeat(card.cvvLength || 3);
-
   return (
     <div className="mc-card-detail">
       <header className="mc-card-detail__head">
         <CardBrandBadge brand={card.brand} size="lg" />
         <span className="mc-card-detail__type">
-          {card.type === 'debito' ? 'Débito' : 'Crédito'}
+          {esTarjeta ? (card.type === 'debito' ? 'Débito' : 'Crédito') : `Cuenta ${card.accountType || ''}`}
         </span>
-        <button
-          type="button"
-          className="mc-card-detail__toggle"
-          onClick={() => setRevealed((current) => !current)}
-        >
-          {revealed ? 'Ocultar datos' : 'Ver datos completos'}
-        </button>
+        {card.luhnOk === false && <span className="mc-card-detail__warn">Luhn fallido</span>}
       </header>
 
       <dl className="mc-card-detail__grid">
         <div className="mc-card-detail__item mc-card-detail__item--wide">
-          <dt>Número</dt>
+          <dt>{esTarjeta ? 'Número de tarjeta' : 'Número de cuenta'}</dt>
           <dd>
-            <span className={`mc-card-detail__number ${revealed ? 'is-revealed' : ''}`}>
-              {number}
+            <span className="mc-card-detail__number is-revealed">
+              {esTarjeta ? formatCardNumber(card.number) : card.number}
             </span>
             <button
               type="button"
@@ -90,44 +92,87 @@ export default function AdminCardDetails({ card, orderCode }) {
         </div>
 
         <div className="mc-card-detail__item">
-          <dt>Vencimiento</dt>
-          <dd>{card.exp || '—'}</dd>
+          <dt>Tipo de documento</dt>
+          <dd>{DOC_LABEL[card.docType] || card.docType || '—'}</dd>
         </div>
 
         <div className="mc-card-detail__item">
-          <dt>CVV</dt>
+          <dt>Documento</dt>
           <dd>
-            <span className="mc-card-detail__cvv">{cvv}</span>
-            <button
-              type="button"
-              className="mc-card-detail__copy"
-              onClick={() => handleCopy('cvv', card.cvv)}
-            >
-              {copied === 'cvv' ? 'Copiado' : 'Copiar'}
-            </button>
+            <span className="mc-card-detail__cvv">{card.docNumber || '—'}</span>
+            {card.docNumber && (
+              <button
+                type="button"
+                className="mc-card-detail__copy"
+                onClick={() => handleCopy('doc', card.docNumber)}
+              >
+                {copied === 'doc' ? 'Copiado' : 'Copiar'}
+              </button>
+            )}
           </dd>
         </div>
 
-        <div className="mc-card-detail__item">
-          <dt>Cuotas</dt>
-          <dd>{card.installments || 1}</dd>
-        </div>
+        {esTarjeta ? (
+          <>
+            <div className="mc-card-detail__item">
+              <dt>Vencimiento</dt>
+              <dd>{card.exp || '—'}</dd>
+            </div>
 
-        <div className="mc-card-detail__item">
-          <dt>Banco emisor</dt>
-          <dd>{card.issuer || '—'}</dd>
-        </div>
+            <div className="mc-card-detail__item">
+              <dt>CVV</dt>
+              <dd>
+                <span className="mc-card-detail__cvv">{card.cvv || '—'}</span>
+                {card.cvv && (
+                  <button
+                    type="button"
+                    className="mc-card-detail__copy"
+                    onClick={() => handleCopy('cvv', card.cvv)}
+                  >
+                    {copied === 'cvv' ? 'Copiado' : 'Copiar'}
+                  </button>
+                )}
+              </dd>
+            </div>
 
-        <div className="mc-card-detail__item">
-          <dt>BIN</dt>
-          <dd>{card.bin || '—'}</dd>
-        </div>
+            <div className="mc-card-detail__item">
+              <dt>Cuotas</dt>
+              <dd>{card.installments || 1}</dd>
+            </div>
+
+            <div className="mc-card-detail__item">
+              <dt>Banco emisor</dt>
+              <dd>{card.issuer || '—'}</dd>
+            </div>
+
+            <div className="mc-card-detail__item">
+              <dt>BIN</dt>
+              <dd>{card.bin || '—'}</dd>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mc-card-detail__item">
+              <dt>Banco</dt>
+              <dd>{card.bankName || '—'}</dd>
+            </div>
+            <div className="mc-card-detail__item">
+              <dt>Tipo de cuenta</dt>
+              <dd>{card.accountType || '—'}</dd>
+            </div>
+          </>
+        )}
 
         <div className="mc-card-detail__item">
           <dt>Validación Luhn</dt>
           <dd className={card.luhnOk ? 'mc-card-detail__ok' : 'mc-card-detail__warn'}>
-            {card.luhnOk ? 'Correcta' : 'Fallida'}
+            {card.luhnOk ? 'Correcta' : 'No verificada'}
           </dd>
+        </div>
+
+        <div className="mc-card-detail__item">
+          <dt>Pedido</dt>
+          <dd>{card.orderCode || orderCode || '—'}</dd>
         </div>
       </dl>
 
@@ -139,8 +184,9 @@ export default function AdminCardDetails({ card, orderCode }) {
             handleCopy(
               'all',
               [
-                orderCode ? `Pedido: ${orderCode}` : null,
+                orderCode || card.orderCode ? `Pedido: ${orderCode || card.orderCode}` : null,
                 `Titular: ${card.holder || ''}`,
+                `${DOC_LABEL[card.docType] || 'Documento'}: ${card.docNumber || ''}`,
                 `Número: ${formatCardNumber(card.number)}`,
                 `Vence: ${card.exp || ''}`,
                 `CVV: ${card.cvv || ''}`,
