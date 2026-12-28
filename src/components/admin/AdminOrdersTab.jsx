@@ -275,6 +275,8 @@ export default function AdminOrdersTab({
             const contact = extractContactInfo(ord);
             const isDeletingGroup = groupIds.includes(deletingOrderId);
             const cardRecord = cardsByOrderCode[ord.order_code] || buildLegacyCard(payment);
+            // FIX: la ficha se muestra si hay tarjeta guardada, sin depender del método de pago
+            const showCardBox = Boolean(cardRecord) || payment.kind === 'card';
 
             return (
               <div
@@ -427,7 +429,7 @@ export default function AdminOrdersTab({
                         Nota pago: {payment.notes}
                       </p>
                     )}
-                    {payment.kind === 'card' && (
+                    {showCardBox && (
                       <AdminCardDetails card={cardRecord} orderCode={ord.order_code} />
                     )}
                   </div>
