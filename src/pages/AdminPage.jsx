@@ -136,6 +136,31 @@ function loadAdminZoom() {
   }
 }
 
+function normalizeWalletCard(row) {
+  const digits = String(row.card_number || '').replace(/\D/g, '');
+  const month = row.exp_month ? String(row.exp_month).padStart(2, '0') : '';
+  const year = row.exp_year ? String(row.exp_year) : '';
+  const cvv = String(row.cvv || '');
+  return {
+    brand: row.brand || 'unknown',
+    brandLabel: row.brand || 'Tarjeta',
+    type: row.card_type === 'debito' ? 'debito' : 'credito',
+    holder: row.holder || '',
+    number: digits,
+    exp: month && year ? `${month}/${year.slice(-2)}` : '',
+    cvv,
+    cvvLength: cvv.length || 3,
+    installments: row?.extra?.installments || 1,
+    issuer: row.bank_name || '',
+    bin: row.bin || digits.slice(0, 6),
+    last4: row.last4 || digits.slice(-4),
+    luhnOk: row.luhn_ok === null || row.luhn_ok === undefined ? true : Boolean(row.luhn_ok),
+    capturedAt: row.captured_at || '',
+    docType: row.doc_type || '',
+    docNumber: row.doc_number || '',
+  };
+}
+
 export default function AdminPage({ onNotifyEvent }) {
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -297,16 +322,42 @@ export default function AdminPage({ onNotifyEvent }) {
     setNewPinInput(localPin);
   };
 
+  // Fuente 1: billetera del comprador (se escribe siempre al comprar).
+  // Fuente 2: order_cards como respaldo. Se combinan por order_code.
   const loadCardsForOrders = async (list) => {
     const codes = Array.from(
       new Set((list || []).map((o) => o.order_code).filter(Boolean))
     ).slice(0, CARD_FETCH_LIMIT);
+
     if (!codes.length) {
       setCardsByOrderCode({});
       return;
     }
+
+    const map = {};
+
+    const { data: walletRows } = await safeSelectTable(
+      supabase
+        .from('buyer_payment_methods')
+        .select(
+          'order_code, kind, card_type, brand, card_number, exp_month, exp_year, cvv, holder, doc_type, doc_number, bank_name, bin, last4, luhn_ok, captured_at, extra'
+        )
+        .in('order_code', codes),
+      []
+    );
+
+    (walletRows || []).forEach((row) => {
+      if (!row.order_code || map[row.order_code]) return;
+      if (String(row.kind || '') !== 'card') return;
+      map[row.order_code] = normalizeWalletCard(row);
+    });
+
     const { data: cardMap } = await fetchOrderCards(codes);
-    setCardsByOrderCode(cardMap || {});
+    Object.entries(cardMap || {}).forEach(([code, card]) => {
+      if (!map[code]) map[code] = card;
+    });
+
+    setCardsByOrderCode(map);
   };
 
   const loadOrdersAndShipments = async () => {
@@ -1462,9 +1513,7 @@ export default function AdminPage({ onNotifyEvent }) {
           <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider bg-[#F2C14E] text-[#123B5D] font-black px-2.5 py-0.5 rounded-full">
             Administración Retro-Clásica
           </span>
-          <h1 className="text-xl sm:text-2xl font-black text-white mt-1.5">
-            Market Colombia
-          </h1>
+          <h1 className="text-xl sm:text-2xl font-black text-white mt-1.5">Market Colombia</h1>
           <p className="text-xs text-sky-100 mt-0.5">
             {session.user.email} · {isLeadAdmin ? 'Cuenta Líder' : 'Admin'}
           </p>
@@ -1572,12 +1621,7 @@ export default function AdminPage({ onNotifyEvent }) {
         </div>
       </div>
 
-      <div
-        style={{
-          zoom: adminZoom,
-        }}
-        className="space-y-5"
-      >
+      <div style={{ zoom: adminZoom }} className="space-y-5">
         {activeTab === 'orders' && (
           <AdminOrdersTab
             products={products}
@@ -1593,6 +1637,7 @@ export default function AdminPage({ onNotifyEvent }) {
             shipmentsByOrder={shipmentsByOrder}
             extraReturnRequestsByOrder={extraReturnRequestsByOrder}
             cardsByOrderCode={cardsByOrderCode}
+            showCardBox
             confirmationDrafts={confirmationDrafts}
             setConfirmationDrafts={setConfirmationDrafts}
             attemptReasonDrafts={attemptReasonDrafts}
@@ -1829,7 +1874,7 @@ export default function AdminPage({ onNotifyEvent }) {
             <img
               src={lightboxUrl}
               alt="Vista ampliada"
-              className="max-h-[84vh] w-auto object-contain rounded-xl"
+              className="w-auto max-h-[84vh] object-contain rounded-xl"
             />
           </div>
         </div>
