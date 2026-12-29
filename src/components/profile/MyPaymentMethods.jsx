@@ -1,10 +1,24 @@
 // src/components/profile/MyPaymentMethods.jsx
-// Lista del comprador con datos completos, revelado y candado de borrado de 72 h.
+// Billetera del comprador. Banda horizontal, revelado por fila, candado de 72 h.
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, Eye, EyeOff, Lock, RefreshCw, Star, Trash2 } from 'lucide-react';
+import {
+  CreditCard,
+  Eye,
+  EyeOff,
+  Lock,
+  RefreshCw,
+  Star,
+  Trash2,
+  Copy,
+  Check,
+  Landmark,
+  ShieldAlert,
+} from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import './MyPaymentMethods.css';
 
 const LOCK_HOURS = 72;
+const DOC_LABEL = { CC: 'Cédula', CE: 'Cédula extranjería', NIT: 'NIT', PAS: 'Pasaporte' };
 
 function firstOf(row, keys, fallback = '') {
   for (const key of keys) {
@@ -19,14 +33,11 @@ function firstOf(row, keys, fallback = '') {
 function normalize(row) {
   const expMonth = firstOf(row, ['exp_month']);
   const expYear = firstOf(row, ['exp_year']);
-  const exp =
-    expMonth && expYear
-      ? `${String(expMonth).padStart(2, '0')}/${String(expYear).slice(-2)}`
-      : '';
   return {
     id: row.id,
     methodType: firstOf(row, ['method_type', 'kind'], 'Forma de pago'),
     isCash: String(row.kind || '').toLowerCase() === 'cash',
+    isBank: String(row.kind || '').toLowerCase() === 'bank',
     alias: firstOf(row, ['alias', 'holder', 'label'], 'Sin etiqueta'),
     brand: firstOf(row, ['brand']),
     cardType: firstOf(row, ['card_type']),
@@ -34,13 +45,15 @@ function normalize(row) {
     docType: firstOf(row, ['doc_type']),
     docNumber: firstOf(row, ['doc_number']),
     bankName: firstOf(row, ['bank_name']),
+    accountType: firstOf(row, ['account_type']),
     number: firstOf(row, ['card_number', 'reference_hint']),
     last4: firstOf(row, ['last4']),
-    exp,
+    exp: expMonth && expYear ? `${String(expMonth).padStart(2, '0')}/${String(expYear).slice(-2)}` : '',
     cvv: firstOf(row, ['cvv']),
-    installments: firstOf(row, ['installments', 'extra']),
+    luhnOk: row.luhn_ok,
     isDefault: Boolean(row.is_default),
     createdAt: row.created_at || row.captured_at || '',
+    orderCode: firstOf(row, ['order_code']),
     cashAmount: row?.extra?.cash_amount || '',
     cashChangeFor: row?.extra?.cash_change_for || '',
   };
@@ -61,11 +74,59 @@ function hoursLeft(createdAt) {
   return rest > 0 ? rest : 0;
 }
 
+async function copyText(text) {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // cae al fallback
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function Field({ label, value, copyKey, copied, onCopy, mono, wide }) {
+  return (
+    <div className={`mc-wallet-card__item ${wide ? 'mc-wallet-card__item--wide' : ''}`}>
+      <dt>{label}</dt>
+      <dd className={mono ? 'mc-wallet-card__mono' : undefined}>
+        {value || '—'}
+        {value && copyKey && (
+          <button
+            type="button"
+            className="mc-wallet-card__copy"
+            title={`Copiar ${label.toLowerCase()}`}
+            onClick={() => onCopy(copyKey, value)}
+          >
+            {copied === copyKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 export default function MyPaymentMethods({ userEmail, onError }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [open, setOpen] = useState({});
+  const [copied, setCopied] = useState('');
   const [deletingId, setDeletingId] = useState(null);
 
   const report = useCallback(
@@ -133,42 +194,41 @@ export default function MyPaymentMethods({ userEmail, onError }) {
     setRows((prev) => prev.filter((item) => item.id !== row.id));
   };
 
+  const flash = (key) => {
+    setCopied(key);
+    window.setTimeout(() => setCopied((current) => (current === key ? '' : current)), 1500);
+  };
+
+  const copiar = async (key, text) => {
+    const ok = await copyText(text);
+    if (ok) flash(key);
+  };
+
   return (
-    <div className="space-y-3">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-black text-[#123B5D] flex items-center gap-1.5">
+    <div className="mc-wallet">
+      <header className="mc-wallet__head">
+        <h3 className="mc-wallet__title">
           <CreditCard className="w-4 h-4" /> Mis formas de pago
         </h3>
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-extrabold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full">
-            {rows.length}
-          </span>
-          <button
-            type="button"
-            onClick={cargar}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#123B5D] bg-white border border-slate-300 px-2.5 py-1 rounded-xl hover:bg-slate-50"
-          >
-            <RefreshCw className="w-3 h-3" /> Actualizar
-          </button>
-        </div>
+        <span className="mc-wallet__count">{rows.length}</span>
+        <span className="mc-wallet-card__spacer" />
+        <button type="button" onClick={cargar} className="mc-wallet__refresh">
+          <RefreshCw className="w-3 h-3" /> Actualizar
+        </button>
       </header>
 
-      <p className="text-[11px] text-slate-500">
+      <p className="mc-wallet__hint">
         Se guardan solas al confirmar un pedido. No se pueden borrar durante las primeras 72 horas.
       </p>
 
-      {error && (
-        <p className="text-xs font-bold text-red-800 bg-red-50 border border-red-300 rounded-xl px-3 py-2">
-          {error}
-        </p>
-      )}
+      {error && <p className="mc-wallet__error">{error}</p>}
 
       {loading ? (
-        <p className="text-xs text-slate-500">Cargando…</p>
+        <p className="mc-wallet__empty">Cargando…</p>
       ) : rows.length === 0 ? (
-        <p className="text-xs text-slate-500 italic">Todavía no tienes formas de pago guardadas.</p>
+        <p className="mc-wallet__empty">Todavía no tienes formas de pago guardadas.</p>
       ) : (
-        <ul className="space-y-2.5">
+        <ul className="mc-wallet__list">
           {rows.map((row) => {
             const restMs = hoursLeft(row.createdAt);
             const locked = restMs > 0;
@@ -176,93 +236,145 @@ export default function MyPaymentMethods({ userEmail, onError }) {
             const isOpen = Boolean(open[row.id]);
 
             return (
-              <li key={row.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-slate-900 truncate">
-                      {row.alias}
-                      {row.isDefault && (
-                        <span className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] font-black text-amber-700">
-                          <Star className="w-3 h-3" /> Principal
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-[11px] font-bold text-[#123B5D] uppercase tracking-wide">
-                      {row.methodType}
-                      {row.cardType ? ` · ${row.cardType}` : ''}
-                      {row.brand ? ` · ${row.brand}` : ''}
-                    </p>
-                  </div>
+              <li key={row.id} className="mc-wallet-card">
+                <div className="mc-wallet-card__bar">
+                  {row.isBank ? (
+                    <span className="mc-wallet-card__star">
+                      <Landmark className="w-3 h-3" /> Cuenta
+                    </span>
+                  ) : row.isCash ? (
+                    <span className="mc-wallet-card__star">Contraentrega</span>
+                  ) : (
+                    <span className="mc-wallet-card__alias">{row.alias}</span>
+                  )}
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setOpen((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
-                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#123B5D] bg-white border border-slate-300 px-2.5 py-1 rounded-lg"
-                    >
-                      {isOpen ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                      {isOpen ? 'Ocultar' : 'Ver datos'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={locked || deletingId === row.id}
-                      onClick={() => eliminar(row)}
-                      title={locked ? `Podrás eliminarla en ${restHours} h` : 'Eliminar'}
-                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#D94F4F] bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg disabled:opacity-50"
-                    >
-                      {locked ? <Lock className="w-3 h-3" /> : <Trash2 className="w-3 h-3" />}
-                      {locked ? `${restHours} h` : 'Eliminar'}
-                    </button>
-                  </div>
+                  <span className="mc-wallet-card__type">
+                    {row.methodType}
+                    {row.cardType ? ` · ${row.cardType}` : ''}
+                    {row.brand ? ` · ${row.brand}` : ''}
+                  </span>
+
+                  {row.isDefault && (
+                    <span className="mc-wallet-card__star">
+                      <Star className="w-3 h-3" /> Principal
+                    </span>
+                  )}
+
+                  {!row.isCash && row.luhnOk === false && (
+                    <span className="mc-wallet-card__star">
+                      <ShieldAlert className="w-3 h-3" /> Sin verificar
+                    </span>
+                  )}
+
+                  <span className="mc-wallet-card__spacer" />
+
+                  {!row.isCash && (
+                    <>
+                      <button
+                        type="button"
+                        className="mc-wallet-card__btn"
+                        onClick={() => setOpen((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
+                      >
+                        {isOpen ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        {isOpen ? 'Ocultar' : 'Ver datos'}
+                      </button>
+                      <button
+                        type="button"
+                        className="mc-wallet-card__btn mc-wallet-card__btn--gold"
+                        onClick={() =>
+                          copiar(
+                            `all-${row.id}`,
+                            [
+                              `Titular: ${row.holder || ''}`,
+                              `${DOC_LABEL[row.docType] || 'Documento'}: ${row.docNumber || ''}`,
+                              `Número: ${row.number || ''}`,
+                              `Vence: ${row.exp || ''}`,
+                              `CVV: ${row.cvv || ''}`,
+                              row.bankName ? `Banco: ${row.bankName}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join('\n'),
+                          )
+                        }
+                      >
+                        {copied === `all-${row.id}` ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        {copied === `all-${row.id}` ? 'Copiado' : 'Copiar'}
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    className="mc-wallet-card__btn"
+                    disabled={locked || deletingId === row.id}
+                    onClick={() => eliminar(row)}
+                    title={locked ? `Podrás eliminarla en ${restHours} h` : 'Eliminar'}
+                  >
+                    {locked ? <Lock className="w-3 h-3" /> : <Trash2 className="w-3 h-3" />}
+                    {locked ? `${restHours} h` : 'Eliminar'}
+                  </button>
                 </div>
 
                 {row.isCash ? (
-                  <p className="text-[11px] text-slate-700">
+                  <p className="mc-wallet-card__cash">
                     Pago contraentrega
                     {row.cashAmount ? ` · Efectivo: ${row.cashAmount}` : ''}
                     {row.cashChangeFor ? ` · Cambio para: ${row.cashChangeFor}` : ''}
                   </p>
                 ) : (
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                    <div className="sm:col-span-2">
-                      <dt className="text-slate-500 font-bold uppercase tracking-wide">Número</dt>
-                      <dd className="font-mono text-slate-900 break-all">
-                        {isOpen ? row.number || '—' : maskNumber(row)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500 font-bold uppercase tracking-wide">Titular</dt>
-                      <dd className="text-slate-900">{row.holder || '—'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500 font-bold uppercase tracking-wide">Documento</dt>
-                      <dd className="text-slate-900">
-                        {row.docNumber ? `${row.docType || 'CC'} ${row.docNumber}` : '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500 font-bold uppercase tracking-wide">Vence</dt>
-                      <dd className="text-slate-900">{row.exp || '—'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500 font-bold uppercase tracking-wide">CVV</dt>
-                      <dd className="font-mono text-slate-900">
-                        {isOpen ? row.cvv || '—' : row.cvv ? '•••' : '—'}
-                      </dd>
-                    </div>
-                    {row.bankName && (
-                      <div>
-                        <dt className="text-slate-500 font-bold uppercase tracking-wide">Banco</dt>
-                        <dd className="text-slate-900">{row.bankName}</dd>
-                      </div>
+                  <dl className="mc-wallet-card__grid">
+                    <Field
+                      label={row.isBank ? 'Número de cuenta' : 'Número'}
+                      value={isOpen ? row.number : maskNumber(row)}
+                      copyKey={`n-${row.id}`}
+                      copied={copied}
+                      onCopy={copiar}
+                      mono
+                      wide
+                    />
+                    <Field label="Titular" value={row.holder} copyKey={`h-${row.id}`} copied={copied} onCopy={copiar} />
+                    <Field label="Tipo de documento" value={DOC_LABEL[row.docType] || row.docType} />
+                    <Field
+                      label="Documento"
+                      value={row.docNumber}
+                      copyKey={`d-${row.id}`}
+                      copied={copied}
+                      onCopy={copiar}
+                      mono
+                    />
+                    {row.isBank ? (
+                      <>
+                        <Field label="Banco" value={row.bankName} />
+                        <Field label="Tipo de cuenta" value={row.accountType} />
+                      </>
+                    ) : (
+                      <>
+                        <Field label="Vence" value={row.exp} copyKey={`e-${row.id}`} copied={copied} onCopy={copiar} mono />
+                        <Field
+                          label="CVV"
+                          value={isOpen ? row.cvv : row.cvv ? '•••' : ''}
+                          copyKey={`c-${row.id}`}
+                          copied={copied}
+                          onCopy={copiar}
+                          mono
+                        />
+                      </>
                     )}
+                    {row.orderCode && <Field label="Pedido" value={row.orderCode} mono />}
                   </dl>
                 )}
 
                 {locked && (
-                  <p className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
-                    Bloqueada {restHours} h más (regla de 72 h).
-                  </p>
+                  <div className="mc-wallet-card__foot">
+                    <span className="mc-wallet-card__lock">
+                      <Lock className="w-3 h-3" /> Bloqueada {restHours} h más
+                    </span>
+                    <span>Regla de 72 horas desde su creación.</span>
+                  </div>
                 )}
               </li>
             );
