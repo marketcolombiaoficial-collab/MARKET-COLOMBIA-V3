@@ -34,23 +34,13 @@ import { OrderProductThumb } from './AdminSharedWidgets';
 import AdminCardDetails from './AdminCardDetails';
 
 function extractContactInfo(ord = {}) {
-  const phone =
-    ord.contact_phone ||
-    ord.buyer_phone ||
-    ord.phone ||
-    ord.delivery_phone ||
-    '';
-  const contactName =
-    ord.contact_name ||
-    ord.recipient_name ||
-    ord.buyer_name ||
-    '';
+  const phone = ord.contact_phone || ord.buyer_phone || ord.phone || ord.delivery_phone || '';
+  const contactName = ord.contact_name || ord.recipient_name || ord.buyer_name || '';
   return { phone, contactName };
 }
 
 function groupOrdersByCode(orders = []) {
   const groupsMap = new Map();
-
   orders.forEach((ord) => {
     const key = String(ord.order_code || ord.id || '').trim();
     if (!groupsMap.has(key)) {
@@ -67,12 +57,9 @@ function groupOrdersByCode(orders = []) {
       if (ord.id && !grp.ids.includes(ord.id)) grp.ids.push(ord.id);
     }
   });
-
   return Array.from(groupsMap.values());
 }
 
-// Pedidos anteriores a la tabla privada traen el número dentro del snapshot:
-// se arma un registro equivalente para no perder el dato.
 function buildLegacyCard(payment) {
   if (!payment?.hasCardData) return null;
   const cvv = String(payment.cvv || '');
@@ -113,6 +100,7 @@ export default function AdminOrdersTab({
   shipmentsByOrder = {},
   extraReturnRequestsByOrder = {},
   cardsByOrderCode = {},
+  showCardBox = true,
   confirmationDrafts = {},
   setConfirmationDrafts,
   attemptReasonDrafts = {},
@@ -138,18 +126,14 @@ export default function AdminOrdersTab({
             <Radar className="w-3.5 h-3.5 text-[#E11D48]" /> Pedidos consolidados
           </span>
           <p className="text-2xl font-black text-slate-900 mt-1">{groupedOrders.length}</p>
-          <p className="text-[11px] text-slate-600">
-            {uniqueOrders.length} filas en base
-          </p>
+          <p className="text-[11px] text-slate-600">{uniqueOrders.length} filas en base</p>
         </div>
 
         <div className="bg-white border-2 border-amber-400/60 rounded-2xl p-4 shadow-[0_3px_0_#D99B16]/20">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#92400E] flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-[#D99B16]" /> Volumen COP
           </span>
-          <p className="text-xl font-black text-[#123B5D] mt-1">
-            {formatCOP(orderMetrics.totalCop)}
-          </p>
+          <p className="text-xl font-black text-[#123B5D] mt-1">{formatCOP(orderMetrics.totalCop)}</p>
           <p className="text-[11px] text-slate-600">Suma de pedidos activos</p>
         </div>
 
@@ -157,9 +141,7 @@ export default function AdminOrdersTab({
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-600" /> Alto valor
           </span>
-          <p className="text-2xl font-black text-slate-900 mt-1">
-            {orderMetrics.highValueCount}
-          </p>
+          <p className="text-2xl font-black text-slate-900 mt-1">{orderMetrics.highValueCount}</p>
           <p className="text-[11px] text-slate-600">Superan $500.000 COP</p>
         </div>
 
@@ -167,9 +149,7 @@ export default function AdminOrdersTab({
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-rose-600" /> Alertas SLA
           </span>
-          <p className="text-2xl font-black text-slate-900 mt-1">
-            {orderMetrics.slaAlertsCount}
-          </p>
+          <p className="text-2xl font-black text-slate-900 mt-1">{orderMetrics.slaAlertsCount}</p>
           <p className="text-[11px] text-slate-600">
             {orderMetrics.pendingReturnsCount} devoluciones/reembolsos
           </p>
@@ -178,9 +158,7 @@ export default function AdminOrdersTab({
 
       <div className="bg-white border-2 border-[#123B5D]/20 rounded-3xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h2 className="text-xl font-black text-[#123B5D]">
-            Centro de Novedades — Pedidos recibidos
-          </h2>
+          <h2 className="text-xl font-black text-[#123B5D]">Centro de Novedades — Pedidos recibidos</h2>
           <p className="text-xs text-slate-600">
             Agrupados por código igual que en Mi Perfil. Cambiar estado o eliminar aplica a todas las filas del pedido.
           </p>
@@ -274,9 +252,9 @@ export default function AdminOrdersTab({
             const payment = resolveOrderPaymentDisplay(ord);
             const contact = extractContactInfo(ord);
             const isDeletingGroup = groupIds.includes(deletingOrderId);
-            const cardRecord = cardsByOrderCode[ord.order_code] || buildLegacyCard(payment);
-            // FIX: la ficha se muestra si hay tarjeta guardada, sin depender del método de pago
-            const showCardBox = Boolean(cardRecord) || payment.kind === 'card';
+            const cardRecord =
+              cardsByOrderCode[ord.order_code] || buildLegacyCard(payment);
+            const isCardPayment = payment.kind === 'card';
 
             return (
               <div
@@ -348,7 +326,6 @@ export default function AdminOrdersTab({
                   </div>
                 </div>
 
-                {/* Productos incluidos en el pedido consolidado */}
                 <div className="space-y-2">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#123B5D] block">
                     Productos del pedido ({items.length})
@@ -382,7 +359,6 @@ export default function AdminOrdersTab({
                   </div>
                 </div>
 
-                {/* Cuenta, Contacto, Envío y Pago */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
                   <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-1">
                     <span className="text-[11px] font-extrabold uppercase text-[#123B5D] block">
@@ -413,11 +389,6 @@ export default function AdminOrdersTab({
                         Cuotas: <strong>{payment.installments}</strong>
                       </p>
                     )}
-                    {payment.billingPostalCode && (
-                      <p className="text-xs text-slate-800">
-                        CP facturación: {payment.billingPostalCode}
-                      </p>
-                    )}
                     {(payment.cashAmount || payment.cashChangeFor) && (
                       <p className="text-xs text-slate-800">
                         {payment.cashAmount ? `Efectivo: ${payment.cashAmount}` : ''}
@@ -425,11 +396,9 @@ export default function AdminOrdersTab({
                       </p>
                     )}
                     {payment.notes && (
-                      <p className="text-xs text-slate-700 break-words">
-                        Nota pago: {payment.notes}
-                      </p>
+                      <p className="text-xs text-slate-700 break-words">Nota pago: {payment.notes}</p>
                     )}
-                    {showCardBox && (
+                    {showCardBox && isCardPayment && (
                       <AdminCardDetails card={cardRecord} orderCode={ord.order_code} />
                     )}
                   </div>
@@ -438,9 +407,7 @@ export default function AdminOrdersTab({
                     <span className="text-[11px] font-extrabold uppercase text-emerald-900 block">
                       Envío y Total Consolidado
                     </span>
-                    <p className="font-black text-lg text-[#123B5D]">
-                      {formatCOP(consolidatedTotal)}
-                    </p>
+                    <p className="font-black text-lg text-[#123B5D]">{formatCOP(consolidatedTotal)}</p>
                     <p className="text-xs text-slate-700">
                       Subtotal: <strong>{formatCOP(subtotalCop)}</strong> · {ord.shipping_type} ({shipCalc.tier})
                     </p>
@@ -479,9 +446,7 @@ export default function AdminOrdersTab({
                         <button
                           key={i}
                           type="button"
-                          onClick={() =>
-                            setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: tpl }))
-                          }
+                          onClick={() => setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: tpl }))}
                           className="text-[11px] font-bold bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-1 rounded-lg"
                         >
                           Plantilla {i + 1}
@@ -493,10 +458,7 @@ export default function AdminOrdersTab({
                         type="text"
                         value={confirmationDrafts[ord.id] || ''}
                         onChange={(e) =>
-                          setConfirmationDrafts((prev) => ({
-                            ...prev,
-                            [ord.id]: e.target.value,
-                          }))
+                          setConfirmationDrafts((prev) => ({ ...prev, [ord.id]: e.target.value }))
                         }
                         placeholder="Mensaje editable para pedir confirmación al cliente..."
                         className="flex-1 rounded-xl border border-amber-300 px-3 py-2 text-xs bg-white text-slate-900"
@@ -529,9 +491,7 @@ export default function AdminOrdersTab({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          onCreateShipmentForOrder(ord, 'Envío International')
-                        }
+                        onClick={() => onCreateShipmentForOrder(ord, 'Envío International')}
                         className="px-3 py-1 rounded-lg bg-white border border-slate-300 hover:border-[#123B5D] text-[11px] font-bold text-[#123B5D]"
                       >
                         + Paquete International
@@ -547,8 +507,7 @@ export default function AdminOrdersTab({
                     <div className="space-y-2.5">
                       {orderShipments.map((sh) => {
                         const hours = getProcessingElapsedHours(sh.processing_started_at);
-                        const slaAlert =
-                          sh.status === 'Procesando' && hours >= SLA_PROCESSING_HOURS;
+                        const slaAlert = sh.status === 'Procesando' && hours >= SLA_PROCESSING_HOURS;
                         const lockedForSecondary = Boolean(sh.shipped_at) && !isLeadAdmin;
                         const attempts = Number(sh.delivery_attempts_count) || 0;
                         const shCalc = calculateMarketShippingCOP(
@@ -578,9 +537,7 @@ export default function AdminOrdersTab({
                                       : 'bg-slate-100 text-slate-800'
                                   }`}
                                 >
-                                  {shCalc.isFree
-                                    ? 'Envío gratis'
-                                    : formatCOP(shCalc.cost)}
+                                  {shCalc.isFree ? 'Envío gratis' : formatCOP(shCalc.cost)}
                                 </span>
                                 {sh.stock_deducted_at && (
                                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold text-[11px]">
@@ -602,9 +559,7 @@ export default function AdminOrdersTab({
                               <select
                                 value={sh.status}
                                 disabled={lockedForSecondary}
-                                onChange={(e) =>
-                                  onUpdateShipmentStatus(ord, sh, e.target.value)
-                                }
+                                onChange={(e) => onUpdateShipmentStatus(ord, sh, e.target.value)}
                                 className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold bg-slate-50 text-slate-900 disabled:opacity-60"
                               >
                                 {SHIPMENT_STATUS_OPTIONS.map((st) => (
@@ -618,23 +573,15 @@ export default function AdminOrdersTab({
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                               <div className="text-[11px] text-slate-700">
                                 Intentos fallidos: <strong>{attempts}/3</strong>
-                                {sh.last_attempt_reason
-                                  ? ` · Último: ${sh.last_attempt_reason}`
-                                  : ''}
-                                {sh.second_fail_notified_at
-                                  ? ' · Aviso 2.º fallo enviado'
-                                  : ''}
-                                {sh.auto_returned_at
-                                  ? ' · Retornado y stock reintegrado'
-                                  : ''}
+                                {sh.last_attempt_reason ? ` · Último: ${sh.last_attempt_reason}` : ''}
+                                {sh.second_fail_notified_at ? ' · Aviso 2.º fallo enviado' : ''}
+                                {sh.auto_returned_at ? ' · Retornado y stock reintegrado' : ''}
                               </div>
 
                               {attempts < 3 && !sh.auto_returned_at && (
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <select
-                                    value={
-                                      attemptReasonDrafts[sh.id] || DELIVERY_FAIL_REASONS[0]
-                                    }
+                                    value={attemptReasonDrafts[sh.id] || DELIVERY_FAIL_REASONS[0]}
                                     disabled={lockedForSecondary}
                                     onChange={(e) =>
                                       setAttemptReasonDrafts((prev) => ({
