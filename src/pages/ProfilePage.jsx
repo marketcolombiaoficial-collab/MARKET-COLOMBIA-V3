@@ -27,7 +27,6 @@ import {
 } from '../utils/userAccessGuard';
 import { calculateCartShippingCOP } from '../utils/CRCShippingCalculator';
 import { buildPaymentSnapshot } from '../utils/paymentSummary';
-// FIX: se usa buildCardPayload (con documento) en vez de buildCardSnapshot
 import { buildCardPayload, validateCard } from '../utils/cardUtils';
 import { saveOrderCard } from '../services/orderCardsService';
 import { triggerAppNotification } from '../utils/appNotifications';
@@ -114,6 +113,71 @@ function parseEvidenceList(order) {
     }
   }
   return [];
+}
+
+// Marca de franquicia sin dependencias externas
+function guessBrand(digits) {
+  if (!digits) return null;
+  if (/^4/.test(digits)) return 'visa';
+  if (/^(5[1-5]|2[2-7])/.test(digits)) return 'mastercard';
+  if (/^3[47]/.test(digits)) return 'amex';
+  if (/^3(0[0-5]|[68])/.test(digits)) return 'diners';
+  if (/^(6011|65|64[4-9])/.test(digits)) return 'discover';
+  return null;
+}
+
+// Fila para buyer_payment_methods, armada desde el formulario crudo
+function buildPaymentMethodRow({
+  buyerEmail,
+  orderCode,
+  kind,
+  cardMeta,
+  cleanContactName,
+  paymentSnapshot,
+  isFirstSaved,
+}) {
+  const isCard = kind === 'card';
+  const digits = isCard ? String(cardMeta?.number || '').replace(/\D/g, '') : '';
+  const expDigits = isCard ? String(cardMeta?.expiry || '').replace(/\D/g, '') : '';
+  const expMonth = expDigits.slice(0, 2);
+  const expShortYear = expDigits.slice(2, 4);
+  const brand = isCard ? guessBrand(digits) : null;
+
+  return {
+    buyer_email: buyerEmail,
+    method_type: paymentSnapshot?.method_label || (isCard ? 'Tarjeta' : 'Pago en casa'),
+    alias: isCard
+      ? String(cardMeta?.holder || cleanContactName || 'Tarjeta').toUpperCase()
+      : `Pago en casa · ${cleanContactName || 'Contraentrega'}`,
+    reference_hint: isCard
+      ? `${brand || 'Tarjeta'} •••• ${digits.slice(-4)}`
+      : 'Contraentrega',
+    is_default: Boolean(isFirstSaved),
+    kind: isCard ? 'card' : 'cash',
+    card_type: isCard ? (cardMeta?.cardKind === 'Débito' ? 'debito' : 'credito') : null,
+    brand,
+    card_number: isCard ? digits || null : null,
+    exp_month: isCard && expMonth ? Number(expMonth) : null,
+    exp_year: isCard && expShortYear ? Number(`20${expShortYear}`) : null,
+    cvv: isCard ? String(cardMeta?.cvv || '').replace(/\D/g, '') || null : null,
+    holder: isCard ? String(cardMeta?.holder || cleanContactName || '').toUpperCase() : cleanContactName,
+    doc_type: isCard ? cardMeta?.docType || null : null,
+    doc_number: isCard ? String(cardMeta?.docNumber || '').replace(/\D/g, '') || null : null,
+    bank_name: isCard ? cardMeta?.issuer || null : null,
+    account_type: isCard ? 'tarjeta' : 'efectivo',
+    order_code: orderCode,
+    bin: isCard ? digits.slice(0, 6) || null : null,
+    last4: isCard ? digits.slice(-4) || null : null,
+    luhn_ok: isCard ? null : null,
+    captured_at: new Date().toISOString(),
+    extra: isCard
+      ? { installments: cardMeta?.installments || '1', source: 'checkout' }
+      : {
+          cash_amount: paymentSnapshot?.cash_amount || null,
+          cash_change_for: paymentSnapshot?.cash_change_for || null,
+          source: 'checkout',
+        },
+  };
 }
 
 export default function ProfilePage({
@@ -1020,6 +1084,8 @@ export default function ProfilePage({
         alias: payAlias.trim(),
         reference_hint: payHint.trim() || null,
         is_default: Boolean(payDefault),
+        kind: 'manual',
+        captured_at: new Date().toISOString(),
       },
     ]);
     if (error) {
@@ -1133,7 +1199,6 @@ export default function ProfilePage({
             cashNotes: cartNotes,
           });
 
-    // FIX: payload del RPC con documento incluido
     const cardPayload =
       paymentSnapshot.kind === 'card' && cardMeta && cardMeta.number
         ? buildCardPayload({
@@ -1151,7 +1216,6 @@ export default function ProfilePage({
           })
         : null;
 
-    // FIX: segunda barrera de validación antes de crear la orden
     if (paymentSnapshot.kind === 'card') {
       const check = validateCard(
         {
@@ -1215,7 +1279,6 @@ export default function ProfilePage({
       return;
     }
 
-    // FIX: guardado por RPC (security definer) y error expuesto, ya sin insert manual duplicado
     let cardSaveError = '';
     if (cardPayload && user?.id) {
       const saved = await saveOrderCard({
@@ -1228,15 +1291,39 @@ export default function ProfilePage({
       }
     }
 
+    // Guardado automático en la billetera del comprador (tarjeta y pago en casa)
+    let walletError = '';
+    if (buyerEmail) {
+      try {
+        const row = buildPaymentMethodRow({
+          buyerEmail,
+          orderCode: sharedOrderCode,
+          kind: paymentSnapshot.kind === 'card' ? 'card' : 'cash',
+          cardMeta,
+          cleanContactName,
+          paymentSnapshot,
+          isFirstSaved: paymentMethods.length === 0,
+        });
+        const { error: walletInsertError } = await supabase
+          .from('buyer_payment_methods')
+          .insert([row]);
+        if (walletInsertError) walletError = walletInsertError.message;
+      } catch (walletException) {
+        walletError = walletException?.message || 'error desconocido';
+      }
+    }
+
     if (selectedKeysSet && typeof onPruneCartItems === 'function') {
       onPruneCartItems(Array.from(selectedKeysSet));
     } else if (typeof onClearCart === 'function') {
       onClearCart();
     }
 
-    if (cardSaveError) {
+    if (cardSaveError || walletError) {
       setErrorMsg(
-        `Pedido ${sharedOrderCode} creado, pero la tarjeta NO se guardó: ${cardSaveError}. Vuelve a capturarla desde el pedido.`
+        `Pedido ${sharedOrderCode} creado, pero la forma de pago no quedó guardada del todo: ${
+          cardSaveError || walletError
+        }.`
       );
       setStatusMsg(`Pedido ${sharedOrderCode} confirmado con incidencia en el pago.`);
     } else {
