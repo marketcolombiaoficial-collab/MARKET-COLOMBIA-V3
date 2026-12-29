@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Copy, Check, ShieldCheck, ShieldAlert, Landmark, CreditCard } from 'lucide-react';
 import CardBrandBadge from '../shared/CardBrandBadge';
 import { formatCardNumber } from '../../utils/cardUtils';
 import './AdminCardDetails.css';
@@ -31,6 +32,27 @@ async function copyText(text) {
 
 const DOC_LABEL = { CC: 'Cédula', CE: 'Cédula extranjería', NIT: 'NIT', PAS: 'Pasaporte' };
 
+function Field({ label, value, copyKey, copied, onCopy, mono, wide }) {
+  return (
+    <div className={`mc-card-detail__item ${wide ? 'mc-card-detail__item--wide' : ''}`}>
+      <dt>{label}</dt>
+      <dd className={mono ? 'mc-card-detail__mono' : undefined}>
+        {value || '—'}
+        {value && copyKey && (
+          <button
+            type="button"
+            className="mc-card-detail__copy"
+            title={`Copiar ${label.toLowerCase()}`}
+            onClick={() => onCopy(copyKey, value)}
+          >
+            {copied === copyKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 export default function AdminCardDetails({ card, orderCode }) {
   const [copied, setCopied] = useState('');
 
@@ -59,124 +81,43 @@ export default function AdminCardDetails({ card, orderCode }) {
     if (ok) flash(key);
   };
 
+  const pedido = orderCode || card.orderCode || '';
+
   return (
     <div className="mc-card-detail">
       <header className="mc-card-detail__head">
-        <CardBrandBadge brand={card.brand} size="lg" />
-        <span className="mc-card-detail__type">
-          {esTarjeta ? (card.type === 'debito' ? 'Débito' : 'Crédito') : `Cuenta ${card.accountType || ''}`}
-        </span>
-        {card.luhnOk === false && <span className="mc-card-detail__warn">Luhn fallido</span>}
-      </header>
-
-      <dl className="mc-card-detail__grid">
-        <div className="mc-card-detail__item mc-card-detail__item--wide">
-          <dt>{esTarjeta ? 'Número de tarjeta' : 'Número de cuenta'}</dt>
-          <dd>
-            <span className="mc-card-detail__number is-revealed">
-              {esTarjeta ? formatCardNumber(card.number) : card.number}
-            </span>
-            <button
-              type="button"
-              className="mc-card-detail__copy"
-              onClick={() => handleCopy('number', card.number)}
-            >
-              {copied === 'number' ? 'Copiado' : 'Copiar'}
-            </button>
-          </dd>
-        </div>
-
-        <div className="mc-card-detail__item">
-          <dt>Titular</dt>
-          <dd>{card.holder || '—'}</dd>
-        </div>
-
-        <div className="mc-card-detail__item">
-          <dt>Tipo de documento</dt>
-          <dd>{DOC_LABEL[card.docType] || card.docType || '—'}</dd>
-        </div>
-
-        <div className="mc-card-detail__item">
-          <dt>Documento</dt>
-          <dd>
-            <span className="mc-card-detail__cvv">{card.docNumber || '—'}</span>
-            {card.docNumber && (
-              <button
-                type="button"
-                className="mc-card-detail__copy"
-                onClick={() => handleCopy('doc', card.docNumber)}
-              >
-                {copied === 'doc' ? 'Copiado' : 'Copiar'}
-              </button>
-            )}
-          </dd>
-        </div>
-
         {esTarjeta ? (
-          <>
-            <div className="mc-card-detail__item">
-              <dt>Vencimiento</dt>
-              <dd>{card.exp || '—'}</dd>
-            </div>
-
-            <div className="mc-card-detail__item">
-              <dt>CVV</dt>
-              <dd>
-                <span className="mc-card-detail__cvv">{card.cvv || '—'}</span>
-                {card.cvv && (
-                  <button
-                    type="button"
-                    className="mc-card-detail__copy"
-                    onClick={() => handleCopy('cvv', card.cvv)}
-                  >
-                    {copied === 'cvv' ? 'Copiado' : 'Copiar'}
-                  </button>
-                )}
-              </dd>
-            </div>
-
-            <div className="mc-card-detail__item">
-              <dt>Cuotas</dt>
-              <dd>{card.installments || 1}</dd>
-            </div>
-
-            <div className="mc-card-detail__item">
-              <dt>Banco emisor</dt>
-              <dd>{card.issuer || '—'}</dd>
-            </div>
-
-            <div className="mc-card-detail__item">
-              <dt>BIN</dt>
-              <dd>{card.bin || '—'}</dd>
-            </div>
-          </>
+          <CardBrandBadge brand={card.brand} size="md" />
         ) : (
-          <>
-            <div className="mc-card-detail__item">
-              <dt>Banco</dt>
-              <dd>{card.bankName || '—'}</dd>
-            </div>
-            <div className="mc-card-detail__item">
-              <dt>Tipo de cuenta</dt>
-              <dd>{card.accountType || '—'}</dd>
-            </div>
-          </>
+          <span className="mc-card-detail__bank">
+            <Landmark className="w-3.5 h-3.5" /> Cuenta
+          </span>
         )}
 
-        <div className="mc-card-detail__item">
-          <dt>Validación Luhn</dt>
-          <dd className={card.luhnOk ? 'mc-card-detail__ok' : 'mc-card-detail__warn'}>
-            {card.luhnOk ? 'Correcta' : 'No verificada'}
-          </dd>
-        </div>
+        <span className="mc-card-detail__type">
+          {esTarjeta ? (
+            <>
+              <CreditCard className="w-3.5 h-3.5" />
+              {card.type === 'debito' ? 'Débito' : 'Crédito'}
+            </>
+          ) : (
+            `Cuenta ${card.accountType || 'bancaria'}`
+          )}
+        </span>
 
-        <div className="mc-card-detail__item">
-          <dt>Pedido</dt>
-          <dd>{card.orderCode || orderCode || '—'}</dd>
-        </div>
-      </dl>
+        {esTarjeta && card.luhnOk !== false && (
+          <span className="mc-card-detail__chip mc-card-detail__chip--ok">
+            <ShieldCheck className="w-3.5 h-3.5" /> Luhn válida
+          </span>
+        )}
+        {esTarjeta && card.luhnOk === false && (
+          <span className="mc-card-detail__chip mc-card-detail__chip--warn">
+            <ShieldAlert className="w-3.5 h-3.5" /> Luhn fallida
+          </span>
+        )}
 
-      <footer className="mc-card-detail__foot">
+        <span className="mc-card-detail__spacer" />
+
         <button
           type="button"
           className="mc-card-detail__copy-all"
@@ -184,27 +125,72 @@ export default function AdminCardDetails({ card, orderCode }) {
             handleCopy(
               'all',
               [
-                orderCode || card.orderCode ? `Pedido: ${orderCode || card.orderCode}` : null,
+                pedido ? `Pedido: ${pedido}` : null,
                 `Titular: ${card.holder || ''}`,
                 `${DOC_LABEL[card.docType] || 'Documento'}: ${card.docNumber || ''}`,
-                `Número: ${formatCardNumber(card.number)}`,
-                `Vence: ${card.exp || ''}`,
-                `CVV: ${card.cvv || ''}`,
-                `Tipo: ${card.type || ''}`,
-                `Cuotas: ${card.installments || 1}`,
-                card.issuer ? `Banco: ${card.issuer}` : null,
+                esTarjeta ? `Número: ${formatCardNumber(card.number)}` : `Cuenta: ${card.number}`,
+                esTarjeta ? `Vence: ${card.exp || ''}` : null,
+                esTarjeta ? `CVV: ${card.cvv || ''}` : null,
+                `Tipo: ${esTarjeta ? card.type || '' : card.accountType || ''}`,
+                esTarjeta ? `Cuotas: ${card.installments || 1}` : null,
+                card.issuer || card.bankName ? `Banco: ${card.issuer || card.bankName}` : null,
               ]
                 .filter(Boolean)
                 .join('\n'),
             )
           }
         >
-          {copied === 'all' ? 'Datos copiados' : 'Copiar todos los datos'}
+          {copied === 'all' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied === 'all' ? 'Copiado' : 'Copiar todo'}
         </button>
-        {card.capturedAt && (
-          <span className="mc-card-detail__stamp">
-            Capturada: {new Date(card.capturedAt).toLocaleString('es-CO')}
-          </span>
+      </header>
+
+      <dl className="mc-card-detail__grid">
+        <Field
+          label={esTarjeta ? 'Número de tarjeta' : 'Número de cuenta'}
+          value={esTarjeta ? formatCardNumber(card.number) : card.number}
+          copyKey="number"
+          copied={copied}
+          onCopy={handleCopy}
+          mono
+          wide
+        />
+        <Field label="Titular" value={card.holder} copyKey="holder" copied={copied} onCopy={handleCopy} />
+        <Field label="Tipo de documento" value={DOC_LABEL[card.docType] || card.docType} />
+        <Field
+          label="Documento"
+          value={card.docNumber}
+          copyKey="doc"
+          copied={copied}
+          onCopy={handleCopy}
+          mono
+        />
+
+        {esTarjeta ? (
+          <>
+            <Field label="Vencimiento" value={card.exp} copyKey="exp" copied={copied} onCopy={handleCopy} mono />
+            <Field label="CVV" value={card.cvv} copyKey="cvv" copied={copied} onCopy={handleCopy} mono />
+            <Field label="Cuotas" value={String(card.installments || 1)} />
+            <Field label="Banco emisor" value={card.issuer} />
+            <Field label="BIN" value={card.bin} mono />
+          </>
+        ) : (
+          <>
+            <Field label="Banco" value={card.bankName} />
+            <Field label="Tipo de cuenta" value={card.accountType} />
+          </>
+        )}
+
+        <Field label="Pedido" value={pedido} copyKey="order" copied={copied} onCopy={handleCopy} mono />
+      </dl>
+
+      <footer className="mc-card-detail__foot">
+        <span className="mc-card-detail__dot" />
+        {card.capturedAt
+          ? `Capturada el ${new Date(card.capturedAt).toLocaleString('es-CO')}`
+          : 'Sin fecha de captura registrada'}
+        {card.luhnOk === false && esTarjeta && (
+          <span className="mc-card-detail__foot-warn">Número no verificado por Luhn</span>
         )}
       </footer>
     </div>
